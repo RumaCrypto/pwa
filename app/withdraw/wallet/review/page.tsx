@@ -1,5 +1,6 @@
 "use client";
 
+import { networkCostField } from "@/lib/gas/operating-costs";
 import { useEffect, useRef, useState } from "react";
 import { notFound, useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
@@ -28,7 +29,7 @@ import { requestWithdrawQuote, submitDepositTx } from "@/lib/intents/api";
 import { errorKey, withdrawErrorKey } from "@/lib/intents/errors";
 import { WithdrawError } from "@/lib/intents/withdraw-errors";
 import { clearDraft, readDraft, type WithdrawDraft } from "@/lib/intents/withdraw-draft";
-import { findActiveWithdrawal, isOwnIntentAddress, type IntentWithdrawal } from "@/lib/intents/withdrawals";
+import { findActiveWithdrawal, isOwnIntentAddress, updateWithdrawal, type IntentWithdrawal } from "@/lib/intents/withdrawals";
 import { coversGas, executeWithdrawal } from "@/lib/intents/withdraw-execution";
 import { baseTxUrl } from "@/lib/intents/explorers";
 import { gasPrecheck } from "@/lib/gas/client";
@@ -159,7 +160,7 @@ function WithdrawReview() {
         return;
       }
 
-      const { walletClient, address } = await getWalletClient();
+      const { walletClient, address, topUpCharges } = await getWalletClient();
       withdrawal = await executeWithdrawal(
         { request, quote, asset: draft.asset, confirmedAmount: amount, fee: WITHDRAW_FEE },
         {
@@ -184,6 +185,7 @@ function WithdrawReview() {
       );
       // Money has left: from here nothing may be reported as a failure to retry.
       keepLocked = true;
+      updateWithdrawal(localStorage, withdrawal.depositAddress, { networkCost: networkCostField(topUpCharges) });
     } catch (err) {
       // Money may have left: the track screen finds out from Aurora.
       if (err instanceof WithdrawError && err.code === "unconfirmed") {

@@ -30,6 +30,8 @@ export interface Order {
 
   p2pOrderId: bigint;
   placeTxHash: `0x${string}`;
+  /** This order's network cost, as `serializeNetworkCost` writes it; absent on older orders (shown as "included"). */
+  networkCost?: string;
   phase: OrderPhase;
   failureReason?: OrderFailureReason;
   errorMessage?: string;

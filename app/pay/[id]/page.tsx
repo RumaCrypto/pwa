@@ -183,8 +183,9 @@ function ScanStep({ order, onScanned }: { order: Order; onScanned: (order: Order
 
     try {
       setStage("sending");
-      const { walletClient } = await getWalletClient();
+      const { walletClient, topUpCharges } = await getWalletClient();
       const updated = await submitScannedAddress({
+        topUpCharges,
         orderId: order.id,
         paymentAddress: result.value.paymentAddress,
         walletClient,

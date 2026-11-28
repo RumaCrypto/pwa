@@ -157,3 +157,13 @@ describe("isOwnIntentAddress", () => {
     expect(isOwnIntentAddress(storage, ADDR)).toBe(false);
   });
 });
+
+describe("withdrawal network cost", () => {
+  it("keeps the network cost stored with a withdrawal", () => {
+    const storage = memoryStorage();
+    const withdrawal = withdrawalFromQuote(QUOTE, ASSET, "TRecipient", new Date("2026-11-27T12:00:00Z"));
+    saveWithdrawal(storage, withdrawal);
+    updateWithdrawal(storage, withdrawal.depositAddress, { networkCost: "paid:100000" });
+    expect(getWithdrawal(storage, withdrawal.depositAddress)?.networkCost).toBe("paid:100000");
+  });
+});

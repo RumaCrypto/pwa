@@ -77,3 +77,13 @@ export function operatingCostsSummary(serviceFee: Money | null, network: Network
   const zero = fromNumber(0, displayCurrency(display));
   return { fee, network: networkMoney, total: add(add(zero, fee ?? zero), networkMoney ?? zero) };
 }
+
+/** The serialized network cost to store on an order after an action; undefined when the caller did not track top-ups. */
+export function networkCostField(charges: (() => TopUpCharge[]) | undefined): string | undefined {
+  return charges ? serializeNetworkCost(networkCostFrom(charges())) : undefined;
+}
+
+/** Adds a later action's top-ups (e.g. marking a purchase paid) to the cost the order already stored. */
+export function mergeNetworkCostField(stored: string | undefined, charges: (() => TopUpCharge[]) | undefined): string {
+  return serializeNetworkCost(mergeNetworkCost(parseNetworkCost(stored), charges ? networkCostFrom(charges()) : undefined));
+}

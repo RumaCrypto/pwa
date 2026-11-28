@@ -26,6 +26,8 @@ export interface IntentWithdrawal {
   createdAt: Date;
   deadline: Date;
   phase: WithdrawalPhase;
+  /** This order's network cost, as `serializeNetworkCost` writes it; absent on older orders (shown as "included"). */
+  networkCost?: string;
   transferTxHash?: string;
   receivedFormatted?: string;
   destinationTxHash?: string;

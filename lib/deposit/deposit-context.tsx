@@ -1,5 +1,7 @@
 "use client";
 
+import type { TopUpCharge } from "@/lib/gas/client";
+import { mergeNetworkCostField, networkCostField } from "@/lib/gas/operating-costs";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Address, WalletClient } from "viem";
 
@@ -17,12 +19,16 @@ const TO_SDK_SCALE = 10_000n;
 export interface PlaceDepositOrderParams {
   quote: DepositQuote;
   walletClient: WalletClient;
+  /** The wallet client's `topUpCharges`, to store this action's network cost on the order. */
+  topUpCharges?: () => TopUpCharge[];
   userAddress: Address;
 }
 
 export interface MarkDepositOrderPaidParams {
   orderId: string;
   walletClient: WalletClient;
+  /** The wallet client's `topUpCharges`, to store this action's network cost on the order. */
+  topUpCharges?: () => TopUpCharge[];
 }
 
 interface DepositContextType {
@@ -93,7 +99,7 @@ function writeOrders(orders: Order[]): void {
 export function DepositProvider({ children }: { children: ReactNode }) {
   const [quote, setQuote] = useState<DepositQuote | null>(null);
 
-  const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress }: PlaceDepositOrderParams) => {
+  const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, topUpCharges }: PlaceDepositOrderParams) => {
     // Consistent by construction: `usdc` was derived from `local` via the
     // same locked rate, so the pair won't trip the contract's slippage check.
     const usdcAmount = placed.usdc.amount * TO_SDK_SCALE;
@@ -117,6 +123,7 @@ export function DepositProvider({ children }: { children: ReactNode }) {
       createdAt: new Date(),
       p2pOrderId,
       placeTxHash: txHash,
+      networkCost: networkCostField(topUpCharges),
       phase: "awaiting_merchant",
     };
     writeOrders([order, ...readOrders()]);
@@ -135,7 +142,7 @@ export function DepositProvider({ children }: { children: ReactNode }) {
     return orders[index];
   }, []);
 
-  const markPaid = useCallback(async ({ orderId, walletClient }: MarkDepositOrderPaidParams) => {
+  const markPaid = useCallback(async ({ orderId, walletClient, topUpCharges }: MarkDepositOrderPaidParams) => {
     const orders = readOrders();
     const index = orders.findIndex((order) => order.id === orderId);
     const order = orders[index];
@@ -147,7 +154,12 @@ export function DepositProvider({ children }: { children: ReactNode }) {
       orderId: order.p2pOrderId,
     });
 
-    orders[index] = { ...order, phase: "awaiting_completion", paidTxHash: txHash };
+    orders[index] = {
+      ...order,
+      phase: "awaiting_completion",
+      paidTxHash: txHash,
+      networkCost: mergeNetworkCostField(order.networkCost, topUpCharges),
+    };
     writeOrders(orders);
     return orders[index];
   }, []);

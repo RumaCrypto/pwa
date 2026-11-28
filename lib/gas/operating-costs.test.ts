@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { fromNumber } from "@/lib/money/money";
 import {
   mergeNetworkCost,
+  mergeNetworkCostField,
+  networkCostField,
   networkCostFrom,
   networkCostMoney,
   operatingCostsSummary,
@@ -85,5 +87,18 @@ describe("operatingCostsSummary", () => {
 
   it("totals zero with no fee and nothing paid", () => {
     expect(operatingCostsSummary(null, { kind: "included" }, USDC)).toEqual({ fee: null, network: null, total: fromNumber(0, "USD") });
+  });
+});
+
+describe("networkCostField / mergeNetworkCostField", () => {
+  it("stores the cost of an action's top-ups, or nothing when the caller did not track them", () => {
+    expect(networkCostField(() => [{ kind: "free" }])).toBe("free");
+    expect(networkCostField(undefined)).toBeUndefined();
+  });
+
+  it("adds a later action's top-ups to what the order already stored", () => {
+    expect(mergeNetworkCostField("free", () => [{ kind: "paid", usdc: 100000n }])).toBe("paid:100000");
+    expect(mergeNetworkCostField(undefined, () => [])).toBe("included");
+    expect(mergeNetworkCostField("paid:1", undefined)).toBe("paid:1");
   });
 });

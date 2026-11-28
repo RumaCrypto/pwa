@@ -1,5 +1,7 @@
 "use client";
 
+import type { TopUpCharge } from "@/lib/gas/client";
+import { networkCostField } from "@/lib/gas/operating-costs";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { isAddress, type Address, type WalletClient } from "viem";
 
@@ -22,6 +24,8 @@ export interface PlaceOrderParams {
   quote: Quote;
   contact: Contact;
   walletClient: WalletClient;
+  /** The wallet client's `topUpCharges`, to store this action's network cost on the order. */
+  topUpCharges?: () => TopUpCharge[];
   userAddress: Address;
 }
 
@@ -144,7 +148,7 @@ export function SendProvider({ children }: { children: ReactNode }) {
   const [draft, setDraft] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
 
-  const placeOrder = useCallback(async ({ quote: placed, contact, walletClient, userAddress }: PlaceOrderParams) => {
+  const placeOrder = useCallback(async ({ quote: placed, contact, walletClient, userAddress, topUpCharges }: PlaceOrderParams) => {
     // Consistent by construction: `receive` was derived from `send` via the
     // same locked rate, so the pair won't trip the contract's slippage check.
     // The transfer-cost line isn't a real on-chain charge yet — only `send`
@@ -169,6 +173,7 @@ export function SendProvider({ children }: { children: ReactNode }) {
         quote: placed,
         createdAt: new Date(),
         placeTxHash: txHash,
+        networkCost: networkCostField(topUpCharges),
         // Confirmed later, by `useOrderTracking`, once the receipt lands.
         phase: "awaiting_completion",
         actualUsdcAmount: usdcAmount,
@@ -199,6 +204,7 @@ export function SendProvider({ children }: { children: ReactNode }) {
       createdAt: new Date(),
       p2pOrderId,
       placeTxHash: txHash,
+      networkCost: networkCostField(topUpCharges),
       phase: "awaiting_merchant",
     };
     writeOrders([order, ...readOrders()]);

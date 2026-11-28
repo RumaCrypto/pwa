@@ -73,8 +73,8 @@ export default function AddMoneyBankReviewScreen() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address } = await getWalletClient();
-      const order = await placeOrder({ quote, walletClient, userAddress: address });
+      const { walletClient, address, topUpCharges } = await getWalletClient();
+      const order = await placeOrder({ quote, walletClient, userAddress: address, topUpCharges });
       reset();
       router.replace(`/add-money/bank/${order.id}`);
     } catch (err) {

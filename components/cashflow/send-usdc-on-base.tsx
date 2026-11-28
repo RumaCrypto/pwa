@@ -1,5 +1,6 @@
 "use client";
 
+import { networkCostField } from "@/lib/gas/operating-costs";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
@@ -17,7 +18,7 @@ import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
-import { sendUsdc } from "@/lib/withdraw/transfers";
+import { sendUsdc, updateTransfer } from "@/lib/withdraw/transfers";
 import { USDC_DECIMALS } from "@/lib/usdc";
 
 /** Digits with at most USDC's six decimals, using "." or "," as the separator. */
@@ -47,13 +48,14 @@ export function SendUsdcOnBase() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address: from } = await getWalletClient();
+      const { walletClient, address: from, topUpCharges } = await getWalletClient();
       const transfer = await sendUsdc({
         walletClient,
         from,
         to: addressTrimmed as Address,
         amount: normalised,
       });
+      updateTransfer(transfer.id, { networkCost: networkCostField(topUpCharges) });
       router.replace(`/withdraw/wallet/${transfer.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
