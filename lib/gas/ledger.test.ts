@@ -29,6 +29,12 @@ function fakeRedis() {
       store.set(key, String(next));
       return next;
     },
+    async decr(key) {
+      calls.push({ method: "decr", args: [key] });
+      const next = Number(store.get(key) ?? 0) - 1;
+      store.set(key, String(next));
+      return next;
+    },
     async incrby(key, by) {
       calls.push({ method: "incrby", args: [key, by] });
       const next = Number(store.get(key) ?? 0) + by;
@@ -71,6 +77,24 @@ function sharedLedgerBehaviour(name: string, make: () => GasLedger) {
       expect(events).toEqual(["first:start", "first:end", "second:start"]);
     });
 
+    it("remembers that a user has had their free top-up", async () => {
+      const ledger = make();
+      expect(await ledger.freeTopUpUsed("u1")).toBe(false);
+      await ledger.markFreeTopUpUsed("u1");
+      expect(await ledger.freeTopUpUsed("u1")).toBe(true);
+      expect(await ledger.freeTopUpUsed("u2")).toBe(false);
+    });
+
+    it("spends a credit once and only when there is one", async () => {
+      const ledger = make();
+      expect(await ledger.consumeCredit("u1")).toBe(false);
+      await ledger.addCredit("u1");
+      expect(await ledger.credits("u1")).toBe(1);
+      expect(await ledger.consumeCredit("u1")).toBe(true);
+      expect(await ledger.credits("u1")).toBe(0);
+      expect(await ledger.consumeCredit("u1")).toBe(false);
+    });
+
     it("releases the lock when the locked call throws", async () => {
       const ledger = make();
       await expect(ledger.withLock(async () => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
@@ -90,6 +114,14 @@ describe("createMemoryLedger", () => {
     t += 24 * 60 * 60 * 1000 + 1;
     expect(await ledger.userSendsToday("u1")).toBe(0);
     expect(await ledger.globalWeiToday()).toBe(0n);
+  });
+
+  it("never forgets the free top-up, unlike the daily counters", async () => {
+    let t = 1_000_000;
+    const ledger = createMemoryLedger(() => t, fastLock);
+    await ledger.markFreeTopUpUsed("u1");
+    t += 24 * 60 * 60 * 1000 + 1;
+    expect(await ledger.freeTopUpUsed("u1")).toBe(true);
   });
 
   it("gives up with busy when the lock is held past the wait timeout", async () => {

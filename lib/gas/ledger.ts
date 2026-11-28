@@ -5,6 +5,14 @@ export interface GasLedger {
   userSendsToday(userId: string): Promise<number>;
   globalWeiToday(): Promise<bigint>;
   record(userId: string, amountWei: bigint): Promise<void>;
+  /** Each user's first top-up is free; this never expires. */
+  freeTopUpUsed(userId: string): Promise<boolean>;
+  markFreeTopUpUsed(userId: string): Promise<void>;
+  /** Top-ups a user paid for but did not get (the ETH send failed after the charge). */
+  credits(userId: string): Promise<number>;
+  addCredit(userId: string): Promise<void>;
+  /** Spends one credit; false when there is none. */
+  consumeCredit(userId: string): Promise<boolean>;
   /**
    * Runs `fn` while holding the single drip lock, waiting for it if another
    * send holds it. One lock for everyone prevents a double send to the same
@@ -37,6 +45,8 @@ async function acquire(tryAcquire: () => Promise<boolean> | boolean, wait: LockW
 export function createMemoryLedger(now: () => number = Date.now, lockWait: LockWait = DEFAULT_LOCK_WAIT): GasLedger {
   let sends: { userId: string; amountWei: bigint; at: number }[] = [];
   let locked = false;
+  const freeUsed = new Set<string>();
+  const creditCounts = new Map<string, number>();
   const recent = () => {
     const since = now() - DAY_MS;
     sends = sends.filter((send) => send.at > since);
@@ -52,6 +62,24 @@ export function createMemoryLedger(now: () => number = Date.now, lockWait: LockW
     },
     async record(userId, amountWei) {
       sends.push({ userId, amountWei, at: now() });
+    },
+    async freeTopUpUsed(userId) {
+      return freeUsed.has(userId);
+    },
+    async markFreeTopUpUsed(userId) {
+      freeUsed.add(userId);
+    },
+    async credits(userId) {
+      return creditCounts.get(userId) ?? 0;
+    },
+    async addCredit(userId) {
+      creditCounts.set(userId, (creditCounts.get(userId) ?? 0) + 1);
+    },
+    async consumeCredit(userId) {
+      const count = creditCounts.get(userId) ?? 0;
+      if (count <= 0) return false;
+      creditCounts.set(userId, count - 1);
+      return true;
     },
     async withLock(fn) {
       const acquired = await acquire(() => (locked ? false : (locked = true)), lockWait);
@@ -71,6 +99,7 @@ export interface RedisLike {
   set(key: string, value: string, opts?: { nx?: boolean; px?: number }): Promise<"OK" | string | null>;
   del(key: string): Promise<number>;
   incr(key: string): Promise<number>;
+  decr(key: string): Promise<number>;
   incrby(key: string, by: number): Promise<number>;
   expire(key: string, seconds: number): Promise<number>;
 }
@@ -104,6 +133,25 @@ export function createRedisLedger(redis: RedisLike, now: () => number = Date.now
       await redis.expire(user, COUNTER_TTL_S);
       await redis.incrby(global, Number((amountWei + WEI_PER_GWEI - 1n) / WEI_PER_GWEI));
       await redis.expire(global, COUNTER_TTL_S);
+    },
+    async freeTopUpUsed(userId) {
+      return (await redis.get(`ruma:gas:free:${userId}`)) !== null;
+    },
+    async markFreeTopUpUsed(userId) {
+      await redis.set(`ruma:gas:free:${userId}`, "1");
+    },
+    async credits(userId) {
+      return Number((await redis.get(`ruma:gas:credit:${userId}`)) ?? 0);
+    },
+    async addCredit(userId) {
+      await redis.incr(`ruma:gas:credit:${userId}`);
+    },
+    async consumeCredit(userId) {
+      // DECR is atomic, so two requests cannot both spend the last credit.
+      const key = `ruma:gas:credit:${userId}`;
+      if ((await redis.decr(key)) >= 0) return true;
+      await redis.incr(key);
+      return false;
     },
     async withLock(fn) {
       const token = crypto.randomUUID();
