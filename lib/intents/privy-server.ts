@@ -5,7 +5,7 @@ import { ownsWallet } from "./wallets";
 
 let client: PrivyClient | null = null;
 
-function privy(): PrivyClient {
+export function privy(): PrivyClient {
   const appId = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
   const secret = process.env.PRIVY_APP_SECRET;
   if (!appId || !secret) throw new Error("PRIVY_APP_SECRET is not set");
