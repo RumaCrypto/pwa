@@ -17,7 +17,8 @@ function deps(overrides: Partial<TopUpDeps> = {}): TopUpDeps {
     getMaxFeePerGas: vi.fn(async () => 7_000_000n),
     getEthUsdPrice: vi.fn(async () => 200000000000n), // US$2,000
     funderBalance: vi.fn(async () => 10n ** 18n),
-    send: vi.fn(async () => HASH),
+    broadcast: vi.fn(async () => HASH),
+    confirm: vi.fn(async () => "success" as const),
     ...overrides,
   };
 }
@@ -26,19 +27,19 @@ describe("handleTopUp", () => {
   it("rejects a body without a valid address", async () => {
     const d = deps();
     expect(await handleTopUp({ address: "nope" }, "u1", d)).toEqual({ status: 400, body: { error: "Invalid address" } });
-    expect(d.send).not.toHaveBeenCalled();
+    expect(d.broadcast).not.toHaveBeenCalled();
   });
 
   it("refuses to top up a wallet the caller does not own", async () => {
     const d = deps({ ownsWallet: vi.fn(async () => false) });
     expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({ status: 403, body: { error: "Not your wallet" } });
-    expect(d.send).not.toHaveBeenCalled();
+    expect(d.broadcast).not.toHaveBeenCalled();
   });
 
   it("does nothing when the wallet can already pay", async () => {
     const d = deps({ getBalance: vi.fn(async () => 35000000000000n) });
     expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({ status: 200, body: { status: "not_needed" } });
-    expect(d.send).not.toHaveBeenCalled();
+    expect(d.broadcast).not.toHaveBeenCalled();
   });
 
   it("sends US$0.10 of ETH to an empty wallet and records it", async () => {
@@ -47,8 +48,8 @@ describe("handleTopUp", () => {
       status: 200,
       body: { status: "sent", hash: HASH, amountWei: "50000000000000" },
     });
-    expect(d.send).toHaveBeenCalledTimes(1);
-    expect(d.send).toHaveBeenCalledWith(ADDRESS, 50000000000000n);
+    expect(d.broadcast).toHaveBeenCalledTimes(1);
+    expect(d.broadcast).toHaveBeenCalledWith(ADDRESS, 50000000000000n);
     expect(await d.ledger.userSendsToday("u1")).toBe(1);
   });
 
@@ -56,7 +57,7 @@ describe("handleTopUp", () => {
     let balance = 0n;
     const d = deps({
       getBalance: vi.fn(async () => balance),
-      send: vi.fn(async (_to: Address, amount: bigint) => {
+      broadcast: vi.fn(async (_to: Address, amount: bigint) => {
         await sleep(20);
         balance += amount;
         return HASH;
@@ -64,7 +65,7 @@ describe("handleTopUp", () => {
     });
     const results = await Promise.all([handleTopUp({ address: ADDRESS }, "u1", d), handleTopUp({ address: ADDRESS }, "u1", d)]);
     expect(results.map((r) => (r.body as { status?: string }).status).sort()).toEqual(["not_needed", "sent"]);
-    expect(d.send).toHaveBeenCalledTimes(1);
+    expect(d.broadcast).toHaveBeenCalledTimes(1);
   });
 
   it("answers 409 when the lock cannot be taken in time", async () => {
@@ -76,25 +77,46 @@ describe("handleTopUp", () => {
     const d = deps();
     for (let i = 0; i < 3; i++) await d.ledger.record("u1", 1n);
     expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({ status: 429, body: { error: "Gas top-up limit reached" } });
-    expect(d.send).not.toHaveBeenCalled();
+    expect(d.broadcast).not.toHaveBeenCalled();
   });
 
   it("does not send when the funding wallet cannot cover the top-up", async () => {
     const d = deps({ funderBalance: vi.fn(async () => 0n) });
     expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({ status: 503, body: { error: "Gas top-ups are unavailable" } });
-    expect(d.send).not.toHaveBeenCalled();
+    expect(d.broadcast).not.toHaveBeenCalled();
     expect(await d.ledger.userSendsToday("u1")).toBe(0);
   });
 
   it("does not send without a fresh ETH price", async () => {
     const d = deps({ getEthUsdPrice: vi.fn(async () => Promise.reject(new Error("stale"))) });
     expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({ status: 503, body: { error: "Gas top-ups are unavailable" } });
-    expect(d.send).not.toHaveBeenCalled();
+    expect(d.broadcast).not.toHaveBeenCalled();
   });
 
-  it("reports a failed send without recording it", async () => {
-    const d = deps({ send: vi.fn(async () => Promise.reject(new Error("reverted"))) });
+  it("reports a failed broadcast without recording it", async () => {
+    const d = deps({ broadcast: vi.fn(async () => Promise.reject(new Error("rejected"))) });
     expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({ status: 503, body: { error: "Gas top-up failed" } });
     expect(await d.ledger.userSendsToday("u1")).toBe(0);
+  });
+
+  it("counts a top-up as soon as it is broadcast, even when its receipt times out", async () => {
+    const d = deps({ confirm: vi.fn(async () => "timeout" as const) });
+    expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({
+      status: 200,
+      body: { status: "sent", hash: HASH, amountWei: "50000000000000" },
+    });
+    expect(await d.ledger.userSendsToday("u1")).toBe(1);
+  });
+
+  it("reports a reverted top-up, still counted against the caps", async () => {
+    const d = deps({ confirm: vi.fn(async () => "reverted" as const) });
+    expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({ status: 503, body: { error: "Gas top-up failed" } });
+    expect(await d.ledger.userSendsToday("u1")).toBe(1);
+  });
+
+  it("still answers sent when recording fails after the broadcast", async () => {
+    const ledger = createMemoryLedger(Date.now, { timeoutMs: 1000, pollMs: 5 });
+    const d = deps({ ledger: { ...ledger, record: async () => Promise.reject(new Error("redis down")) } });
+    expect((await handleTopUp({ address: ADDRESS }, "u1", d)).body).toMatchObject({ status: "sent", hash: HASH });
   });
 });

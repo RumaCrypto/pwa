@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryLedger, createRedisLedger, type GasLedger, type RedisLike } from "./ledger";
+import { createMemoryLedger, createRedisLedger, ledgerKind, type GasLedger, type RedisLike } from "./ledger";
 
 const fastLock = { timeoutMs: 1000, pollMs: 5 };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -120,5 +120,23 @@ describe("createRedisLedger", () => {
     t = Date.UTC(2026, 10, 28, 0, 1);
     expect(await ledger.userSendsToday("u1")).toBe(0);
     expect(await ledger.globalWeiToday()).toBe(0n);
+  });
+});
+
+describe("ledgerKind", () => {
+  const redis = { UPSTASH_REDIS_REST_URL: "https://r.example", UPSTASH_REDIS_REST_TOKEN: "t" };
+
+  it("uses Redis whenever it is connected", () => {
+    expect(ledgerKind({ ...redis, VERCEL_ENV: "production" })).toBe("redis");
+    expect(ledgerKind(redis)).toBe("redis");
+  });
+
+  it("falls back to memory outside production", () => {
+    expect(ledgerKind({})).toBe("memory");
+    expect(ledgerKind({ VERCEL_ENV: "preview" })).toBe("memory");
+  });
+
+  it("refuses to run in production without Redis, where each instance would keep its own caps and lock", () => {
+    expect(ledgerKind({ VERCEL_ENV: "production" })).toBe("unavailable");
   });
 });

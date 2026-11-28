@@ -1,12 +1,13 @@
 import "server-only";
-import { parseAbi, type Address, type Hex, type PublicClient } from "viem";
+import { WaitForTransactionReceiptTimeoutError, parseAbi, type Address, type Hex, type PublicClient } from "viem";
 
 /** Chainlink ETH/USD on Base mainnet; answers carry 8 decimals. */
 export const ETH_USD_FEED: Address = "0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70";
 const FEED_ABI = parseAbi(["function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)"]);
 /** Older than this, a top-up could be priced off a stale market. */
 const MAX_PRICE_AGE_S = 3600;
-const RECEIPT_TIMEOUT_MS = 30_000;
+/** Kept well inside the route's 60 s budget; the client waits for the receipt again on its side. */
+const RECEIPT_TIMEOUT_MS = 20_000;
 
 /** ETH/USD with 8 decimals; throws when the feed answers nothing usable or is stale. */
 export async function readEthUsdPrice(
@@ -39,11 +40,19 @@ export function createFunder(deps: {
     async balance(): Promise<bigint> {
       return deps.client.getBalance({ address: await funderAddress() });
     },
-    async send(to: Address, amountWei: bigint): Promise<Hex> {
-      const hash = await deps.privy.sendTransaction(deps.walletId, { to, value: amountWei });
-      const receipt = await deps.client.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
-      if (receipt.status !== "success") throw new Error(`Gas top-up ${hash} reverted`);
-      return hash;
+    /** Signs and broadcasts the top-up; resolves once Privy returns its hash. */
+    broadcast(to: Address, amountWei: bigint): Promise<Hex> {
+      return deps.privy.sendTransaction(deps.walletId, { to, value: amountWei });
+    },
+    /** Waits for a broadcast top-up; a slow receipt is "timeout", not an error, since the ETH may still land. */
+    async confirm(hash: Hex): Promise<"success" | "reverted" | "timeout"> {
+      try {
+        const receipt = await deps.client.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+        return receipt.status === "success" ? "success" : "reverted";
+      } catch (error) {
+        if (error instanceof WaitForTransactionReceiptTimeoutError) return "timeout";
+        throw error;
+      }
     },
   };
 }

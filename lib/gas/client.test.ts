@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { toHex, type Address, type EIP1193Provider, type Hex } from "viem";
 import { base } from "viem/chains";
-import { ensureGasTransport, requestGasTopUp } from "./client";
+import { ensureGasTransport, gasPrecheck, requestGasTopUp } from "./client";
 
 const ADDRESS = "0x65a1501669943F82A8FFf66AE419CBfF03934ba5" as Address;
 const TX = { from: ADDRESS, to: "0x4cad6eC90e65baBec9335cAd728DDC610c316368", data: "0x1dc46885", value: "0x0" };
@@ -118,5 +118,35 @@ describe("ensureGasTransport", () => {
     expect(await send(ensureGasTransport({ provider, address: ADDRESS, topUp: vi.fn(), waitForReceipt: vi.fn() }), "eth_getBalance", [ADDRESS, "latest"])).toBe(
       toHex(5n),
     );
+  });
+
+  it("counts the transaction's own value on top of its gas", async () => {
+    const { provider } = fakeProvider(21000000000000n); // covers the gas alone
+    const topUp = vi.fn(async () => ({ status: "not_needed" as const }));
+    await send(ensureGasTransport({ provider, address: ADDRESS, topUp, waitForReceipt: vi.fn() }), "eth_sendTransaction", [
+      { ...TX, value: toHex(1n) },
+    ]);
+    expect(topUp).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the gas limit the caller set when it is above the estimate", async () => {
+    const { provider } = fakeProvider(21000000000000n); // covers the 1.5M estimate, not a 2.1M limit
+    const topUp = vi.fn(async () => ({ status: "not_needed" as const }));
+    await send(ensureGasTransport({ provider, address: ADDRESS, topUp, waitForReceipt: vi.fn() }), "eth_sendTransaction", [
+      { ...TX, gas: toHex(2_100_000n) },
+    ]);
+    expect(topUp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("gasPrecheck", () => {
+  it("leaves a flow's own gas check in charge when the drip is off", async () => {
+    expect(await gasPrecheck(false, async () => false)).toBe(false);
+  });
+
+  it("passes without asking when the drip will top the wallet up before signing", async () => {
+    const check = vi.fn(async () => false);
+    expect(await gasPrecheck(true, check)).toBe(true);
+    expect(check).not.toHaveBeenCalled();
   });
 });

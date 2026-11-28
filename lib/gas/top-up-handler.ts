@@ -12,8 +12,10 @@ export interface TopUpDeps {
   /** Chainlink's 8 decimals; throws when the price is stale or unreadable. */
   getEthUsdPrice(): Promise<bigint>;
   funderBalance(): Promise<bigint>;
-  /** Sends ETH from the funding wallet and waits for the receipt. */
-  send(to: Address, amountWei: bigint): Promise<Hex>;
+  /** Signs and broadcasts ETH from the funding wallet; resolves with the hash. */
+  broadcast(to: Address, amountWei: bigint): Promise<Hex>;
+  /** Waits for a broadcast top-up. */
+  confirm(hash: Hex): Promise<"success" | "reverted" | "timeout">;
 }
 
 export type TopUpResult =
@@ -60,12 +62,29 @@ export async function handleTopUp(body: unknown, userId: string, deps: TopUpDeps
 
     let hash: Hex;
     try {
-      hash = await deps.send(address, decision.amountWei);
+      hash = await deps.broadcast(address, decision.amountWei);
     } catch (error) {
-      console.error("[gas-drip] top-up send failed:", error instanceof Error ? error.message : "unknown");
+      console.error("[gas-drip] top-up broadcast failed:", error instanceof Error ? error.message : "unknown");
       return fail(503, "Gas top-up failed");
     }
-    await deps.ledger.record(userId, decision.amountWei);
+
+    // Counted on broadcast, not on receipt: once the hash exists the ETH may land,
+    // so a slow receipt or a function cut off mid-wait must not slip past the caps.
+    try {
+      await deps.ledger.record(userId, decision.amountWei);
+    } catch (error) {
+      console.error("[gas-drip] could not record a sent top-up:", error instanceof Error ? error.message : "unknown");
+    }
+
+    let outcome: "success" | "reverted" | "timeout";
+    try {
+      outcome = await deps.confirm(hash);
+    } catch (error) {
+      console.error("[gas-drip] could not confirm a top-up:", error instanceof Error ? error.message : "unknown");
+      outcome = "timeout";
+    }
+    if (outcome === "reverted") return fail(503, "Gas top-up failed");
+    // On "timeout" the client waits for the receipt itself before sending its transaction.
     return { status: 200, body: { status: "sent", hash, amountWei: decision.amountWei.toString() } };
   });
 

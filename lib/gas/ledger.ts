@@ -18,7 +18,8 @@ export interface LockWait {
   pollMs: number;
 }
 
-const DEFAULT_LOCK_WAIT: LockWait = { timeoutMs: 25_000, pollMs: 500 };
+// 15 s of waiting + broadcast + a 20 s receipt wait stays inside the route's 60 s maxDuration.
+const DEFAULT_LOCK_WAIT: LockWait = { timeoutMs: 15_000, pollMs: 500 };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -118,15 +119,26 @@ export function createRedisLedger(redis: RedisLike, now: () => number = Date.now
   };
 }
 
+/**
+ * Redis when Upstash is connected. Memory is only for local work: in
+ * production each serverless instance would keep its own caps and its own
+ * lock, which a hot wallet cannot afford, so there it is "unavailable".
+ */
+export function ledgerKind(env: Record<string, string | undefined> = process.env): "redis" | "memory" | "unavailable" {
+  if (redisCredentials(env)) return "redis";
+  return env.VERCEL_ENV === "production" ? "unavailable" : "memory";
+}
+
 let shared: Promise<GasLedger> | undefined;
 
-/** Redis when Upstash is connected, memory otherwise. One per server instance. */
-export function getGasLedger(): Promise<GasLedger> {
+/** One per server instance; null when `ledgerKind()` is "unavailable". */
+export async function getGasLedger(): Promise<GasLedger | null> {
+  const kind = ledgerKind();
+  if (kind === "unavailable") return null;
   shared ??= (async () => {
-    const credentials = redisCredentials();
-    if (!credentials) return createMemoryLedger();
+    if (kind === "memory") return createMemoryLedger();
     const { Redis } = await import("@upstash/redis");
-    return createRedisLedger(new Redis(credentials) as unknown as RedisLike);
+    return createRedisLedger(new Redis(redisCredentials()!) as unknown as RedisLike);
   })();
   return shared;
 }

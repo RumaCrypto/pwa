@@ -52,17 +52,24 @@ export async function POST(request: NextRequest) {
   });
   if (caller instanceof Response) return caller;
 
+  const ledger = await getGasLedger();
+  if (!ledger) {
+    console.error("[gas-drip] refusing to run in production without Redis (UPSTASH_REDIS_REST_* or KV_REST_API_*)");
+    return NextResponse.json({ error: "Gas top-ups are not configured" }, { status: 503 });
+  }
+
   const funder = createFunder({ walletId, privy: serverWallet, client: baseClient });
   const body: unknown = await request.json().catch(() => null);
   const result = await handleTopUp(body, caller.userId!, {
     config: readDripConfig(),
-    ledger: await getGasLedger(),
+    ledger,
     ownsWallet: userOwnsWallet,
     getBalance: (address) => baseClient.getBalance({ address }),
     getMaxFeePerGas: async () => (await baseClient.estimateFeesPerGas()).maxFeePerGas,
     getEthUsdPrice: () => readEthUsdPrice(baseClient),
     funderBalance: funder.balance,
-    send: funder.send,
+    broadcast: funder.broadcast,
+    confirm: funder.confirm,
   });
   return NextResponse.json(result.body, { status: result.status });
 }

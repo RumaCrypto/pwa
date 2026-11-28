@@ -19,6 +19,7 @@ interface RpcTransaction {
   to?: Hex;
   data?: Hex;
   value?: Hex;
+  gas?: Hex;
 }
 
 /**
@@ -49,7 +50,10 @@ export function ensureGasTransport(deps: {
               rpc<Hex>("eth_gasPrice", []),
               rpc<Hex>("eth_getBalance", [address, "latest"]),
             ]);
-            required = requiredBalanceWei(hexToBigInt(gas), hexToBigInt(gasPrice));
+            // The node wants gas limit × fee + value up front; honor a limit the caller set above the estimate.
+            const estimate = hexToBigInt(gas);
+            const limit = tx.gas && hexToBigInt(tx.gas) > estimate ? hexToBigInt(tx.gas) : estimate;
+            required = requiredBalanceWei(limit, hexToBigInt(gasPrice)) + (tx.value ? hexToBigInt(tx.value) : 0n);
             balance = hexToBigInt(rawBalance);
           } catch {
             // A call that cannot be estimated will fail anyway; let the send surface the real error.
@@ -64,4 +68,13 @@ export function ensureGasTransport(deps: {
     },
     { retryCount: 0 },
   );
+}
+
+/**
+ * For flows that check gas before signing (withdraw to wallet): with the drip
+ * on, the wallet client tops the wallet up right before the send, so a "no
+ * gas" verdict here would only block the top-up from ever happening.
+ */
+export async function gasPrecheck(gasDrip: boolean, check: () => Promise<boolean>): Promise<boolean> {
+  return gasDrip ? true : check();
 }

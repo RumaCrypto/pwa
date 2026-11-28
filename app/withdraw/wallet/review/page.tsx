@@ -31,9 +31,18 @@ import { clearDraft, readDraft, type WithdrawDraft } from "@/lib/intents/withdra
 import { findActiveWithdrawal, isOwnIntentAddress, type IntentWithdrawal } from "@/lib/intents/withdrawals";
 import { coversGas, executeWithdrawal } from "@/lib/intents/withdraw-execution";
 import { baseTxUrl } from "@/lib/intents/explorers";
+import { gasPrecheck } from "@/lib/gas/client";
 
-/** Whether `from` holds enough ETH on Base to pay gas for a USDC transfer of `value` to `to`. */
-async function hasGasFor(from: Address, to: Address, value: bigint): Promise<boolean> {
+/**
+ * Whether `from` holds enough ETH on Base to pay gas for a USDC transfer of
+ * `value` to `to`. With the gas drip on, the wallet client tops up before
+ * signing, so the answer is always yes here.
+ */
+function hasGasFor(from: Address, to: Address, value: bigint): Promise<boolean> {
+  return gasPrecheck(FLAGS.gasDrip, () => readHasGasFor(from, to, value));
+}
+
+async function readHasGasFor(from: Address, to: Address, value: bigint): Promise<boolean> {
   try {
     const [gas, fees, eth] = await Promise.all([
       baseClient.estimateContractGas({
