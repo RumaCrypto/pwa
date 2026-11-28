@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Address, Hex } from "viem";
 import { readDripConfig } from "./config";
+import { buildAuthorization } from "./charge";
 import { createMemoryLedger } from "./ledger";
 import { handleTopUp, type TopUpDeps } from "./top-up-handler";
 
 const ADDRESS = "0x65a1501669943F82A8FFf66AE419CBfF03934ba5" as Address;
 const HASH = "0xabc" as Hex;
+const PAY_HASH = "0xpay" as Hex;
+const TREASURY = "0x1111111111111111111111111111111111111111" as Address;
+const NOW = 1_800_000_000;
+const SIGNATURE = "0x5167" as Hex;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function deps(overrides: Partial<TopUpDeps> = {}): TopUpDeps {
@@ -19,6 +24,10 @@ function deps(overrides: Partial<TopUpDeps> = {}): TopUpDeps {
     funderBalance: vi.fn(async () => 10n ** 18n),
     broadcast: vi.fn(async () => HASH),
     confirm: vi.fn(async () => "success" as const),
+    charge: { priceUsdc: 100000n, treasury: TREASURY },
+    checkAuthorization: vi.fn(async () => "ok" as const),
+    collect: vi.fn(async () => PAY_HASH),
+    nowSeconds: () => NOW,
     ...overrides,
   };
 }
@@ -46,7 +55,7 @@ describe("handleTopUp", () => {
     const d = deps();
     expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({
       status: 200,
-      body: { status: "sent", hash: HASH, amountWei: "50000000000000" },
+      body: { status: "sent", hash: HASH, amountWei: "50000000000000", charge: { kind: "free" } },
     });
     expect(d.broadcast).toHaveBeenCalledTimes(1);
     expect(d.broadcast).toHaveBeenCalledWith(ADDRESS, 50000000000000n);
@@ -103,7 +112,7 @@ describe("handleTopUp", () => {
     const d = deps({ confirm: vi.fn(async () => "timeout" as const) });
     expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({
       status: 200,
-      body: { status: "sent", hash: HASH, amountWei: "50000000000000" },
+      body: { status: "sent", hash: HASH, amountWei: "50000000000000", charge: { kind: "free" } },
     });
     expect(await d.ledger.userSendsToday("u1")).toBe(1);
   });
@@ -124,5 +133,89 @@ describe("handleTopUp", () => {
     const d = deps({ funderBalance: vi.fn(async () => Promise.reject(new Error("privy down"))) });
     expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({ status: 503, body: { error: "Gas top-ups are unavailable" } });
     expect(d.broadcast).not.toHaveBeenCalled();
+  });
+
+  describe("after the free top-up", () => {
+    async function paidDeps(overrides: Partial<TopUpDeps> = {}) {
+      const d = deps(overrides);
+      await d.ledger.markFreeTopUpUsed("u1");
+      return d;
+    }
+    const authorization = () => {
+      const auth = buildAuthorization({ to: TREASURY, value: "100000", validForSeconds: 600 }, ADDRESS, NOW, `0x${"ab".repeat(32)}`);
+      return {
+        address: ADDRESS,
+        signature: SIGNATURE,
+        authorization: { ...auth, value: auth.value.toString(), validAfter: auth.validAfter.toString(), validBefore: auth.validBefore.toString() },
+      };
+    };
+
+    it("marks the first top-up as the free one", async () => {
+      const d = deps();
+      expect((await handleTopUp({ address: ADDRESS }, "u1", d)).body).toMatchObject({ status: "sent", charge: { kind: "free" } });
+      expect(await d.ledger.freeTopUpUsed("u1")).toBe(true);
+    });
+
+    it("asks for payment terms instead of sending when no authorization comes with the request", async () => {
+      const d = await paidDeps();
+      expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({
+        status: 402,
+        body: { status: "payment_required", terms: { to: TREASURY, value: "100000", validForSeconds: 600 } },
+      });
+      expect(d.broadcast).not.toHaveBeenCalled();
+    });
+
+    it("collects the charge before sending the ETH", async () => {
+      const order: string[] = [];
+      const d = await paidDeps({
+        collect: vi.fn(async () => (order.push("collect"), PAY_HASH)),
+        broadcast: vi.fn(async () => (order.push("broadcast"), HASH)),
+      });
+      expect((await handleTopUp(authorization(), "u1", d)).body).toMatchObject({ status: "sent", charge: { kind: "paid", usdc: "100000" } });
+      expect(order).toEqual(["collect", "broadcast"]);
+      expect(d.confirm).toHaveBeenCalledWith(PAY_HASH);
+    });
+
+    it("leaves a credit when the charge went through but the ETH did not, and spends it next time", async () => {
+      const d = await paidDeps({ broadcast: vi.fn(async () => Promise.reject(new Error("privy down"))) });
+      expect(await handleTopUp(authorization(), "u1", d)).toEqual({
+        status: 503,
+        body: { error: "Your network top-up is paid and will be sent with your next transaction" },
+      });
+      expect(await d.ledger.credits("u1")).toBe(1);
+
+      d.broadcast = vi.fn(async () => HASH);
+      expect((await handleTopUp({ address: ADDRESS }, "u1", d)).body).toMatchObject({ status: "sent", charge: { kind: "credit" } });
+      expect(d.collect).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses an authorization for another amount without touching the chain", async () => {
+      const d = await paidDeps();
+      const body = authorization();
+      body.authorization.value = "99999";
+      expect(await handleTopUp(body, "u1", d)).toEqual({ status: 400, body: { error: "wrong amount" } });
+      expect(d.checkAuthorization).not.toHaveBeenCalled();
+      expect(d.collect).not.toHaveBeenCalled();
+    });
+
+    it("refuses a wallet without enough USDC before collecting", async () => {
+      const d = await paidDeps({ checkAuthorization: vi.fn(async () => "insufficient_usdc" as const) });
+      expect(await handleTopUp(authorization(), "u1", d)).toEqual({ status: 400, body: { error: "Not enough USDC to pay the network top-up" } });
+      expect(d.collect).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing when the charge does not confirm", async () => {
+      const d = await paidDeps({ confirm: vi.fn(async () => "reverted" as const) });
+      expect(await handleTopUp(authorization(), "u1", d)).toEqual({ status: 503, body: { error: "Gas top-up payment failed" } });
+      expect(d.broadcast).not.toHaveBeenCalled();
+      expect(await d.ledger.credits("u1")).toBe(0);
+    });
+
+    it("cannot charge without a treasury, while the free top-up still works", async () => {
+      const free = deps({ charge: { priceUsdc: 100000n, treasury: null } });
+      expect((await handleTopUp({ address: ADDRESS }, "u1", free)).status).toBe(200);
+      const paid = await paidDeps({ charge: { priceUsdc: 100000n, treasury: null } });
+      expect(await handleTopUp(authorization(), "u1", paid)).toEqual({ status: 503, body: { error: "Gas top-ups are not configured" } });
+    });
   });
 });

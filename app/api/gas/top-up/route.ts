@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { toHex, type Address, type Hex } from "viem";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
+import { readChargeConfig } from "@/lib/gas/charge";
 import { readDripConfig } from "@/lib/gas/config";
 import { createFunder, readEthUsdPrice, type ServerWallet } from "@/lib/gas/funder";
 import { getGasLedger } from "@/lib/gas/ledger";
@@ -23,11 +24,11 @@ const serverWallet: ServerWallet = {
   async getAddress(walletId) {
     return (await privy().wallets().get(walletId)).address as Address;
   },
-  async sendTransaction(walletId, { to, value }) {
+  async sendTransaction(walletId, { to, value, data }) {
     const { hash } = await privy()
       .wallets()
       .ethereum()
-      .sendTransaction(walletId, { caip2: CAIP2, params: { transaction: { to, value: toHex(value) } } });
+      .sendTransaction(walletId, { caip2: CAIP2, params: { transaction: { to, value: toHex(value), ...(data ? { data } : {}) } } });
     return hash as Hex;
   },
 };
@@ -70,6 +71,9 @@ export async function POST(request: NextRequest) {
     funderBalance: funder.balance,
     broadcast: funder.broadcast,
     confirm: funder.confirm,
+    charge: readChargeConfig(),
+    checkAuthorization: funder.checkAuthorization,
+    collect: funder.collect,
   });
   return NextResponse.json(result.body, { status: result.status });
 }

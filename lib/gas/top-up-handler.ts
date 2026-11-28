@@ -1,5 +1,7 @@
-import { isAddress, type Address, type Hex } from "viem";
+import { isAddress, isHex, type Address, type Hex } from "viem";
+import { authorizationProblem, chargeTerms, parseAuthorization, type ChargeConfig, type ChargeTerms, type TransferAuthorization } from "./charge";
 import type { DripConfig } from "./config";
+import type { AuthorizationCheck } from "./funder";
 import type { GasLedger } from "./ledger";
 import { decideTopUp } from "./policy";
 
@@ -14,47 +16,87 @@ export interface TopUpDeps {
   funderBalance(): Promise<bigint>;
   /** Signs and broadcasts ETH from the funding wallet; resolves with the hash. */
   broadcast(to: Address, amountWei: bigint): Promise<Hex>;
-  /** Waits for a broadcast top-up. */
+  /** Waits for a broadcast transaction (a top-up or a charge). */
   confirm(hash: Hex): Promise<"success" | "reverted" | "timeout">;
+  /** What a paid top-up costs and where the USDC goes. */
+  charge: ChargeConfig;
+  checkAuthorization(auth: TransferAuthorization, signature: Hex): Promise<AuthorizationCheck>;
+  /** Submits the user's signed USDC authorization; resolves with the hash. */
+  collect(auth: TransferAuthorization, signature: Hex): Promise<Hex>;
+  nowSeconds?: () => number;
 }
+
+export type TopUpCharge = { kind: "free" } | { kind: "credit" } | { kind: "paid"; usdc: string };
 
 type FailStatus = 400 | 403 | 409 | 429 | 503;
 
 export type TopUpResult =
-  | { status: 200; body: { status: "sent"; hash: Hex; amountWei: string } | { status: "not_needed" } }
+  | { status: 200; body: { status: "sent"; hash: Hex; amountWei: string; charge: TopUpCharge } | { status: "not_needed" } }
+  | { status: 402; body: { status: "payment_required"; terms: ChargeTerms } }
   | { status: FailStatus; body: { error: string } };
 
 const fail = (status: FailStatus, error: string): TopUpResult => ({ status, body: { error } });
 const UNAVAILABLE = () => fail(503, "Gas top-ups are unavailable");
 const reason = (error: unknown) => (error instanceof Error ? error.message : "unknown");
 
+const CHECK_ERRORS: Record<Exclude<AuthorizationCheck, "ok">, string> = {
+  bad_signature: "Invalid signature",
+  used: "Authorization already used",
+  insufficient_usdc: "Not enough USDC to pay the network top-up",
+  rejected: "This wallet cannot pay the network top-up with a signature",
+};
+
+interface Payment {
+  authorization: TransferAuthorization;
+  signature: Hex;
+}
+
 /**
  * Tops up one of the caller's own wallets with a little ETH when it cannot pay
- * for its next transaction. Everything from the balance read to the record runs
- * under the drip lock, so a second request sees the first one's top-up.
+ * for its next transaction. Each user's first top-up is free; later ones are
+ * paid in USDC with a signed EIP-3009 authorization, collected before any ETH
+ * goes out. Everything from the balance read to the record runs under the
+ * drip lock, so a second request sees the first one's top-up.
  */
 export async function handleTopUp(body: unknown, userId: string, deps: TopUpDeps): Promise<TopUpResult> {
-  const address = (body as { address?: unknown } | null)?.address;
+  const raw = body as { address?: unknown; authorization?: unknown; signature?: unknown } | null;
+  const address = raw?.address;
   if (typeof address !== "string" || !isAddress(address)) return fail(400, "Invalid address");
   if (!(await deps.ownsWallet(userId, address))) return fail(403, "Not your wallet");
 
-  const result = await deps.ledger.withLock(() => topUpLocked(address, userId, deps));
+  let payment: Payment | null = null;
+  if (raw?.authorization !== undefined) {
+    const authorization = parseAuthorization(raw.authorization);
+    if (!authorization || typeof raw.signature !== "string" || !isHex(raw.signature)) return fail(400, "Invalid authorization");
+    payment = { authorization, signature: raw.signature };
+  }
+
+  const result = await deps.ledger.withLock(() => topUpLocked(address, userId, payment, deps));
   return result === "busy" ? fail(409, "A top-up is already in progress") : result;
 }
 
-/** The decision and the send, run while holding the drip lock. */
-async function topUpLocked(address: Address, userId: string, deps: TopUpDeps): Promise<TopUpResult> {
+/** The decision, the charge and the send, run while holding the drip lock. */
+async function topUpLocked(address: Address, userId: string, payment: Payment | null, deps: TopUpDeps): Promise<TopUpResult> {
   const amountWei = await decideAmount(address, userId, deps);
   if (typeof amountWei !== "bigint") return amountWei;
+
+  const charge = await settleCharge(address, userId, payment, deps);
+  if ("status" in charge) return charge;
 
   let hash: Hex;
   try {
     hash = await deps.broadcast(address, amountWei);
   } catch (error) {
     console.error("[gas-drip] top-up broadcast failed:", reason(error));
-    return fail(503, "Gas top-up failed");
+    if (charge.kind === "free") return fail(503, "Gas top-up failed");
+    // The user already paid (now or before): keep it owed rather than lost.
+    await deps.ledger.addCredit(userId).catch((e) => console.error("[gas-drip] could not record a credit:", reason(e)));
+    return fail(503, "Your network top-up is paid and will be sent with your next transaction");
   }
 
+  if (charge.kind === "free") {
+    await deps.ledger.markFreeTopUpUsed(userId).catch((e) => console.error("[gas-drip] could not record the free top-up:", reason(e)));
+  }
   // Counted on broadcast, not on receipt: once the hash exists the ETH may land,
   // so a slow receipt or a function cut off mid-wait must not slip past the caps.
   await deps.ledger.record(userId, amountWei).catch((error) => console.error("[gas-drip] could not record a sent top-up:", reason(error)));
@@ -65,7 +107,41 @@ async function topUpLocked(address: Address, userId: string, deps: TopUpDeps): P
   });
   if (outcome === "reverted") return fail(503, "Gas top-up failed");
   // On "timeout" the client waits for the receipt itself before sending its transaction.
-  return { status: 200, body: { status: "sent", hash, amountWei: amountWei.toString() } };
+  return { status: 200, body: { status: "sent", hash, amountWei: amountWei.toString(), charge } };
+}
+
+/** How this top-up is paid for: the free one, an earlier credit, or a USDC charge collected now. */
+async function settleCharge(address: Address, userId: string, payment: Payment | null, deps: TopUpDeps): Promise<TopUpCharge | TopUpResult> {
+  if (!(await deps.ledger.freeTopUpUsed(userId))) return { kind: "free" };
+  if (await deps.ledger.consumeCredit(userId)) return { kind: "credit" };
+
+  const { treasury } = deps.charge;
+  if (!treasury) return fail(503, "Gas top-ups are not configured");
+  if (!payment) return { status: 402, body: { status: "payment_required", terms: chargeTerms({ ...deps.charge, treasury }) } };
+
+  const nowSeconds = (deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000)))();
+  const problem = authorizationProblem(payment.authorization, { from: address, config: deps.charge, nowSeconds });
+  if (problem) return fail(400, problem);
+
+  const check = await deps.checkAuthorization(payment.authorization, payment.signature).catch((error) => {
+    console.error("[gas-drip] could not check a charge authorization:", reason(error));
+    return null;
+  });
+  if (check === null) return UNAVAILABLE();
+  if (check !== "ok") return fail(400, CHECK_ERRORS[check]);
+
+  let paid: "success" | "reverted" | "timeout";
+  try {
+    paid = await deps.confirm(await deps.collect(payment.authorization, payment.signature));
+  } catch (error) {
+    console.error("[gas-drip] charge collection failed:", reason(error));
+    return fail(503, "Gas top-up payment failed");
+  }
+  if (paid !== "success") {
+    console.error(`[gas-drip] charge collection ${paid}`);
+    return fail(503, "Gas top-up payment failed");
+  }
+  return { kind: "paid", usdc: payment.authorization.value.toString() };
 }
 
 /** How much to send, or the answer to give when nothing should be sent. */
