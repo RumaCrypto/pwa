@@ -51,25 +51,37 @@ export function ensureGasTransport(deps: {
 
 /**
  * Whether `address` cannot cover `tx`: gas limit × fee (with headroom) plus the
- * value it sends, honoring a limit the caller set above the estimate. False
- * when the call cannot be estimated: it will fail anyway, and the send then
- * surfaces the real error.
+ * value it sends, honoring a limit the caller set above the estimate. When the
+ * estimate itself reverts, the transaction would fail on-chain and still burn
+ * gas, so this throws instead of letting it be sent. Any other read failure
+ * (an RPC hiccup) answers false and leaves the send to surface what is wrong.
  */
 async function isShortOfGas(provider: EIP1193Provider, address: Address, tx: RpcTransaction): Promise<boolean> {
   const rpc = (method: string, params: unknown[]) => provider.request({ method, params } as never) as Promise<Hex>;
+  let reads: [bigint, bigint, bigint];
   try {
-    const [estimate, gasPrice, balance] = await Promise.all([
+    reads = await Promise.all([
       rpc("eth_estimateGas", [{ from: address, to: tx.to, data: tx.data, value: tx.value ?? "0x0" }]).then(hexToBigInt),
       rpc("eth_gasPrice", []).then(hexToBigInt),
       rpc("eth_getBalance", [address, "latest"]).then(hexToBigInt),
     ]);
-    const callerLimit = tx.gas ? hexToBigInt(tx.gas) : 0n;
-    const limit = callerLimit > estimate ? callerLimit : estimate;
-    const value = tx.value ? hexToBigInt(tx.value) : 0n;
-    return balance < requiredBalanceWei(limit, gasPrice) + value;
-  } catch {
+  } catch (error) {
+    if (isExecutionRevert(error)) throw new Error("This transaction would fail on-chain, so it was not sent", { cause: error });
     return false;
   }
+  const [estimate, gasPrice, balance] = reads;
+  const callerLimit = tx.gas ? hexToBigInt(tx.gas) : 0n;
+  const limit = callerLimit > estimate ? callerLimit : estimate;
+  const value = tx.value ? hexToBigInt(tx.value) : 0n;
+  return balance < requiredBalanceWei(limit, gasPrice) + value;
+}
+
+/** JSON-RPC's execution error (EIP-1474 code 3) or a node's "execution reverted" message, anywhere in the cause chain. */
+function isExecutionRevert(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== "object" || depth > 5) return false;
+  const { code, message, cause } = error as { code?: unknown; message?: unknown; cause?: unknown };
+  if (code === 3 || (typeof message === "string" && /execution reverted/i.test(message))) return true;
+  return isExecutionRevert(cause, depth + 1);
 }
 
 /**

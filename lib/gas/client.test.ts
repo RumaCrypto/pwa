@@ -100,10 +100,27 @@ describe("ensureGasTransport", () => {
     expect(calls).not.toContain("eth_sendTransaction");
   });
 
-  it("sends without a top-up when gas cannot be estimated, so the real error surfaces", async () => {
+  it("does not send, or top up, a transaction whose estimate says it would revert", async () => {
+    const { provider } = fakeProvider(0n);
+    const calls: string[] = [];
+    (provider.request as ReturnType<typeof vi.fn>).mockImplementation(async ({ method }: { method: string }) => {
+      calls.push(method);
+      if (method === "eth_estimateGas") throw Object.assign(new Error("execution reverted: BuyOrderAmountExceedsLimit"), { code: 3 });
+      if (method === "eth_getBalance") return toHex(0n);
+      if (method === "eth_gasPrice") return toHex(GAS_PRICE);
+      return "0xsent";
+    });
+    const topUp = vi.fn();
+    const error = await send(ensureGasTransport({ provider, address: ADDRESS, topUp, waitForReceipt: vi.fn() })).catch((e: unknown) => e);
+    expect(String((error as Error).message) + String((error as Error).cause)).toMatch(/would fail/);
+    expect(topUp).not.toHaveBeenCalled();
+    expect(calls).not.toContain("eth_sendTransaction");
+  });
+
+  it("still sends, without a top-up, when the estimate fails for a reason other than a revert", async () => {
     const { provider } = fakeProvider(0n);
     (provider.request as ReturnType<typeof vi.fn>).mockImplementation(async ({ method }: { method: string }) => {
-      if (method === "eth_estimateGas") throw new Error("execution reverted");
+      if (method === "eth_estimateGas") throw new Error("fetch failed");
       if (method === "eth_getBalance") return toHex(0n);
       if (method === "eth_gasPrice") return toHex(GAS_PRICE);
       return "0xsent";
