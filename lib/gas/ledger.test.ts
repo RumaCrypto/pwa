@@ -95,6 +95,17 @@ function sharedLedgerBehaviour(name: string, make: () => GasLedger) {
       expect(await ledger.consumeCredit("u1")).toBe(false);
     });
 
+    it("keeps one pending charge per user until it is cleared", async () => {
+      const ledger = make();
+      const pending = { from: "0x65a1501669943F82A8FFf66AE419CBfF03934ba5" as const, nonce: `0x${"ab".repeat(32)}` as const, validBefore: "1800000600" };
+      expect(await ledger.pendingCharge("u1")).toBeNull();
+      await ledger.setPendingCharge("u1", pending);
+      expect(await ledger.pendingCharge("u1")).toEqual(pending);
+      expect(await ledger.pendingCharge("u2")).toBeNull();
+      await ledger.clearPendingCharge("u1");
+      expect(await ledger.pendingCharge("u1")).toBeNull();
+    });
+
     it("releases the lock when the locked call throws", async () => {
       const ledger = make();
       await expect(ledger.withLock(async () => Promise.reject(new Error("boom")))).rejects.toThrow("boom");

@@ -74,7 +74,7 @@ describe("requestGasTopUp", () => {
       from: ADDRESS,
       to: TREASURY,
       value: 100000n,
-      validAfter: 1_799_999_995n,
+      validAfter: 0n,
       validBefore: 1_800_000_600n,
       nonce: NONCE,
     });
@@ -82,7 +82,7 @@ describe("requestGasTopUp", () => {
     expect(retry).toEqual({
       address: ADDRESS,
       signature: "0x5167",
-      authorization: { from: ADDRESS, to: TREASURY, value: "100000", validAfter: "1799999995", validBefore: "1800000600", nonce: NONCE },
+      authorization: { from: ADDRESS, to: TREASURY, value: "100000", validAfter: "0", validBefore: "1800000600", nonce: NONCE },
     });
   });
 

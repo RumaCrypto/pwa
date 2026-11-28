@@ -27,6 +27,7 @@ function deps(overrides: Partial<TopUpDeps> = {}): TopUpDeps {
     charge: { priceUsdc: 100000n, treasury: TREASURY },
     checkAuthorization: vi.fn(async () => "ok" as const),
     collect: vi.fn(async () => PAY_HASH),
+    authorizationUsed: vi.fn(async () => false),
     nowSeconds: () => NOW,
     ...overrides,
   };
@@ -216,6 +217,55 @@ describe("handleTopUp", () => {
       expect((await handleTopUp({ address: ADDRESS }, "u1", free)).status).toBe(200);
       const paid = await paidDeps({ charge: { priceUsdc: 100000n, treasury: null } });
       expect(await handleTopUp(authorization(), "u1", paid)).toEqual({ status: 503, body: { error: "Gas top-ups are not configured" } });
+    });
+
+    it("goes on to send the ETH when the charge's receipt is late but USDC shows it was used", async () => {
+      const d = await paidDeps({
+        confirm: vi.fn(async (hash: Hex) => (hash === PAY_HASH ? ("timeout" as const) : ("success" as const))),
+        authorizationUsed: vi.fn(async () => true),
+      });
+      expect((await handleTopUp(authorization(), "u1", d)).body).toMatchObject({ status: "sent", charge: { kind: "paid", usdc: "100000" } });
+      expect(d.broadcast).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps an unconfirmed charge pending, blocks a second charge, and turns it into a credit once it lands", async () => {
+      const d = await paidDeps({ collect: vi.fn(async () => Promise.reject(new Error("network error after broadcast"))) });
+      expect(await handleTopUp(authorization(), "u1", d)).toEqual({ status: 503, body: { error: "Gas top-up payment failed" } });
+      expect(await d.ledger.pendingCharge("u1")).toMatchObject({ from: ADDRESS, validBefore: "1800000600" });
+
+      // Still unconfirmed and not expired: no new charge is asked for.
+      expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({
+        status: 409,
+        body: { error: "Your last network top-up payment is still being confirmed" },
+      });
+
+      // It landed after all: the next top-up is the one it paid for.
+      d.authorizationUsed = vi.fn(async () => true);
+      expect((await handleTopUp({ address: ADDRESS }, "u1", d)).body).toMatchObject({ status: "sent", charge: { kind: "credit" } });
+      expect(await d.ledger.pendingCharge("u1")).toBeNull();
+      expect(d.collect).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops a pending charge that expired unused and asks for a new one", async () => {
+      const d = await paidDeps();
+      await d.ledger.setPendingCharge("u1", { from: ADDRESS, nonce: `0x${"ab".repeat(32)}`, validBefore: String(NOW - 1) });
+      expect((await handleTopUp({ address: ADDRESS }, "u1", d)).status).toBe(402);
+      expect(await d.ledger.pendingCharge("u1")).toBeNull();
+    });
+
+    it("does not leave a pending charge when the charge was mined and reverted unused", async () => {
+      const d = await paidDeps({ confirm: vi.fn(async () => "reverted" as const) });
+      expect((await handleTopUp(authorization(), "u1", d)).status).toBe(503);
+      expect(await d.ledger.pendingCharge("u1")).toBeNull();
+    });
+
+    it("leaves a credit when a paid top-up's ETH transfer reverts", async () => {
+      const d = await paidDeps({ confirm: vi.fn(async (hash: Hex) => (hash === PAY_HASH ? ("success" as const) : ("reverted" as const))) });
+      expect(await handleTopUp(authorization(), "u1", d)).toEqual({
+        status: 503,
+        body: { error: "Your network top-up is paid and will be sent with your next transaction" },
+      });
+      expect(await d.ledger.credits("u1")).toBe(1);
     });
   });
 });

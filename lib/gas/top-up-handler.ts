@@ -23,6 +23,8 @@ export interface TopUpDeps {
   checkAuthorization(auth: TransferAuthorization, signature: Hex): Promise<AuthorizationCheck>;
   /** Submits the user's signed USDC authorization; resolves with the hash. */
   collect(auth: TransferAuthorization, signature: Hex): Promise<Hex>;
+  /** Whether USDC has consumed an authorization (the charge happened), read on-chain. */
+  authorizationUsed(auth: Pick<TransferAuthorization, "from" | "nonce">): Promise<boolean>;
   nowSeconds?: () => number;
 }
 
@@ -90,7 +92,7 @@ async function topUpLocked(address: Address, userId: string, payment: Payment | 
     console.error("[gas-drip] top-up broadcast failed:", reason(error));
     if (charge.kind === "free") return fail(503, "Gas top-up failed");
     // The user already paid (now or before): keep it owed rather than lost.
-    await deps.ledger.addCredit(userId).catch((e) => console.error("[gas-drip] could not record a credit:", reason(e)));
+    await deps.ledger.addCredit(userId).catch((e) => console.error(`[gas-drip] could not record a credit for ${userId}:`, reason(e)));
     return fail(503, "Your network top-up is paid and will be sent with your next transaction");
   }
 
@@ -105,7 +107,12 @@ async function topUpLocked(address: Address, userId: string, payment: Payment | 
     console.error("[gas-drip] could not confirm a top-up:", reason(error));
     return "timeout" as const;
   });
-  if (outcome === "reverted") return fail(503, "Gas top-up failed");
+  if (outcome === "reverted") {
+    if (charge.kind === "free") return fail(503, "Gas top-up failed");
+    // Paid (now or before) but the ETH did not arrive: keep it owed.
+    await deps.ledger.addCredit(userId).catch((e) => console.error(`[gas-drip] could not record a credit for ${userId}:`, reason(e)));
+    return fail(503, "Your network top-up is paid and will be sent with your next transaction");
+  }
   // On "timeout" the client waits for the receipt itself before sending its transaction.
   return { status: 200, body: { status: "sent", hash, amountWei: amountWei.toString(), charge } };
 }
@@ -113,6 +120,10 @@ async function topUpLocked(address: Address, userId: string, payment: Payment | 
 /** How this top-up is paid for: the free one, an earlier credit, or a USDC charge collected now. */
 async function settleCharge(address: Address, userId: string, payment: Payment | null, deps: TopUpDeps): Promise<TopUpCharge | TopUpResult> {
   if (!(await deps.ledger.freeTopUpUsed(userId))) return { kind: "free" };
+
+  const pending = await settlePendingCharge(userId, deps);
+  if (pending !== "none") return pending;
+
   if (await deps.ledger.consumeCredit(userId)) return { kind: "credit" };
 
   const { treasury } = deps.charge;
@@ -130,18 +141,52 @@ async function settleCharge(address: Address, userId: string, payment: Payment |
   if (check === null) return UNAVAILABLE();
   if (check !== "ok") return fail(400, CHECK_ERRORS[check]);
 
-  let paid: "success" | "reverted" | "timeout";
+  const paid: TopUpCharge = { kind: "paid", usdc: payment.authorization.value.toString() };
+  let outcome: "success" | "reverted" | "unknown";
   try {
-    paid = await deps.confirm(await deps.collect(payment.authorization, payment.signature));
+    outcome = await deps.confirm(await deps.collect(payment.authorization, payment.signature)).then((o) => (o === "timeout" ? "unknown" : o));
   } catch (error) {
-    console.error("[gas-drip] charge collection failed:", reason(error));
-    return fail(503, "Gas top-up payment failed");
+    // It may still have been broadcast (e.g. the response was lost).
+    console.error(`[gas-drip] charge collection for ${userId} failed:`, reason(error));
+    outcome = "unknown";
   }
-  if (paid !== "success") {
-    console.error(`[gas-drip] charge collection ${paid}`);
-    return fail(503, "Gas top-up payment failed");
+  if (outcome === "success") return paid;
+
+  // Not confirmed: USDC itself says whether the charge happened (a slow receipt,
+  // a lost response, or the same authorization submitted elsewhere).
+  const used = await deps.authorizationUsed(payment.authorization).catch(() => null);
+  if (used) return paid;
+  if (outcome === "unknown") {
+    const { from, nonce, validBefore } = payment.authorization;
+    console.error(`[gas-drip] charge for ${userId} unconfirmed (nonce ${nonce}); held as pending`);
+    await deps.ledger
+      .setPendingCharge(userId, { from, nonce, validBefore: validBefore.toString() })
+      .catch((e) => console.error(`[gas-drip] could not record a pending charge for ${userId} (nonce ${nonce}):`, reason(e)));
   }
-  return { kind: "paid", usdc: payment.authorization.value.toString() };
+  return fail(503, "Gas top-up payment failed");
+}
+
+/**
+ * An earlier charge whose outcome was unknown: if USDC shows it went through,
+ * it pays for this top-up; if it can no longer go through (expired unused),
+ * it is dropped; otherwise no new charge is taken until it settles, so the
+ * user is never charged twice for one top-up.
+ */
+async function settlePendingCharge(userId: string, deps: TopUpDeps): Promise<TopUpCharge | TopUpResult | "none"> {
+  const pending = await deps.ledger.pendingCharge(userId);
+  if (!pending) return "none";
+
+  const used = await deps.authorizationUsed(pending).catch(() => null);
+  if (used) {
+    await deps.ledger.clearPendingCharge(userId);
+    return { kind: "credit" };
+  }
+  const nowSeconds = (deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000)))();
+  if (used === false && BigInt(pending.validBefore) <= BigInt(nowSeconds)) {
+    await deps.ledger.clearPendingCharge(userId);
+    return "none";
+  }
+  return fail(409, "Your last network top-up payment is still being confirmed");
 }
 
 /** How much to send, or the answer to give when nothing should be sent. */

@@ -50,8 +50,6 @@ export interface ChargeTerms {
 
 const DEFAULT_PRICE_CENTS = 10n;
 const CENTS_TO_USDC = 10_000n;
-/** Lets a little clock skew between the client and the chain through. */
-const VALID_AFTER_SKEW_S = 5;
 const MIN_REMAINING_S = 60;
 const MAX_WINDOW_S = 900;
 export const CHARGE_WINDOW_S = 600;
@@ -67,12 +65,17 @@ export function chargeTerms(config: ChargeConfig & { treasury: Address }): Charg
   return { to: config.treasury, value: config.priceUsdc.toString(), validForSeconds: CHARGE_WINDOW_S };
 }
 
+/**
+ * `validAfter` is 0: a device clock running ahead would otherwise make the
+ * authorization "not valid yet" for the server and for USDC. The random nonce
+ * and the bounded `validBefore` already limit replay.
+ */
 export function buildAuthorization(terms: ChargeTerms, from: Address, nowSeconds: number, nonce: Hex): TransferAuthorization {
   return {
     from,
     to: terms.to,
     value: BigInt(terms.value),
-    validAfter: BigInt(nowSeconds - VALID_AFTER_SKEW_S),
+    validAfter: 0n,
     validBefore: BigInt(nowSeconds + terms.validForSeconds),
     nonce,
   };

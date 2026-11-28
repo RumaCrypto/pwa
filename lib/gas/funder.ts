@@ -104,6 +104,10 @@ export function createFunder(deps: {
       }
       return "ok";
     },
+    /** Whether USDC has consumed this authorization, i.e. the charge happened. */
+    authorizationUsed(auth: Pick<TransferAuthorization, "from" | "nonce">): Promise<boolean> {
+      return deps.client.readContract({ address: USDC_ADDRESS_BASE, abi: USDC_ABI, functionName: "authorizationState", args: [auth.from, auth.nonce] });
+    },
     /** Submits the user's signed authorization from the server wallet; resolves with the hash. */
     collect(auth: TransferAuthorization, signature: Hex): Promise<Hex> {
       return deps.privy.sendTransaction(deps.walletId, { to: USDC_ADDRESS_BASE, value: 0n, data: transferWithAuthorizationData(auth, signature) });

@@ -25,8 +25,8 @@ describe("readChargeConfig", () => {
 });
 
 describe("buildAuthorization", () => {
-  it("is valid from a few seconds ago until the terms' window ends", () => {
-    expect(good()).toEqual({ from: U, to: T, value: 100000n, validAfter: 1_799_999_995n, validBefore: 1_800_000_600n, nonce: N });
+  it("is valid right away, whatever the device's clock, until the terms' window ends", () => {
+    expect(good()).toEqual({ from: U, to: T, value: 100000n, validAfter: 0n, validBefore: 1_800_000_600n, nonce: N });
   });
 });
 
@@ -63,7 +63,7 @@ describe("authorizationProblem", () => {
 });
 
 describe("parseAuthorization", () => {
-  const raw = { from: U, to: T, value: "100000", validAfter: "1799999995", validBefore: "1800000600", nonce: N };
+  const raw = { from: U, to: T, value: "100000", validAfter: "0", validBefore: "1800000600", nonce: N };
 
   it("reads decimal strings into bigints", () => {
     expect(parseAuthorization(raw)).toEqual(good());
@@ -83,6 +83,6 @@ describe("chargeTypedDataJson", () => {
     expect(parsed.primaryType).toBe("TransferWithAuthorization");
     expect(parsed.domain).toEqual({ name: "USD Coin", version: "2", chainId: 8453, verifyingContract: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" });
     expect(parsed.types.EIP712Domain.map((f: { name: string }) => f.name)).toEqual(["name", "version", "chainId", "verifyingContract"]);
-    expect(parsed.message).toEqual({ from: U, to: T, value: "100000", validAfter: "1799999995", validBefore: "1800000600", nonce: N });
+    expect(parsed.message).toEqual({ from: U, to: T, value: "100000", validAfter: "0", validBefore: "1800000600", nonce: N });
   });
 });

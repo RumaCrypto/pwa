@@ -74,6 +74,7 @@ export async function POST(request: NextRequest) {
     charge: readChargeConfig(),
     checkAuthorization: funder.checkAuthorization,
     collect: funder.collect,
+    authorizationUsed: funder.authorizationUsed,
   });
   return NextResponse.json(result.body, { status: result.status });
 }

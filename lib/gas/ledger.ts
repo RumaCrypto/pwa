@@ -13,12 +13,24 @@ export interface GasLedger {
   addCredit(userId: string): Promise<void>;
   /** Spends one credit; false when there is none. */
   consumeCredit(userId: string): Promise<boolean>;
+  /** A USDC charge whose outcome was not confirmed; settled on the user's next top-up. */
+  pendingCharge(userId: string): Promise<PendingCharge | null>;
+  setPendingCharge(userId: string, charge: PendingCharge): Promise<void>;
+  clearPendingCharge(userId: string): Promise<void>;
   /**
    * Runs `fn` while holding the single drip lock, waiting for it if another
    * send holds it. One lock for everyone prevents a double send to the same
    * user and nonce clashes on the funding wallet; volume is low enough.
    */
   withLock<T>(fn: () => Promise<T>): Promise<T | "busy">;
+}
+
+/** Enough to ask USDC later whether the authorization was used, and until when it could be. */
+export interface PendingCharge {
+  from: `0x${string}`;
+  nonce: `0x${string}`;
+  /** Unix seconds, as a decimal string. */
+  validBefore: string;
 }
 
 export interface LockWait {
@@ -47,6 +59,7 @@ export function createMemoryLedger(now: () => number = Date.now, lockWait: LockW
   let locked = false;
   const freeUsed = new Set<string>();
   const creditCounts = new Map<string, number>();
+  const pending = new Map<string, PendingCharge>();
   const recent = () => {
     const since = now() - DAY_MS;
     sends = sends.filter((send) => send.at > since);
@@ -81,6 +94,15 @@ export function createMemoryLedger(now: () => number = Date.now, lockWait: LockW
       creditCounts.set(userId, count - 1);
       return true;
     },
+    async pendingCharge(userId) {
+      return pending.get(userId) ?? null;
+    },
+    async setPendingCharge(userId, charge) {
+      pending.set(userId, charge);
+    },
+    async clearPendingCharge(userId) {
+      pending.delete(userId);
+    },
     async withLock(fn) {
       const acquired = await acquire(() => (locked ? false : (locked = true)), lockWait);
       if (!acquired) return "busy";
@@ -95,7 +117,7 @@ export function createMemoryLedger(now: () => number = Date.now, lockWait: LockW
 
 /** The slice of `@upstash/redis` the ledger uses. */
 export interface RedisLike {
-  get(key: string): Promise<string | number | null>;
+  get(key: string): Promise<string | number | object | null>;
   set(key: string, value: string, opts?: { nx?: boolean; px?: number }): Promise<"OK" | string | null>;
   del(key: string): Promise<number>;
   incr(key: string): Promise<number>;
@@ -124,7 +146,7 @@ export function createRedisLedger(redis: RedisLike, now: () => number = Date.now
       return Number((await redis.get(userKey(userId))) ?? 0);
     },
     async globalWeiToday() {
-      return BigInt((await redis.get(globalKey())) ?? 0) * WEI_PER_GWEI;
+      return BigInt(String((await redis.get(globalKey())) ?? 0)) * WEI_PER_GWEI;
     },
     async record(userId, amountWei) {
       const user = userKey(userId);
@@ -152,6 +174,18 @@ export function createRedisLedger(redis: RedisLike, now: () => number = Date.now
       if ((await redis.decr(key)) >= 0) return true;
       await redis.incr(key);
       return false;
+    },
+    async pendingCharge(userId) {
+      const raw = await redis.get(`ruma:gas:pending:${userId}`);
+      if (raw === null) return null;
+      // Upstash may hand back the parsed JSON object rather than the string.
+      return (typeof raw === "string" ? JSON.parse(raw) : raw) as PendingCharge;
+    },
+    async setPendingCharge(userId, charge) {
+      await redis.set(`ruma:gas:pending:${userId}`, JSON.stringify(charge));
+    },
+    async clearPendingCharge(userId) {
+      await redis.del(`ruma:gas:pending:${userId}`);
     },
     async withLock(fn) {
       const token = crypto.randomUUID();
