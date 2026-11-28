@@ -112,3 +112,26 @@ export function parseAuthorization(raw: unknown): TransferAuthorization | null {
   if (typeof r.nonce !== "string" || !isHex(r.nonce) || r.nonce.length !== 66) return null;
   return { from: r.from as Address, to: r.to as Address, value, validAfter, validBefore, nonce: r.nonce };
 }
+
+/** The JSON `eth_signTypedData_v4` takes for an authorization (bigints as decimal strings). */
+export function chargeTypedDataJson(auth: TransferAuthorization): string {
+  return JSON.stringify({
+    types: {
+      EIP712Domain: [
+        { name: "name", type: "string" },
+        { name: "version", type: "string" },
+        { name: "chainId", type: "uint256" },
+        { name: "verifyingContract", type: "address" },
+      ],
+      ...TRANSFER_WITH_AUTHORIZATION_TYPES,
+    },
+    primaryType: "TransferWithAuthorization",
+    domain: USDC_EIP712_DOMAIN,
+    message: {
+      ...auth,
+      value: auth.value.toString(),
+      validAfter: auth.validAfter.toString(),
+      validBefore: auth.validBefore.toString(),
+    },
+  });
+}

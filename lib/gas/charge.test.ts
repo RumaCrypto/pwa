@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Address, Hex } from "viem";
-import { authorizationProblem, buildAuthorization, parseAuthorization, readChargeConfig, type TransferAuthorization } from "./charge";
+import { authorizationProblem, buildAuthorization, chargeTypedDataJson, parseAuthorization, readChargeConfig, type TransferAuthorization } from "./charge";
 
 const T = "0x1111111111111111111111111111111111111111" as Address;
 const U = "0x65a1501669943F82A8FFf66AE419CBfF03934ba5" as Address;
@@ -74,5 +74,15 @@ describe("parseAuthorization", () => {
     expect(parseAuthorization({ ...raw, nonce: undefined })).toBeNull();
     expect(parseAuthorization({ ...raw, from: "nope" })).toBeNull();
     expect(parseAuthorization(null)).toBeNull();
+  });
+});
+
+describe("chargeTypedDataJson", () => {
+  it("is the EIP-712 payload for eth_signTypedData_v4, with the USDC domain and amounts as decimal strings", () => {
+    const parsed = JSON.parse(chargeTypedDataJson(good()));
+    expect(parsed.primaryType).toBe("TransferWithAuthorization");
+    expect(parsed.domain).toEqual({ name: "USD Coin", version: "2", chainId: 8453, verifyingContract: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" });
+    expect(parsed.types.EIP712Domain.map((f: { name: string }) => f.name)).toEqual(["name", "version", "chainId", "verifyingContract"]);
+    expect(parsed.message).toEqual({ from: U, to: T, value: "100000", validAfter: "1799999995", validBefore: "1800000600", nonce: N });
   });
 });
