@@ -23,11 +23,20 @@ interface RpcTransaction {
 }
 
 /**
+ * Headroom over the node's `eth_estimateGas`. p2p.me's `placeOrder` needs
+ * ~1.48M gas and reverts without a reason the moment it gets even slightly
+ * less, and a sponsored call reaches the diamond through EntryPoint → the
+ * user's 7702 account, losing 1/64 of the gas at each hop (EIP-150).
+ */
+const SPONSORED_GAS_HEADROOM_PERCENT = BigInt(130);
+
+/**
  * Routes `eth_sendTransaction` through Privy's native gas sponsorship and
  * everything else to the wallet's own provider. Only `to`, `data` and `value`
- * are forwarded: viem sends JSON-RPC shaped fields (`gas`, hex `type` and
- * `chainId`) that Privy's request type names differently, and the sponsored
- * path estimates gas and fees itself.
+ * are forwarded from viem's request: it sends JSON-RPC shaped fields (`gas`,
+ * hex `type` and `chainId`) that Privy's request type names differently. The
+ * gas limit is estimated here, with headroom, instead of left to the bundler,
+ * whose estimate leaves gas-hungry calls like `placeOrder` short.
  */
 export function sponsoredTransport({
   provider,
@@ -46,23 +55,52 @@ export function sponsoredTransport({
         return provider.request({ method, params } as never);
       }
       const [tx] = params as [RpcTransaction];
+      const gasLimit = await estimateGasWithHeadroom(provider, { from: address, ...tx });
       try {
         const { hash } = await sendTransaction(
-          { to: tx.to, data: tx.data, value: tx.value ?? "0x0", chainId },
+          { to: tx.to, data: tx.data, value: tx.value ?? "0x0", chainId, gasLimit },
           { sponsor: true, address },
         );
         return hash; // eth_sendTransaction must resolve to the tx hash
       } catch (error) {
         console.error("[gas-sponsorship] sponsored sendTransaction failed:", describeError(error), error);
+        console.error(
+          "[gas-sponsorship] failed call:",
+          JSON.stringify({ chainId, from: address, to: tx.to, value: tx.value ?? "0x0", gasLimit: gasLimit?.toString(), data: tx.data }),
+        );
         const revert = await simulateRevert(provider, { from: address, ...tx });
         if (revert) {
           console.error("[gas-sponsorship] the call itself reverts:", revert);
           throw new Error(`Transaction reverted: ${revert.summary}`, { cause: error });
         }
+        console.error(
+          "[gas-sponsorship] eth_call from the user succeeds, so the revert is specific to the sponsored (7702/bundler) path",
+        );
         throw error;
       }
     },
   });
+}
+
+/**
+ * `eth_estimateGas` from the user's address plus headroom. Returns undefined
+ * when estimation fails, leaving the gas limit to Privy as before; the send
+ * then surfaces the real error.
+ */
+async function estimateGasWithHeadroom(
+  provider: EIP1193Provider,
+  call: { from: Address } & RpcTransaction,
+): Promise<bigint | undefined> {
+  try {
+    const estimate = (await provider.request({
+      method: "eth_estimateGas",
+      params: [{ from: call.from, to: call.to, data: call.data, value: call.value ?? "0x0" }],
+    } as never)) as Hex;
+    return (BigInt(estimate) * SPONSORED_GAS_HEADROOM_PERCENT) / BigInt(100);
+  } catch (error) {
+    console.warn("[gas-sponsorship] gas estimation failed, leaving it to Privy:", describeError(error));
+    return undefined;
+  }
 }
 
 interface RevertInfo {
