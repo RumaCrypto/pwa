@@ -1,5 +1,7 @@
 "use client";
 
+import { OperatingCosts } from "@/components/ui/operating-costs";
+import { parseNetworkCost } from "@/lib/gas/operating-costs";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 
@@ -114,6 +116,8 @@ export default function WithdrawTransferTrackingScreen() {
         <DetailRow label={t("cashflow.receive.network")} value={transfer.networkName} />
         <DetailRow label={t("withdrawFlow.transfer.hash")} value={short(transfer.id)} />
       </Card>
+
+      {confirmed && <OperatingCosts serviceFee={null} network={parseNetworkCost(transfer.networkCost)} display={{ kind: "usdc" }} />}
     </Screen>
   );
 }

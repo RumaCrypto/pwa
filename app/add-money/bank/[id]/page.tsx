@@ -1,5 +1,7 @@
 "use client";
 
+import { OperatingCosts } from "@/components/ui/operating-costs";
+import { parseNetworkCost } from "@/lib/gas/operating-costs";
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Check, Copy } from "lucide-react";
@@ -279,6 +281,12 @@ function DepositReceipt({ order }: { order: Order }) {
           value={<span className="break-all font-mono text-xs">{order.placeTxHash}</span>}
         />
       </Card>
+
+      <OperatingCosts
+        serviceFee={null}
+        network={parseNetworkCost(order.networkCost)}
+        display={{ kind: "local", currency: order.quote.local.currency, rate: order.quote.rate }}
+      />
 
       <p style={typography.body5} className="mt-4 text-center text-text-secondary">
         {t("depositFlow.done.receiptNote")}

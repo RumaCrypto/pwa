@@ -37,17 +37,10 @@ export function OperatingCosts({
       </p>
       <Card className="px-5 py-3">
         {summary.fee && <DetailRow label={t("operatingCosts.serviceFee")} value={format(summary.fee)} />}
-        <DetailRow
-          label={t("operatingCosts.network")}
-          value={
-            <span className="flex flex-col items-end">
-              <span>{networkValue}</span>
-              <span style={typography.body5} className="font-normal text-text-secondary">
-                {networkNote}
-              </span>
-            </span>
-          }
-        />
+        <DetailRow label={t("operatingCosts.network")} value={networkValue} className="pb-0.5" />
+        <p style={typography.body5} className="pb-2.5 text-right text-text-secondary">
+          {networkNote}
+        </p>
         <div className="my-1 border-t border-border-light" />
         <DetailRow label={t("operatingCosts.total")} value={format(summary.total)} />
       </Card>

@@ -1,5 +1,7 @@
 "use client";
 
+import { OperatingCosts } from "@/components/ui/operating-costs";
+import { parseNetworkCost } from "@/lib/gas/operating-costs";
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 
@@ -164,6 +166,14 @@ export default function SendTrackingScreen() {
           <DetailRow label={t("contacts.add.country")} value={countryName(contact.country, language)} />
         )}
       </Card>
+
+      {order.phase === "completed" && (
+        <OperatingCosts
+          serviceFee={order.quote.fee}
+          network={parseNetworkCost(order.networkCost)}
+          display={{ kind: "local", currency: order.quote.receive.currency, rate: order.quote.rate }}
+        />
+      )}
     </Screen>
   );
 }
