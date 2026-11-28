@@ -15,6 +15,12 @@ export interface Flags {
    * client-side sponsorship allowed in the Privy dashboard (issue #33).
    */
   gasSponsorship: boolean;
+  /**
+   * Server-side gas drip: before a transaction the wallet cannot pay for, the
+   * app tops it up with a little ETH from a Privy server wallet (issue #33).
+   * Needs GAS_DRIP_WALLET_ID on the server. Sponsorship wins if both are on.
+   */
+  gasDrip: boolean;
 }
 
 export const FLAGS: Flags = {
@@ -22,4 +28,5 @@ export const FLAGS: Flags = {
   card: process.env.NEXT_PUBLIC_FEATURE_CARD === "true",
   multichainDeposits: process.env.NEXT_PUBLIC_FEATURE_MULTICHAIN_DEPOSITS === "true",
   gasSponsorship: process.env.NEXT_PUBLIC_FEATURE_GAS_SPONSORSHIP === "true",
+  gasDrip: process.env.NEXT_PUBLIC_FEATURE_GAS_DRIP === "true",
 };
