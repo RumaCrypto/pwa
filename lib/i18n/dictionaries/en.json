@@ -932,5 +932,15 @@
   "price.why": "Why does the price change?",
   "price.whyBody": "Every time you add or take out money, someone on the other side does the opposite. When many people want digital dollars and few are selling them — or the other way round — they get scarcer on one side and the price moves. It usually evens out within hours, so if you're not in a hurry, you can wait for a better moment.",
   "price.unavailable": "We can't show the price right now. Try again in a moment.",
-  "price.needsCountry": "Set your country of residence in Settings to see the price in your currency."
+  "price.needsCountry": "Set your country of residence in Settings to see the price in your currency.",
+  "operatingCosts.title": "Operating costs",
+  "operatingCosts.serviceFee": "Service fee",
+  "operatingCosts.network": "Network cost",
+  "operatingCosts.total": "Total costs",
+  "operatingCosts.free": "Free",
+  "operatingCosts.included": "Included",
+  "operatingCosts.note.free": "Your first transaction is on us",
+  "operatingCosts.note.paid": "Network top-up: covers this and about 3 more transactions",
+  "operatingCosts.note.included": "Covered by your last network top-up",
+  "operatingCosts.rate": "Converted at your order's rate: 1 USDC = {rate}"
 }

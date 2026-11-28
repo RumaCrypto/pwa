@@ -932,5 +932,15 @@
   "price.why": "Por que o preço muda?",
   "price.whyBody": "Sempre que você adiciona ou saca dinheiro, alguém do outro lado faz o contrário. Quando muitas pessoas querem dólares digitais e poucas vendem, ou o contrário, eles ficam escassos de um lado e o preço se move. Costuma se equilibrar em algumas horas, então, se não tiver pressa, você pode esperar um momento melhor.",
   "price.unavailable": "Não conseguimos mostrar o preço agora. Tente novamente em instantes.",
-  "price.needsCountry": "Defina seu país de residência em Ajustes para ver o preço na sua moeda."
+  "price.needsCountry": "Defina seu país de residência em Ajustes para ver o preço na sua moeda.",
+  "operatingCosts.title": "Custos operacionais",
+  "operatingCosts.serviceFee": "Taxa de serviço",
+  "operatingCosts.network": "Custo de rede",
+  "operatingCosts.total": "Total de custos",
+  "operatingCosts.free": "Grátis",
+  "operatingCosts.included": "Incluído",
+  "operatingCosts.note.free": "Sua primeira operação é por nossa conta",
+  "operatingCosts.note.paid": "Recarga de rede: cobre esta e mais umas 3 operações",
+  "operatingCosts.note.included": "Coberto pela sua última recarga de rede",
+  "operatingCosts.rate": "Convertido à taxa do seu pedido: 1 USDC = {rate}"
 }
