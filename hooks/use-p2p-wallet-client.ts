@@ -13,6 +13,11 @@ import {
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
 import { describeError } from "@/lib/errors/describe-error";
+import { ensureGasTransport, requestGasTopUp } from "@/lib/gas/client";
+import { baseClient } from "@/lib/viem";
+
+/** How long to wait for a gas top-up to land before giving up on the send. */
+const TOP_UP_RECEIPT_TIMEOUT_MS = 30_000;
 
 type SponsoredSend = ReturnType<typeof useSendTransaction>["sendTransaction"];
 
@@ -152,7 +157,7 @@ function findRevertData(error: unknown, depth = 0): Hex | null {
 
 /** Resolves a signer for the user's Privy wallet, for signing p2p.me orders and transfers. */
 export function useP2pWalletClient({ sponsor = FLAGS.gasSponsorship }: { sponsor?: boolean } = {}) {
-  const { user } = usePrivy();
+  const { user, getAccessToken } = usePrivy();
   const { wallets } = useWallets();
   const { sendTransaction } = useSendTransaction();
 
@@ -173,6 +178,7 @@ export function useP2pWalletClient({ sponsor = FLAGS.gasSponsorship }: { sponsor
     await wallet.switchChain(DEFAULT_SETTLEMENT_NETWORK.id);
     const provider = (await wallet.getEthereumProvider()) as EIP1193Provider;
 
+    // Sponsorship wins when both are on; the gas drip tops up the user's own ETH instead.
     const transport = sponsor
       ? sponsoredTransport({
           provider,
@@ -180,7 +186,16 @@ export function useP2pWalletClient({ sponsor = FLAGS.gasSponsorship }: { sponsor
           address: address as Address,
           chainId: DEFAULT_SETTLEMENT_NETWORK.id,
         })
-      : custom(provider);
+      : FLAGS.gasDrip
+        ? ensureGasTransport({
+            provider,
+            address: address as Address,
+            topUp: async () => requestGasTopUp(address as Address, await getAccessToken()),
+            waitForReceipt: async (hash) => {
+              await baseClient.waitForTransactionReceipt({ hash, timeout: TOP_UP_RECEIPT_TIMEOUT_MS });
+            },
+          })
+        : custom(provider);
 
     const walletClient = createWalletClient({
       account: address as Address,
@@ -189,5 +204,5 @@ export function useP2pWalletClient({ sponsor = FLAGS.gasSponsorship }: { sponsor
     });
 
     return { walletClient, address: address as Address };
-  }, [user?.wallet?.address, wallets, sendTransaction, sponsor]);
+  }, [user?.wallet?.address, wallets, sendTransaction, sponsor, getAccessToken]);
 }
