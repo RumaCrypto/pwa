@@ -1,5 +1,8 @@
 // One-off: creates the gas drip's funding wallet as a Privy server wallet the
-// app controls, locked by a policy to small ETH transfers on Base mainnet.
+// app controls, locked by a policy to small ETH transfers on Base mainnet and
+// to calls on Base's USDC contract (collecting users' signed USDC charges for
+// paid top-ups). A wallet created before that second rule needs it added with
+// privy.policies().createRule(...) or a fresh wallet from this script.
 //
 //   node --env-file=.env.local scripts/create-gas-drip-wallet.mjs
 //
@@ -16,6 +19,8 @@ if (!appId || !appSecret) {
 
 /** Largest single top-up the policy allows: 0.002 ETH, far above a US$0.10 drip. */
 const MAX_VALUE_WEI = "2000000000000000";
+/** Base's USDC: the wallet submits users' transferWithAuthorization here. */
+const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 const privy = new PrivyClient({ appId, appSecret });
 
@@ -31,6 +36,15 @@ const policy = await privy.policies().create({
       conditions: [
         { field_source: "ethereum_transaction", field: "chain_id", operator: "eq", value: "8453" },
         { field_source: "ethereum_transaction", field: "value", operator: "lte", value: MAX_VALUE_WEI },
+      ],
+    },
+    {
+      name: "USDC on Base (charge collection)",
+      method: "eth_sendTransaction",
+      action: "ALLOW",
+      conditions: [
+        { field_source: "ethereum_transaction", field: "chain_id", operator: "eq", value: "8453" },
+        { field_source: "ethereum_transaction", field: "to", operator: "eq", value: USDC_BASE },
       ],
     },
   ],
