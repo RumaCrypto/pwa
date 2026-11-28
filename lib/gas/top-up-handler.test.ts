@@ -119,4 +119,10 @@ describe("handleTopUp", () => {
     const d = deps({ ledger: { ...ledger, record: async () => Promise.reject(new Error("redis down")) } });
     expect((await handleTopUp({ address: ADDRESS }, "u1", d)).body).toMatchObject({ status: "sent", hash: HASH });
   });
+
+  it("answers 503 instead of crashing when the funding wallet's balance cannot be read", async () => {
+    const d = deps({ funderBalance: vi.fn(async () => Promise.reject(new Error("privy down"))) });
+    expect(await handleTopUp({ address: ADDRESS }, "u1", d)).toEqual({ status: 503, body: { error: "Gas top-ups are unavailable" } });
+    expect(d.broadcast).not.toHaveBeenCalled();
+  });
 });

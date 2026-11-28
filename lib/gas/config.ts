@@ -23,11 +23,16 @@ function positiveBigInt(raw: string | undefined, fallback: bigint): bigint {
   return parsed > 0n ? parsed : fallback;
 }
 
+function positiveInt(raw: string | undefined, fallback: number): number {
+  const parsed = Number(raw?.trim());
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 export function readDripConfig(env: Record<string, string | undefined> = process.env): DripConfig {
   return {
     amountUsdCents: positiveBigInt(env.GAS_DRIP_AMOUNT_USD_CENTS, DEFAULTS.amountUsdCents),
     minBalanceWei: positiveBigInt(env.GAS_DRIP_MIN_BALANCE_WEI, DEFAULTS.minBalanceWei),
-    maxPerUserPerDay: Number(positiveBigInt(env.GAS_DRIP_MAX_PER_USER_PER_DAY, BigInt(DEFAULTS.maxPerUserPerDay))),
+    maxPerUserPerDay: positiveInt(env.GAS_DRIP_MAX_PER_USER_PER_DAY, DEFAULTS.maxPerUserPerDay),
     maxUsdCentsPerDay: positiveBigInt(env.GAS_DRIP_MAX_USD_CENTS_PER_DAY, DEFAULTS.maxUsdCentsPerDay),
   };
 }

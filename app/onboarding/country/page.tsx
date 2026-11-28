@@ -30,7 +30,7 @@ export default function OnboardingCountryStep() {
     if (FLAGS.gasDrip && address) {
       void getAccessToken()
         .then((token) => requestGasTopUp(address, token))
-        .catch(() => {});
+        .catch((error) => console.warn("[gas-drip] onboarding top-up failed; the pre-send top-up will cover it", error));
     }
     router.replace("/home");
   };

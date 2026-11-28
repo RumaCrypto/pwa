@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { toHex, type Address, type EIP1193Provider, type Hex } from "viem";
 import { base } from "viem/chains";
-import { ensureGasTransport, gasPrecheck, requestGasTopUp } from "./client";
+import { ensureGasTransport, gasPrecheck, requestGasTopUp, transportKind } from "./client";
 
 const ADDRESS = "0x65a1501669943F82A8FFf66AE419CBfF03934ba5" as Address;
 const TX = { from: ADDRESS, to: "0x4cad6eC90e65baBec9335cAd728DDC610c316368", data: "0x1dc46885", value: "0x0" };
@@ -148,5 +148,19 @@ describe("gasPrecheck", () => {
     const check = vi.fn(async () => false);
     expect(await gasPrecheck(true, check)).toBe(true);
     expect(check).not.toHaveBeenCalled();
+  });
+});
+
+describe("transportKind", () => {
+  it("uses the wallet's provider directly when no gas feature is on", () => {
+    expect(transportKind({ sponsor: false, gasDrip: false })).toBe("direct");
+  });
+
+  it("tops up gas when the drip is on", () => {
+    expect(transportKind({ sponsor: false, gasDrip: true })).toBe("drip");
+  });
+
+  it("prefers sponsorship when both are on", () => {
+    expect(transportKind({ sponsor: true, gasDrip: true })).toBe("sponsored");
   });
 });

@@ -15,7 +15,7 @@ export async function requestGasTopUp(address: Address, token: string | null, fe
   return body.status === "sent" ? { status: "sent", hash: body.hash } : { status: "not_needed" };
 }
 
-interface RpcTransaction {
+export interface RpcTransaction {
   to?: Hex;
   data?: Hex;
   value?: Hex;
@@ -35,33 +35,12 @@ export function ensureGasTransport(deps: {
   waitForReceipt: (hash: Hex) => Promise<void>;
 }) {
   const { provider, address } = deps;
-  const rpc = <T>(method: string, params: unknown[]) => provider.request({ method, params } as never) as Promise<T>;
-
   return custom(
     {
       async request({ method, params }: { method: string; params?: unknown }) {
-        if (method === "eth_sendTransaction") {
-          const [tx] = params as [RpcTransaction];
-          let required: bigint | null = null;
-          let balance = 0n;
-          try {
-            const [gas, gasPrice, rawBalance] = await Promise.all([
-              rpc<Hex>("eth_estimateGas", [{ from: address, to: tx.to, data: tx.data, value: tx.value ?? "0x0" }]),
-              rpc<Hex>("eth_gasPrice", []),
-              rpc<Hex>("eth_getBalance", [address, "latest"]),
-            ]);
-            // The node wants gas limit × fee + value up front; honor a limit the caller set above the estimate.
-            const estimate = hexToBigInt(gas);
-            const limit = tx.gas && hexToBigInt(tx.gas) > estimate ? hexToBigInt(tx.gas) : estimate;
-            required = requiredBalanceWei(limit, hexToBigInt(gasPrice)) + (tx.value ? hexToBigInt(tx.value) : 0n);
-            balance = hexToBigInt(rawBalance);
-          } catch {
-            // A call that cannot be estimated will fail anyway; let the send surface the real error.
-          }
-          if (required !== null && balance < required) {
-            const outcome = await deps.topUp();
-            if (outcome.status === "sent") await deps.waitForReceipt(outcome.hash);
-          }
+        if (method === "eth_sendTransaction" && (await isShortOfGas(provider, address, (params as [RpcTransaction])[0]))) {
+          const outcome = await deps.topUp();
+          if (outcome.status === "sent") await deps.waitForReceipt(outcome.hash);
         }
         return provider.request({ method, params } as never);
       },
@@ -71,10 +50,41 @@ export function ensureGasTransport(deps: {
 }
 
 /**
+ * Whether `address` cannot cover `tx`: gas limit × fee (with headroom) plus the
+ * value it sends, honoring a limit the caller set above the estimate. False
+ * when the call cannot be estimated: it will fail anyway, and the send then
+ * surfaces the real error.
+ */
+async function isShortOfGas(provider: EIP1193Provider, address: Address, tx: RpcTransaction): Promise<boolean> {
+  const rpc = (method: string, params: unknown[]) => provider.request({ method, params } as never) as Promise<Hex>;
+  try {
+    const [estimate, gasPrice, balance] = await Promise.all([
+      rpc("eth_estimateGas", [{ from: address, to: tx.to, data: tx.data, value: tx.value ?? "0x0" }]).then(hexToBigInt),
+      rpc("eth_gasPrice", []).then(hexToBigInt),
+      rpc("eth_getBalance", [address, "latest"]).then(hexToBigInt),
+    ]);
+    const callerLimit = tx.gas ? hexToBigInt(tx.gas) : 0n;
+    const limit = callerLimit > estimate ? callerLimit : estimate;
+    const value = tx.value ? hexToBigInt(tx.value) : 0n;
+    return balance < requiredBalanceWei(limit, gasPrice) + value;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * For flows that check gas before signing (withdraw to wallet): with the drip
  * on, the wallet client tops the wallet up right before the send, so a "no
  * gas" verdict here would only block the top-up from ever happening.
  */
 export async function gasPrecheck(gasDrip: boolean, check: () => Promise<boolean>): Promise<boolean> {
   return gasDrip ? true : check();
+}
+
+export type TransportKind = "sponsored" | "drip" | "direct";
+
+/** Which transport the wallet client uses; sponsorship wins when both features are on. */
+export function transportKind(flags: { sponsor: boolean; gasDrip: boolean }): TransportKind {
+  if (flags.sponsor) return "sponsored";
+  return flags.gasDrip ? "drip" : "direct";
 }
