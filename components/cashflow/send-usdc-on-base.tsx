@@ -16,6 +16,8 @@ import { typography } from "@/constants/typography";
 
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { gasErrorMessage } from "@/lib/gas/gas-error";
+import { useMoney } from "@/lib/money/money-context";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 import { sendUsdc, updateTransfer } from "@/lib/withdraw/transfers";
@@ -28,6 +30,7 @@ const AMOUNT_PATTERN = new RegExp(`^\\d*([.,]\\d{0,${USDC_DECIMALS}})?$`);
 export function SendUsdcOnBase() {
   const router = useRouter();
   const { t } = useI18n();
+  const { format } = useMoney();
   const { user } = usePrivy();
   const { balance } = useUsdcBalance(user?.wallet?.address);
   const getWalletClient = useP2pWalletClient();
@@ -58,7 +61,7 @@ export function SendUsdcOnBase() {
       updateTransfer(transfer.id, { networkCost: networkCostField(gasCharges) });
       router.replace(`/withdraw/wallet/${transfer.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(gasErrorMessage(err, t, format, { kind: "usdc" }) ?? (err instanceof Error ? err.message : String(err)));
       setSubmitting(false);
     }
   };

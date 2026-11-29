@@ -942,5 +942,7 @@
   "operatingCosts.note.free": "Your first transaction is on us",
   "operatingCosts.note.paid": "Network top-up: covers this and about 3 more transactions",
   "operatingCosts.note.included": "Covered by your last network top-up",
-  "operatingCosts.rate": "Converted at your order's rate: 1 USDC = {rate}"
+  "operatingCosts.rate": "Converted at your order's rate: 1 USDC = {rate}",
+  "gas.notEnoughUsdc": "You don't have enough USDC for the network cost. Keep at least {amount}.",
+  "gas.notCovered": "We couldn't cover the network cost. Please try again in a few minutes."
 }

@@ -7,7 +7,7 @@ import { interpolate, pluralSuffix, type InterpolationValues } from "./interpola
 
 const LANGUAGE_KEY = "ruma-language";
 
-type Translate = (key: TranslationKey, values?: InterpolationValues) => string;
+export type Translate = (key: TranslationKey, values?: InterpolationValues) => string;
 
 interface I18nContextType {
   language: Language;

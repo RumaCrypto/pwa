@@ -11,6 +11,7 @@ import { Callout } from "@/components/ui/callout";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
 import { usePay } from "@/lib/pay/pay-context";
@@ -53,7 +54,7 @@ export default function PayReviewScreen() {
       reset();
       router.replace(`/pay/${order.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(gasErrorMessage(err, t, format, { kind: "local", currency: quote.local.currency, rate: quote.rate }) ?? (err instanceof Error ? err.message : String(err)));
       setSubmitting(false);
     }
   };

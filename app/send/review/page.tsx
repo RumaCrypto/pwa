@@ -13,6 +13,7 @@ import { Callout } from "@/components/ui/callout";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useContacts } from "@/lib/contacts/contacts-context";
 import { countryName, displayName, payoutReferenceDisplay } from "@/lib/contacts/contacts";
@@ -65,7 +66,7 @@ export default function SendReviewStep() {
       reset();
       router.replace(`/send/${order.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(gasErrorMessage(err, t, format, { kind: "local", currency: quote.receive.currency, rate: quote.rate }) ?? (err instanceof Error ? err.message : String(err)));
       setSubmitting(false);
     }
   };

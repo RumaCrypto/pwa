@@ -942,5 +942,7 @@
   "operatingCosts.note.free": "Tu primera operación va por nuestra cuenta",
   "operatingCosts.note.paid": "Recarga de red: cubre esta y unas 3 operaciones más",
   "operatingCosts.note.included": "Cubierto por tu última recarga de red",
-  "operatingCosts.rate": "Convertido a la tasa de tu orden: 1 USDC = {rate}"
+  "operatingCosts.rate": "Convertido a la tasa de tu orden: 1 USDC = {rate}",
+  "gas.notEnoughUsdc": "No tienes suficiente USDC para el costo de red. Deja al menos {amount}.",
+  "gas.notCovered": "No pudimos cubrir el costo de red. Intenta de nuevo en unos minutos."
 }

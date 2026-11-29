@@ -16,6 +16,7 @@ import { Callout } from "@/components/ui/callout";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { countryName, formatLocalPayoutReference, localPayoutLabel } from "@/lib/contacts/contacts";
 import { useMoney } from "@/lib/money/money-context";
 import { useDeposit } from "@/lib/deposit/deposit-context";
@@ -172,7 +173,7 @@ function PaymentStep({ order, onPaid }: { order: Order; onPaid: (order: Order) =
       const updated = await markPaid({ orderId: order.id, walletClient, gasCharges });
       onPaid(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(gasErrorMessage(err, t, format, { kind: "local", currency: order.quote.local.currency, rate: order.quote.rate }) ?? (err instanceof Error ? err.message : String(err)));
       setSubmitting(false);
     }
   };

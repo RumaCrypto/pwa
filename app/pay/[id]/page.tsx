@@ -17,6 +17,7 @@ import { QrScanner } from "@/components/ui/qr-scanner";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { countryName } from "@/lib/contacts/contacts";
 import { useMoney } from "@/lib/money/money-context";
 import { usePay } from "@/lib/pay/pay-context";
@@ -152,6 +153,7 @@ export default function PayTrackingScreen() {
  */
 function ScanStep({ order, onScanned }: { order: Order; onScanned: (order: Order) => void }) {
   const { t } = useI18n();
+  const { format } = useMoney();
   const { submitScannedAddress } = usePay();
   const getWalletClient = useP2pWalletClient();
 
@@ -194,7 +196,7 @@ function ScanStep({ order, onScanned }: { order: Order; onScanned: (order: Order
       });
       onScanned(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(gasErrorMessage(err, t, format, { kind: "local", currency: order.quote.local.currency, rate: order.quote.rate }) ?? (err instanceof Error ? err.message : String(err)));
       setStage("scanning");
     }
   };

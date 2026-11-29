@@ -13,6 +13,7 @@ import { Callout } from "@/components/ui/callout";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
 import { useDeposit } from "@/lib/deposit/deposit-context";
@@ -78,7 +79,7 @@ export default function AddMoneyBankReviewScreen() {
       reset();
       router.replace(`/add-money/bank/${order.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(gasErrorMessage(err, t, format, { kind: "local", currency: quote.local.currency, rate: quote.rate }) ?? (err instanceof Error ? err.message : String(err)));
       setSubmitting(false);
     }
   };
