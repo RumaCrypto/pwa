@@ -5,8 +5,8 @@ import type { GasCharge } from "./pimlico/sender";
 
 /**
  * An order's network cost, shown only on its done screen (never before the
- * user confirms): the free top-up, a paid one, or "included" when an earlier
- * top-up (or the user's own ETH) covered it.
+ * user confirms): a free (sponsored) gas charge, a paid one, or "included" when
+ * an earlier gas charge (or the user's own ETH) covered it.
  */
 export type NetworkCost = { kind: "free" } | { kind: "paid"; usdc: bigint } | { kind: "included" };
 
@@ -18,7 +18,7 @@ export type CostDisplay = { kind: "local"; currency: CurrencyCode; rate: number 
 
 const INCLUDED: NetworkCost = { kind: "included" };
 
-/** Payments win over a free top-up, which wins over "included"; payments add up. */
+/** Payments win over a free gas charge, which wins over "included"; payments add up. */
 export function mergeNetworkCost(a: NetworkCost | undefined, b: NetworkCost | undefined): NetworkCost {
   const x = a ?? INCLUDED;
   const y = b ?? INCLUDED;
@@ -55,7 +55,7 @@ function inDisplay(money: Money, display: CostDisplay): Money {
   throw new Error(`Cannot show ${money.currency} as ${target}`);
 }
 
-/** What a paid top-up cost, in the display's currency; null when nothing was charged. */
+/** What a paid gas charge cost, in the display's currency; null when nothing was charged. */
 export function networkCostMoney(cost: NetworkCost, display: CostDisplay): Money | null {
   if (cost.kind !== "paid") return null;
   return inDisplay(fromNumber(Number(cost.usdc) / 10 ** USDC_DECIMALS, "USD"), display);
@@ -75,12 +75,12 @@ export function operatingCostsSummary(serviceFee: Money | null, network: Network
   return { fee, network: networkMoney, total: add(add(zero, fee ?? zero), networkMoney ?? zero) };
 }
 
-/** The serialized network cost to store on an order after an action; undefined when the caller did not track top-ups. */
+/** The serialized network cost to store on an order after an action; undefined when the caller did not track gas charges. */
 export function networkCostField(charges: (() => GasCharge[]) | undefined): string | undefined {
   return charges ? serializeNetworkCost(networkCostFrom(charges())) : undefined;
 }
 
-/** Adds a later action's top-ups (e.g. marking a purchase paid) to the cost the order already stored. */
+/** Adds a later action's gas charges (e.g. marking a purchase paid) to the cost the order already stored. */
 export function mergeNetworkCostField(stored: string | undefined, charges: (() => GasCharge[]) | undefined): string {
   return serializeNetworkCost(mergeNetworkCost(parseNetworkCost(stored), charges ? networkCostFrom(charges()) : undefined));
 }
