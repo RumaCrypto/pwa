@@ -148,9 +148,10 @@ export async function gasPrecheck(gasDrip: boolean, check: () => Promise<boolean
   return gasDrip ? true : check();
 }
 
-export type TransportKind = "drip" | "direct";
+export type TransportKind = "pimlico" | "drip" | "direct";
 
-/** Which transport the wallet client uses. */
-export function transportKind(flags: { gasDrip: boolean }): TransportKind {
+/** Which transport the wallet client uses; Pimlico falls back to the drip (or a direct send) itself. */
+export function transportKind(flags: { pimlico: boolean; gasDrip: boolean }): TransportKind {
+  if (flags.pimlico) return "pimlico";
   return flags.gasDrip ? "drip" : "direct";
 }

@@ -15,6 +15,12 @@ export interface Flags {
    * Needs GAS_DRIP_WALLET_ID on the server.
    */
   gasDrip: boolean;
+  /**
+   * Pimlico sponsorship (EIP-7702 + verifying paymaster) for transactions the
+   * wallet cannot pay for, through /api/aa/rpc. Needs PIMLICO_API_KEY and
+   * PIMLICO_SPONSORSHIP_POLICY_ID on the server; falls back to the drip.
+   */
+  gasPimlico: boolean;
 }
 
 export const FLAGS: Flags = {
@@ -22,4 +28,5 @@ export const FLAGS: Flags = {
   card: process.env.NEXT_PUBLIC_FEATURE_CARD === "true",
   multichainDeposits: process.env.NEXT_PUBLIC_FEATURE_MULTICHAIN_DEPOSITS === "true",
   gasDrip: process.env.NEXT_PUBLIC_FEATURE_GAS_DRIP === "true",
+  gasPimlico: process.env.NEXT_PUBLIC_FEATURE_PIMLICO === "true",
 };

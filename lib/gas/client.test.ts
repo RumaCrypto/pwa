@@ -248,12 +248,17 @@ describe("gasPrecheck", () => {
 });
 
 describe("transportKind", () => {
-  it("uses the wallet's provider directly when the drip is off", () => {
-    expect(transportKind({ gasDrip: false })).toBe("direct");
+  it("uses the wallet's provider directly when no gas feature is on", () => {
+    expect(transportKind({ pimlico: false, gasDrip: false })).toBe("direct");
   });
 
   it("tops up gas when the drip is on", () => {
-    expect(transportKind({ gasDrip: true })).toBe("drip");
+    expect(transportKind({ pimlico: false, gasDrip: true })).toBe("drip");
+  });
+
+  it("prefers Pimlico sponsorship, with the drip as its fallback", () => {
+    expect(transportKind({ pimlico: true, gasDrip: true })).toBe("pimlico");
   });
 });
+
 

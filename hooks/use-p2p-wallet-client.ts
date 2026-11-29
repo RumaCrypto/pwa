@@ -37,6 +37,7 @@ export function useP2pWalletClient() {
 
     const transports: Record<ReturnType<typeof transportKind>, () => Transport> = {
       direct: () => custom(provider),
+      pimlico: () => custom(provider), // wired to Pimlico in a later step
       drip: () =>
         ensureGasTransport({
           provider,
@@ -55,7 +56,7 @@ export function useP2pWalletClient() {
           onTopUp: (charge) => charges.push(charge),
         }),
     };
-    const transport = transports[transportKind({ gasDrip: FLAGS.gasDrip })]();
+    const transport = transports[transportKind({ pimlico: FLAGS.gasPimlico, gasDrip: FLAGS.gasDrip })]();
 
     const walletClient = createWalletClient({ account: address, chain: DEFAULT_SETTLEMENT_NETWORK, transport });
     return { walletClient, address, topUpCharges: () => [...charges] };
