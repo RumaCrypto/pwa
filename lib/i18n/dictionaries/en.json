@@ -546,7 +546,7 @@
   "depositFlow.review.confirm": "Pay {amount}",
   "depositFlow.review.placing": "Placing your order…",
   "depositFlow.review.orderFailed": "We couldn't place the order. {error}",
-  "depositFlow.review.legal": "By continuing you accept Ruma's terms.",
+  "depositFlow.review.legal": "By continuing you accept the",
   "depositFlow.track.title": "Deposit {id}",
   "depositFlow.track.notFound": "We could not find that deposit.",
   "depositFlow.track.cancelled": "Deposit cancelled",

@@ -99,7 +99,10 @@ export default function AddMoneyBankReviewScreen() {
             </p>
           )}
           <p style={typography.body5} className="mt-3 text-center text-text-secondary">
-            {t("depositFlow.review.legal")}
+            {t("depositFlow.review.legal")}{" "}
+            <a href="https://www.p2p.lol/tnc" target="_blank" rel="noopener noreferrer" className="font-bold">
+              {t("common.terms")}
+            </a>
           </p>
         </>
       }
