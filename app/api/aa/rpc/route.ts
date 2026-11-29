@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
+import { getFreeOpsStore } from "@/lib/gas/pimlico/gas-mode";
 import { allowedTargets } from "@/lib/gas/pimlico/policy";
 import { handleAaRpc } from "@/lib/gas/pimlico/proxy-handler";
 import { buildLimiter, guardRequest, readGuardConfig, type Limiter } from "@/lib/intents/guard";
 import { userOwnsEmbeddedWallet, verifyPrivyToken } from "@/lib/intents/privy-server";
+import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import { baseClient } from "@/lib/viem";
 
 export const runtime = "nodejs";
@@ -36,6 +38,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
   }
 
+  const freeOps = await getFreeOpsStore();
+  if (!freeOps) return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
+
   const body: unknown = await request.json().catch(() => null);
   const polling = RECEIPT_METHODS.has((body as { method?: unknown } | null)?.method as string);
 
@@ -54,6 +59,8 @@ export async function POST(request: NextRequest) {
   const response = await handleAaRpc(body, caller.userId!, {
     targets: allowedTargets(),
     policyId,
+    freeOps,
+    token: USDC_ADDRESS_BASE,
     ownsWallet: userOwnsEmbeddedWallet,
     getCode: (address) => baseClient.getCode({ address }),
     getNonce: (address) => baseClient.getTransactionCount({ address }),

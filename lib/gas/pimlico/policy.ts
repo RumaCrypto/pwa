@@ -19,6 +19,9 @@ export const ALLOWED_AA_METHODS: ReadonlySet<string> = new Set([
   "pimlico_getUserOperationGasPrice",
   "pm_getPaymasterStubData",
   "pm_getPaymasterData",
+  "pimlico_getTokenQuotes",
+  // Answered by the proxy itself, never forwarded.
+  "ruma_getGasMode",
 ]);
 
 /** Methods that carry a user operation (`params[0]`) the proxy must check before forwarding. */

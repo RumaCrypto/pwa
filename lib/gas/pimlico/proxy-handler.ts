@@ -1,13 +1,18 @@
 import { isAddress, isHex, type Address, type Hex } from "viem";
-import { ALLOWED_AA_METHODS, SPONSORED_METHODS, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
+import { gasModeFor, type FreeOpsStore } from "./gas-mode";
+import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
 
 export interface AaProxyDeps {
   /** Contracts a sponsored call may target. */
   targets: Address[];
-  /** Ruma's Pimlico sponsorship policy; always used, whatever the client sends. */
+  /** Ruma's Pimlico sponsorship policy; used for a user's free operations, whatever the client sends. */
   policyId: string;
+  /** How many sponsored operations each user has had. */
+  freeOps: FreeOpsStore;
+  /** The ERC-20 (USDC) a user pays gas in once the free operations are used. */
+  token: Address;
   /** Whether `address` is the caller's Privy embedded wallet. */
   ownsWallet(userId: string, address: string): Promise<boolean>;
   getCode(address: Address): Promise<Hex | undefined>;
@@ -39,6 +44,25 @@ function parseRequest(body: unknown): JsonRpcRequest | null {
 }
 
 /**
+ * Updates the user's free-operation count from Pimlico's answer. Only a sent
+ * operation uses one up; a refused sponsored paymaster request means this user
+ * cannot be sponsored, so the rest go to USDC. -32603 is Pimlico failing, not
+ * refusing, so it changes nothing. Never throws: the answer must still reach the client.
+ */
+async function settleSponsored(method: string, answer: unknown, userId: string, freeOps: FreeOpsStore) {
+  const response = answer as { result?: unknown; error?: { code?: unknown } } | null;
+  try {
+    if (method === "eth_sendUserOperation" && response && typeof response === "object" && "result" in response && response.result !== undefined) {
+      await freeOps.record(userId);
+    } else if (PAYMASTER_METHODS.has(method) && response?.error && typeof response.error === "object" && response.error.code !== -32603) {
+      await freeOps.exhaust(userId);
+    }
+  } catch (error) {
+    console.error("[aa-proxy] updating free operations failed:", error instanceof Error ? error.message : "unknown");
+  }
+}
+
+/**
  * Checks one bundler/paymaster request from the client and forwards it to
  * Pimlico. A request that carries a user operation is sponsored only when its
  * sender is one of the caller's wallets and every call it makes goes to an
@@ -49,7 +73,24 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
   if (!request) return rpcError(null, -32600, "Invalid request");
   if (!ALLOWED_AA_METHODS.has(request.method)) return rpcError(request.id, -32601, "Method not allowed");
 
+  if (request.method === "ruma_getGasMode") {
+    const sender = request.params?.[0];
+    if (typeof sender !== "string" || !isAddress(sender)) return rpcError(request.id, -32602, "Invalid address");
+    if (!(await deps.ownsWallet(userId, sender))) return refused(request.id, "not your wallet");
+    return { jsonrpc: "2.0" as const, id: request.id, result: { mode: gasModeFor(await deps.freeOps.used(userId)) } };
+  }
+
+  if (request.method === "pimlico_getTokenQuotes") {
+    const tokens = (request.params?.[0] as { tokens?: unknown } | undefined)?.tokens;
+    const entryPoint = request.params?.[1];
+    const onlyUsdc = Array.isArray(tokens) && tokens.length === 1 && typeof tokens[0] === "string" && tokens[0].toLowerCase() === deps.token.toLowerCase();
+    if (!onlyUsdc || typeof entryPoint !== "string" || entryPoint.toLowerCase() !== ENTRY_POINT_08.toLowerCase()) {
+      return rpcError(request.id, -32602, "Invalid token quote request");
+    }
+  }
+
   let forwarded = request;
+  let sponsored = false;
   if (SPONSORED_METHODS.has(request.method)) {
     const op = request.params?.[0] as { sender?: unknown; callData?: unknown } | undefined;
     if (!op || typeof op.sender !== "string" || !isAddress(op.sender) || typeof op.callData !== "string" || !isHex(op.callData)) {
@@ -64,15 +105,19 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     const delegation = await delegationProblem(op as Record<string, unknown>, deps).catch(() => "Could not check the wallet");
     if (delegation) return refused(request.id, delegation);
 
+    // Decided here, never by the client: free operations are sponsored, later ones paid in USDC.
+    sponsored = gasModeFor(await deps.freeOps.used(userId)) === "sponsored";
     if (PAYMASTER_METHODS.has(request.method)) {
       const params = [...(request.params ?? [])];
-      params[CONTEXT_PARAM] = { sponsorshipPolicyId: deps.policyId };
+      params[CONTEXT_PARAM] = sponsored ? { sponsorshipPolicyId: deps.policyId } : { token: deps.token };
       forwarded = { ...request, params };
     }
   }
 
   try {
-    return await deps.forward(forwarded);
+    const answer = await deps.forward(forwarded);
+    if (sponsored) await settleSponsored(request.method, answer, userId, deps.freeOps);
+    return answer;
   } catch (error) {
     console.error("[aa-proxy] forwarding to Pimlico failed:", error instanceof Error ? error.message : "unknown");
     if (request.method === "eth_sendUserOperation") return rpcError(request.id, OUTCOME_UNKNOWN_CODE, "Bundler outcome unknown");
