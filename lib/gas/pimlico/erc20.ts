@@ -74,11 +74,27 @@ export function usdcTransferredBy(calls: AaCall[], token: Address): bigint {
   return total;
 }
 
-/** What the paymaster actually kept: transfers from the user to it, minus refunds back. Never below zero. */
+/** Pimlico's ERC-20 paymasterData: mode byte, flags byte, then fixed fields; the treasury is bytes 98..117. */
+const TREASURY_OFFSET = 98;
+const TREASURY_END = 118;
+
+/**
+ * Where an ERC-20 operation's USDC goes: the treasury in its paymasterData,
+ * not the paymaster. Null unless the data is ERC-20 mode (mode byte >> 1 is
+ * 1) with no flags and long enough to hold the treasury.
+ */
+export function treasuryOf(paymasterData: Hex): Address | null {
+  if (!/^0x([0-9a-fA-F]{2})*$/.test(paymasterData) || (paymasterData.length - 2) / 2 < TREASURY_END) return null;
+  const byte = (index: number) => parseInt(paymasterData.slice(2 + index * 2, 4 + index * 2), 16);
+  if (byte(0) >> 1 !== 1 || byte(1) !== 0) return null;
+  return `0x${paymasterData.slice(2 + TREASURY_OFFSET * 2, 2 + TREASURY_END * 2).toLowerCase()}` as Address;
+}
+
+/** What `recipient` (the paymaster's treasury) actually kept: transfers from the user to it, minus refunds back. Never below zero. */
 export function usdcPaidTo(
   logs: { address: Address; topics: Hex[]; data: Hex }[],
   from: Address,
-  paymaster: Address,
+  recipient: Address,
   token: Address,
 ): bigint {
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -87,8 +103,8 @@ export function usdcPaidTo(
     if (!same(log.address, token)) continue;
     try {
       const event = decodeEventLog({ abi: erc20Abi, eventName: "Transfer", topics: log.topics as [Hex, ...Hex[]], data: log.data });
-      if (same(event.args.from, from) && same(event.args.to, paymaster)) net += event.args.value;
-      else if (same(event.args.from, paymaster) && same(event.args.to, from)) net -= event.args.value;
+      if (same(event.args.from, from) && same(event.args.to, recipient)) net += event.args.value;
+      else if (same(event.args.from, recipient) && same(event.args.to, from)) net -= event.args.value;
     } catch {
       // Not a Transfer log (e.g. Approval): skip.
     }

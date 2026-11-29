@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeEventTopics, encodeFunctionData, erc20Abi, pad, parseAbi, toHex, type Address, type Hex } from "viem";
-import { maxCostInToken, parseTokenQuote, usdcPaidTo, usdcTransferredBy, withPaymasterApproval } from "./erc20";
+import { maxCostInToken, parseTokenQuote, treasuryOf, usdcPaidTo, usdcTransferredBy, withPaymasterApproval } from "./erc20";
 import type { AaCall } from "./policy";
 
 const USDC: Address = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -25,6 +25,28 @@ function transferLog(from: Address, to: Address, value: bigint, address: Address
     data: pad(toHex(value), { size: 32 }),
   };
 }
+
+/** Real ERC-20 paymasterData from a Base mainnet operation. */
+const MAINNET_ERC20_PAYMASTER_DATA: Hex = "0x020000006b0c951f000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000004a2e000000000000000000000000000000000000000000000000000000006d1358ee0000000000000000000000000000912c4337ff05c84b9a80ea0a78dbe7b8e102f66d4c08857e1420f184ea23cb3ed7912a1605989d599ef828153328be2c106b7569a2974aab3a7a4a14376c6fff89c8d54e3e0638d1f0e8b04d96ce69340f8aec9f2a4b1c";
+const MAINNET_TREASURY: Address = "0x4337ff05c84b9a80ea0a78dbe7b8e102f66d4c08";
+
+describe("treasuryOf", () => {
+  it("reads the treasury from real ERC-20 paymaster data", () => {
+    expect(treasuryOf(MAINNET_ERC20_PAYMASTER_DATA)).toBe(MAINNET_TREASURY);
+  });
+
+  it("is null when the flags byte is not zero", () => {
+    expect(treasuryOf(`0x0201${MAINNET_ERC20_PAYMASTER_DATA.slice(6)}`)).toBeNull();
+  });
+
+  it("is null for sponsored (mode 0) paymaster data", () => {
+    expect(treasuryOf(`0x00${MAINNET_ERC20_PAYMASTER_DATA.slice(4)}`)).toBeNull();
+  });
+
+  it("is null when the data is too short to hold a treasury", () => {
+    expect(treasuryOf(MAINNET_ERC20_PAYMASTER_DATA.slice(0, 2 + 117 * 2) as Hex)).toBeNull();
+  });
+});
 
 describe("maxCostInToken", () => {
   it("covers every gas limit plus the postOp at the exchange rate", () => {

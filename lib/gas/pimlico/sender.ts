@@ -3,7 +3,7 @@ import { UserOperationReceiptNotFoundError, createBundlerClient, createPaymaster
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import type { RpcTransaction } from "../client";
-import { maxCostInToken, parseTokenQuote, usdcPaidTo, usdcTransferredBy, withPaymasterApproval, type TokenQuote } from "./erc20";
+import { maxCostInToken, parseTokenQuote, treasuryOf, usdcPaidTo, usdcTransferredBy, withPaymasterApproval, type TokenQuote } from "./erc20";
 import type { GasMode } from "./gas-mode";
 import { DELEGATED_TO_SIMPLE_7702, ENTRY_POINT_08, SIMPLE_7702_IMPLEMENTATION, callGasLimitFor, type AaCall } from "./policy";
 
@@ -248,7 +248,6 @@ export function createPimlicoSender(deps: {
     let prepared;
     let account;
     let mode: GasMode;
-    let quote: TokenQuote | null;
     try {
       const smartAccount = await toSimple7702SmartAccount({ client, owner });
       account = smartAccount;
@@ -256,7 +255,7 @@ export function createPimlicoSender(deps: {
       const authorization = needsDelegation(code)
         ? await signDelegation(deps.signAuthorization, await client.getTransactionCount({ address: owner.address }))
         : undefined;
-      ({ prepared, mode, quote } = await prepareGasOperation(
+      ({ prepared, mode } = await prepareGasOperation(
         {
           diamond,
           getMode: async (c) => {
@@ -304,15 +303,19 @@ export function createPimlicoSender(deps: {
       hash,
       { timeoutMs: RECEIPT_TIMEOUT_MS, intervalMs: RECEIPT_POLL_MS },
     );
-    return { hash: receipt.transactionHash, charge: chargeOf(mode, quote, receipt.logs, owner.address) };
+    return { hash: receipt.transactionHash, charge: chargeOf(mode, prepared.paymasterData, receipt.logs, owner.address) };
   };
 }
 
-/** Null only when a paid operation's charge cannot be read. */
-function chargeOf(mode: GasMode, quote: TokenQuote | null, logs: OperationLog[] | undefined, from: Address): GasCharge | null {
+/**
+ * What a sent operation cost: the USDC the user sent the treasury named in the
+ * final paymasterData. Null only when a paid operation's charge cannot be read.
+ */
+export function chargeOf(mode: GasMode, paymasterData: Hex | undefined, logs: OperationLog[] | undefined, from: Address): GasCharge | null {
   if (mode === "sponsored") return { kind: "free" };
-  if (!quote || !logs) return null;
-  return { kind: "paid", usdc: usdcPaidTo(logs, from, quote.paymaster, USDC_ADDRESS_BASE) };
+  const treasury = paymasterData ? treasuryOf(paymasterData) : null;
+  if (!treasury || !logs) return null;
+  return { kind: "paid", usdc: usdcPaidTo(logs, from, treasury, USDC_ADDRESS_BASE) };
 }
 
 async function signDelegation(authorize: Authorize, nonce: number): Promise<SignedAuthorization> {

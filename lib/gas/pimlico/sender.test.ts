@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { RpcRequestError, decodeFunctionData, encodeFunctionData, erc20Abi, maxUint256, type Address } from "viem";
+import { RpcRequestError, decodeFunctionData, encodeEventTopics, encodeFunctionData, erc20Abi, maxUint256, pad, toHex, type Address, type Hex } from "viem";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import type { GasMode } from "./gas-mode";
 import type { AaCall } from "./policy";
@@ -8,6 +8,7 @@ import {
   SIMPLE_7702_IMPLEMENTATION,
   SponsoredOutcomeUnknown,
   SponsorshipRefused,
+  chargeOf,
   needsDelegation,
   prepareGasOperation,
   rejectedByBundler,
@@ -15,6 +16,32 @@ import {
   type GasLimits,
   type PrepareDeps,
 } from "./sender";
+
+describe("chargeOf", () => {
+  const OWNER: Address = "0x1111111111111111111111111111111111111111";
+  const TREASURY: Address = "0x4337ff05c84b9a80ea0a78dbe7b8e102f66d4c08";
+  const PAYMASTER: Address = "0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402";
+  const DATA: Hex = "0x020000006b0c951f000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000004a2e000000000000000000000000000000000000000000000000000000006d1358ee0000000000000000000000000000912c4337ff05c84b9a80ea0a78dbe7b8e102f66d4c08857e1420f184ea23cb3ed7912a1605989d599ef828153328be2c106b7569a2974aab3a7a4a14376c6fff89c8d54e3e0638d1f0e8b04d96ce69340f8aec9f2a4b1c";
+  const log = (from: Address, to: Address, value: bigint) => ({
+    address: USDC_ADDRESS_BASE,
+    topics: encodeEventTopics({ abi: erc20Abi, eventName: "Transfer", args: { from, to } }) as Hex[],
+    data: pad(toHex(value), { size: 32 }),
+  });
+
+  it("charges the USDC that went to the treasury named in the paymaster data, not to the paymaster", () => {
+    const logs = [log(OWNER, TREASURY, 12_345n), log(OWNER, PAYMASTER, 999n)];
+    expect(chargeOf("erc20", DATA, logs, OWNER)).toEqual({ kind: "paid", usdc: 12_345n });
+  });
+
+  it("has no charge when the paymaster data names no treasury", () => {
+    expect(chargeOf("erc20", "0x00aa", [log(OWNER, TREASURY, 1n)], OWNER)).toBeNull();
+    expect(chargeOf("erc20", undefined, [log(OWNER, TREASURY, 1n)], OWNER)).toBeNull();
+  });
+
+  it("is free in sponsored mode", () => {
+    expect(chargeOf("sponsored", undefined, [], OWNER)).toEqual({ kind: "free" });
+  });
+});
 
 describe("needsDelegation", () => {
   it("asks for a 7702 authorization when the wallet has no code", () => {
