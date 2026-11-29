@@ -1,14 +1,54 @@
 import { hexToBigInt, http, type Address, type Hex, type PublicClient, type SignedAuthorization, type Transport } from "viem";
-import { createBundlerClient, createPaymasterClient, toSimple7702SmartAccount } from "viem/account-abstraction";
+import { UserOperationReceiptNotFoundError, createBundlerClient, createPaymasterClient, toSimple7702SmartAccount } from "viem/account-abstraction";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import type { RpcTransaction } from "../client";
-import { callGasLimitFor } from "./policy";
+import { DELEGATED_TO_SIMPLE_7702, SIMPLE_7702_IMPLEMENTATION, callGasLimitFor } from "./policy";
+
+export { SIMPLE_7702_IMPLEMENTATION };
 import { SponsorshipRefused } from "./transport";
 
-/** viem's Simple7702 account (EntryPoint 0.8) that a user's EOA delegates to. */
-export const SIMPLE_7702_IMPLEMENTATION: Address = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
-const DELEGATED_TO_SIMPLE_7702 = `0xef0100${SIMPLE_7702_IMPLEMENTATION.slice(2).toLowerCase()}`;
 const RECEIPT_TIMEOUT_MS = 60_000;
+/** Base makes a block every ~2 s; polling faster only spends the proxy's rate limit. */
+const RECEIPT_POLL_MS = 2_000;
+/** Above the proxy's 20 s forward timeout, so the proxy answers first. */
+const RPC_TIMEOUT_MS = 25_000;
+
+/**
+ * The user operation was sent but its outcome could not be confirmed in time.
+ * It may still land: the caller must not let the user send it again blindly.
+ */
+export class SponsoredOutcomeUnknown extends Error {
+  constructor(public readonly userOperationHash: Hex) {
+    super(`The sponsored transaction was sent and may still go through (user operation ${userOperationHash})`);
+    this.name = "SponsoredOutcomeUnknown";
+  }
+}
+
+type ReceiptLike = { success: boolean; receipt: { transactionHash: Hex } };
+
+/**
+ * Polls for a sent user operation's receipt, riding out transient errors (a
+ * rate limit, a gateway hiccup) until the timeout. A reverted operation is a
+ * failure; no answer in time is SponsoredOutcomeUnknown, never "failed".
+ */
+export async function waitForSponsoredReceipt(
+  getReceipt: () => Promise<ReceiptLike | null>,
+  hash: Hex,
+  options: { timeoutMs: number; intervalMs: number; now?: () => number; sleep?: (ms: number) => Promise<void> },
+): Promise<Hex> {
+  const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const deadline = now() + options.timeoutMs;
+  while (now() < deadline) {
+    const receipt = await getReceipt().catch(() => null);
+    if (receipt) {
+      if (!receipt.success) throw new Error(`Sponsored transaction reverted: ${receipt.receipt.transactionHash}`);
+      return receipt.receipt.transactionHash;
+    }
+    await sleep(options.intervalMs);
+  }
+  throw new SponsoredOutcomeUnknown(hash);
+}
 
 /** A wallet needs a 7702 authorization unless it already delegates to the Simple7702 account. */
 export function needsDelegation(code: Hex | undefined): boolean {
@@ -16,13 +56,18 @@ export function needsDelegation(code: Hex | undefined): boolean {
 }
 
 /**
- * Whether a failed `eth_sendUserOperation` came back as a JSON-RPC error: the
- * bundler refused it, so nothing went out. A network failure has no such
- * answer, and the operation may have been sent.
+ * JSON-RPC codes that mean a user operation was refused before it went out:
+ * Ruma's proxy (-32001), invalid params (-32602), and ERC-7769's validation
+ * errors. Anything else (a gateway error, -32603, the proxy's "outcome
+ * unknown", a network failure) may hide an operation that did go out.
  */
+const REFUSED_BEFORE_SENDING = new Set([-32001, -32602, -32500, -32501, -32502, -32503, -32504, -32505, -32506, -32507, -32521]);
+
+/** Whether a failed `eth_sendUserOperation` was refused for certain, so sending another way cannot double it. */
 export function rejectedByBundler(error: unknown, depth = 0): boolean {
   if (!error || typeof error !== "object" || depth > 6) return false;
-  if (typeof (error as { code?: unknown }).code === "number") return true;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === "number" && REFUSED_BEFORE_SENDING.has(code)) return true;
   return rejectedByBundler((error as { cause?: unknown }).cause, depth + 1);
 }
 
@@ -49,6 +94,7 @@ export function createPimlicoSender(deps: {
   const { owner, client, diamond } = deps;
   const transport = http(deps.rpcUrl, {
     retryCount: 0,
+    timeout: RPC_TIMEOUT_MS,
     fetchFn: async (input, init) => {
       const headers = new Headers(init?.headers);
       headers.set("Authorization", `Bearer ${(await deps.getToken()) ?? ""}`);
@@ -101,9 +147,15 @@ export function createPimlicoSender(deps: {
       throw error;
     }
 
-    const receipt = await bundler.waitForUserOperationReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
-    if (!receipt.success) throw new Error(`Sponsored transaction reverted: ${receipt.receipt.transactionHash}`);
-    return receipt.receipt.transactionHash;
+    return waitForSponsoredReceipt(
+      () =>
+        bundler.getUserOperationReceipt({ hash }).catch((error) => {
+          if (error instanceof UserOperationReceiptNotFoundError) return null;
+          throw error;
+        }),
+      hash,
+      { timeoutMs: RECEIPT_TIMEOUT_MS, intervalMs: RECEIPT_POLL_MS },
+    );
   };
 }
 

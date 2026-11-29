@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { encodeFunctionData, parseAbi, type Address } from "viem";
+import { encodeFunctionData, numberToHex, parseAbi, type Address } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { DELEGATED_TO_SIMPLE_7702, SIMPLE_7702_IMPLEMENTATION } from "./policy";
 import { handleAaRpc, type AaProxyDeps } from "./proxy-handler";
 
 const USER_WALLET = "0x65a1501669943F82A8FFf66AE419CBfF03934ba5" as Address;
@@ -22,6 +24,8 @@ function deps(overrides: Partial<AaProxyDeps> = {}): AaProxyDeps {
     targets: [DIAMOND, USDC],
     policyId: "sp_real",
     ownsWallet: vi.fn(async () => true),
+    getCode: vi.fn(async () => DELEGATED_TO_SIMPLE_7702 as `0x${string}`),
+    getNonce: vi.fn(async () => 7),
     forward: vi.fn(async (body) => ({ jsonrpc: "2.0", id: body.id, result: "ok" })),
     ...overrides,
   };
@@ -73,4 +77,61 @@ describe("handleAaRpc", () => {
   it("answers a malformed request with an invalid-request error", async () => {
     expect(await handleAaRpc(null, "u1", deps())).toMatchObject({ error: { code: -32600 } });
   });
+
+  describe("who runs the sender's code", () => {
+    // Anvil's first test key: never holds real funds.
+    const signer = privateKeyToAccount("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
+    const send = (op: Record<string, unknown>, d = deps()) =>
+      handleAaRpc({ jsonrpc: "2.0", id: 9, method: "eth_sendUserOperation", params: [op, ENTRY_POINT] }, "u1", d);
+    const delegation = async (nonce = 7, contractAddress: Address = SIMPLE_7702_IMPLEMENTATION) => {
+      const a = await signer.signAuthorization({ contractAddress, chainId: 8453, nonce });
+      return { address: contractAddress, chainId: numberToHex(8453), nonce: numberToHex(nonce), r: a.r, s: a.s, yParity: numberToHex(a.yParity ?? 0) };
+    };
+
+    it("refuses a sender whose code is not the Simple7702 account", async () => {
+      const d = deps({ getCode: vi.fn(async () => "0xef01001234567890123456789012345678901234567890" as `0x${string}`) });
+      expect(await send(userOp(), d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: Wallet does not run the sponsored account" } });
+      expect(d.forward).not.toHaveBeenCalled();
+    });
+
+    it("accepts a delegation the sender signed for its current nonce", async () => {
+      const d = deps({ getCode: vi.fn(async () => undefined) });
+      await send({ sender: signer.address, callData: execute(USDC), eip7702Auth: await delegation() }, d);
+      expect(d.forward).toHaveBeenCalled();
+    });
+
+    it("refuses a delegation someone else signed", async () => {
+      const d = deps({ getCode: vi.fn(async () => undefined) });
+      expect(await send({ sender: USER_WALLET, callData: execute(USDC), eip7702Auth: await delegation() }, d)).toMatchObject({
+        error: { message: "Sponsorship refused: Delegation not signed by the sender" },
+      });
+    });
+
+    it("refuses a delegation for a stale nonce", async () => {
+      const d = deps({ getCode: vi.fn(async () => undefined) });
+      expect(await send({ sender: signer.address, callData: execute(USDC), eip7702Auth: await delegation(6) }, d)).toMatchObject({
+        error: { message: "Sponsorship refused: Stale delegation" },
+      });
+    });
+
+    it("refuses a delegation to the attacker's own contract", async () => {
+      const d = deps();
+      expect(await send({ sender: signer.address, callData: execute(USDC), eip7702Auth: await delegation(7, WETH) }, d)).toMatchObject({
+        error: { message: "Sponsorship refused: Delegation not allowed" },
+      });
+    });
+
+    it("refuses an operation for another entry point", async () => {
+      const d = deps();
+      expect(
+        await handleAaRpc({ jsonrpc: "2.0", id: 10, method: "eth_sendUserOperation", params: [userOp(), "0x0000000071727De22E5E9d8BAf0edAc6f37da032"] }, "u1", d),
+      ).toMatchObject({ error: { message: "Sponsorship refused: Entry point not allowed" } });
+    });
+
+    it("never reports a failed send as a refusal, since the operation may have gone out", async () => {
+      const d = deps({ forward: vi.fn(async () => Promise.reject(new Error("502 Bad Gateway"))) });
+      expect(await send(userOp(), d)).toMatchObject({ error: { code: -32098, message: "Bundler outcome unknown" } });
+    });
+  });
 });
+

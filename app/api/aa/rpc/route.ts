@@ -4,15 +4,22 @@ import { FLAGS } from "@/lib/flags";
 import { allowedTargets } from "@/lib/gas/pimlico/policy";
 import { handleAaRpc } from "@/lib/gas/pimlico/proxy-handler";
 import { buildLimiter, guardRequest, readGuardConfig, type Limiter } from "@/lib/intents/guard";
-import { userOwnsWallet, verifyPrivyToken } from "@/lib/intents/privy-server";
+import { userOwnsEmbeddedWallet, verifyPrivyToken } from "@/lib/intents/privy-server";
+import { baseClient } from "@/lib/viem";
 
 export const runtime = "nodejs";
+// Above the 20 s forward timeout plus the session and chain reads.
+export const maxDuration = 30;
 
-/** One sponsored transaction takes several calls (estimate, stub, data, send, receipt polls). */
+/** One sponsored transaction takes ~5 calls before it is sent (estimate, stub, data, send). */
 const RATE_LIMIT = { limit: 30, windowMs: 60_000 };
+/** Receipt polling has its own budget: a rate-limited poll must never make a sent op look failed. */
+const RECEIPT_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
+const RECEIPT_METHODS = new Set(["eth_getUserOperationReceipt", "eth_getUserOperationByHash"]);
 const FORWARD_TIMEOUT_MS = 20_000;
 
 let limiter: Promise<Limiter> | undefined;
+let receiptLimiter: Promise<Limiter> | undefined;
 
 /**
  * Ruma's bundler and paymaster endpoint: the client's account-abstraction
@@ -29,22 +36,27 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
   }
 
+  const body: unknown = await request.json().catch(() => null);
+  const polling = RECEIPT_METHODS.has((body as { method?: unknown } | null)?.method as string);
+
   limiter ??= buildLimiter(RATE_LIMIT);
-  const shared = await limiter;
+  receiptLimiter ??= buildLimiter(RECEIPT_RATE_LIMIT);
+  const shared = await (polling ? receiptLimiter : limiter);
   // This route spends Ruma's sponsorship budget, so it always needs a session.
   const caller = await guardRequest(request, {
     config: { ...readGuardConfig(), authRequired: true },
     verify: verifyPrivyToken,
-    limiter: (key) => shared(`aa-rpc:${key}`),
+    limiter: (key) => shared(`${polling ? "aa-receipt" : "aa-rpc"}:${key}`),
   });
   if (caller instanceof Response) return caller;
 
   const pimlicoUrl = `https://api.pimlico.io/v2/${DEFAULT_SETTLEMENT_NETWORK.id}/rpc?apikey=${apiKey}`;
-  const body: unknown = await request.json().catch(() => null);
   const response = await handleAaRpc(body, caller.userId!, {
     targets: allowedTargets(),
     policyId,
-    ownsWallet: userOwnsWallet,
+    ownsWallet: userOwnsEmbeddedWallet,
+    getCode: (address) => baseClient.getCode({ address }),
+    getNonce: (address) => baseClient.getTransactionCount({ address }),
     forward: async (rpc) => {
       const upstream = await fetch(pimlicoUrl, {
         method: "POST",

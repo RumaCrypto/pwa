@@ -1,4 +1,5 @@
-import { decodeFunctionData, isAddress, parseAbi, type Address, type Hex } from "viem";
+import { decodeFunctionData, isAddress, isHex, parseAbi, type Address, type Hex } from "viem";
+import { recoverAuthorizationAddress } from "viem/utils";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 
 /**
@@ -22,6 +23,27 @@ export const ALLOWED_AA_METHODS: ReadonlySet<string> = new Set([
 
 /** Methods that carry a user operation (`params[0]`) the proxy must check before forwarding. */
 export const SPONSORED_METHODS: ReadonlySet<string> = new Set(["pm_getPaymasterStubData", "pm_getPaymasterData", "eth_sendUserOperation"]);
+
+/** The only entry point Ruma's user operations use (viem's Simple7702 account is built for 0.8). */
+export const ENTRY_POINT_08: Address = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108";
+/** viem's Simple7702 account (EntryPoint 0.8) that a user's EOA delegates to. */
+export const SIMPLE_7702_IMPLEMENTATION: Address = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
+/** The code an EOA carries once it delegates to the Simple7702 account. */
+export const DELEGATED_TO_SIMPLE_7702 = `0xef0100${SIMPLE_7702_IMPLEMENTATION.slice(2).toLowerCase()}`;
+/** EntryPoint 0.8's marker for "this sender is a 7702 account" in place of a factory. */
+const EIP7702_FACTORY_MARKER = "0x7702000000000000000000000000000000000000";
+const BASE_CHAIN_ID = 8453;
+
+/** Ceilings well above what Ruma's calls use, so an attacker cannot inflate a sponsored op's cost. */
+const GAS_CEILINGS: Record<string, bigint> = {
+  callGasLimit: 3_000_000n,
+  verificationGasLimit: 600_000n,
+  preVerificationGas: 2_000_000n,
+  paymasterVerificationGasLimit: 600_000n,
+  paymasterPostOpGasLimit: 600_000n,
+};
+/** 1 gwei: over 100× Base's usual fee. */
+const FEE_CEILING = 1_000_000_000n;
 
 /** p2p.me's `placeOrder` needs ~1.5M gas through a 7702 account; p2p.me's own app gives it ~2.1M. */
 export const MIN_DIAMOND_CALL_GAS = 2_100_000n;
@@ -74,4 +96,80 @@ export function callGasLimitFor(estimate: bigint, calls: Array<{ to: Address }>,
   const padded = (estimate * GAS_HEADROOM_PERCENT) / 100n;
   const touchesDiamond = diamond !== null && calls.some((call) => call.to.toLowerCase() === diamond.toLowerCase());
   return touchesDiamond && padded < MIN_DIAMOND_CALL_GAS ? MIN_DIAMOND_CALL_GAS : padded;
+}
+
+const quantity = (value: unknown): bigint | null => {
+  if (typeof value === "number" && Number.isSafeInteger(value)) return BigInt(value);
+  if (typeof value === "string" && isHex(value)) return value === "0x" ? 0n : BigInt(value);
+  return null;
+};
+
+/**
+ * What is wrong with a user operation's shape before anything about its calls:
+ * it must use EntryPoint 0.8, deploy nothing, delegate (if at all) only to the
+ * Simple7702 account on Base, and keep gas and fees within ceilings. Without
+ * this, the callData check would mean nothing: a sender running its own code
+ * could make `execute()` do anything.
+ */
+export function userOperationShapeProblem(op: Record<string, unknown>, entryPoint: unknown): string | null {
+  if (typeof entryPoint !== "string" || entryPoint.toLowerCase() !== ENTRY_POINT_08.toLowerCase()) return "Entry point not allowed";
+
+  const factory = op.factory;
+  const noFactory = factory === undefined || factory === null || factory === "0x";
+  const markerOnly =
+    typeof factory === "string" && factory.toLowerCase() === EIP7702_FACTORY_MARKER && (op.factoryData === undefined || op.factoryData === "0x");
+  if (!(noFactory || markerOnly)) return "Factory not allowed";
+  if (op.initCode !== undefined && op.initCode !== "0x") return "Factory not allowed";
+
+  const auth = op.eip7702Auth as Record<string, unknown> | undefined | null;
+  if (auth) {
+    const chainId = quantity(auth.chainId);
+    const toSimple = typeof auth.address === "string" && auth.address.toLowerCase() === SIMPLE_7702_IMPLEMENTATION.toLowerCase();
+    if (!toSimple || (chainId !== BigInt(BASE_CHAIN_ID) && chainId !== 0n)) return "Delegation not allowed";
+  }
+
+  for (const [field, ceiling] of Object.entries(GAS_CEILINGS)) {
+    if (op[field] === undefined) continue;
+    const value = quantity(op[field]);
+    if (value === null || value > ceiling) return "Gas limits too high";
+  }
+  for (const field of ["maxFeePerGas", "maxPriorityFeePerGas"]) {
+    if (op[field] === undefined) continue;
+    const value = quantity(op[field]);
+    if (value === null || value > FEE_CEILING) return "Fees too high";
+  }
+  return null;
+}
+
+/**
+ * Whether the sender really runs the Simple7702 account: either the operation
+ * carries a 7702 authorization signed by the sender itself, for its current
+ * nonce, or the sender's code already delegates there. Reads the chain.
+ */
+export async function delegationProblem(
+  op: Record<string, unknown>,
+  chain: { getCode(address: Address): Promise<Hex | undefined>; getNonce(address: Address): Promise<number> },
+): Promise<string | null> {
+  const sender = op.sender as Address;
+  const auth = op.eip7702Auth as Record<string, unknown> | undefined | null;
+  if (!auth) {
+    const code = await chain.getCode(sender);
+    return code?.toLowerCase() === DELEGATED_TO_SIMPLE_7702 ? null : "Wallet does not run the sponsored account";
+  }
+
+  const chainId = quantity(auth.chainId);
+  const nonce = quantity(auth.nonce);
+  const yParity = quantity(auth.yParity);
+  if (chainId === null || nonce === null || yParity === null || !isHex(auth.r) || !isHex(auth.s)) return "Invalid delegation";
+  let signer: Address;
+  try {
+    signer = await recoverAuthorizationAddress({
+      authorization: { address: SIMPLE_7702_IMPLEMENTATION, chainId: Number(chainId), nonce: Number(nonce), r: auth.r, s: auth.s, yParity: Number(yParity) },
+    });
+  } catch {
+    return "Invalid delegation";
+  }
+  if (signer.toLowerCase() !== sender.toLowerCase()) return "Delegation not signed by the sender";
+  if (BigInt(await chain.getNonce(sender)) !== nonce) return "Stale delegation";
+  return null;
 }

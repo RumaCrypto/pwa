@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeFunctionData, parseAbi, type Address } from "viem";
-import { ALLOWED_AA_METHODS, allowedTargets, callGasLimitFor, callsOfUserOperation, sponsorshipProblem } from "./policy";
+import { ALLOWED_AA_METHODS, SIMPLE_7702_IMPLEMENTATION, allowedTargets, callGasLimitFor, callsOfUserOperation, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 const DIAMOND = "0x4cad6eC90e65baBec9335cAd728DDC610c316368" as Address;
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address;
@@ -81,5 +81,39 @@ describe("ALLOWED_AA_METHODS", () => {
   it("does not let the client use the bundler as a general RPC", () => {
     expect(ALLOWED_AA_METHODS.has("eth_sendRawTransaction")).toBe(false);
     expect(ALLOWED_AA_METHODS.has("pm_getPaymasterData")).toBe(true);
+  });
+});
+
+describe("userOperationShapeProblem", () => {
+  const EP08 = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108";
+  const op = (extra: Record<string, unknown> = {}) => ({ sender: DIAMOND, callData: "0x", ...extra });
+
+  it("accepts a plain operation on EntryPoint 0.8", () => {
+    expect(userOperationShapeProblem(op({ callGasLimit: "0x200b20", maxFeePerGas: "0x80f994" }), EP08)).toBeNull();
+  });
+
+  it("refuses any other entry point", () => {
+    expect(userOperationShapeProblem(op(), "0x0000000071727De22E5E9d8BAf0edAc6f37da032")).toBe("Entry point not allowed");
+  });
+
+  it("refuses deploying code through a factory or initCode", () => {
+    expect(userOperationShapeProblem(op({ factory: DIAMOND, factoryData: "0x1234" }), EP08)).toBe("Factory not allowed");
+    expect(userOperationShapeProblem(op({ initCode: "0x1234" }), EP08)).toBe("Factory not allowed");
+  });
+
+  it("accepts the 7702 factory marker with no data", () => {
+    expect(userOperationShapeProblem(op({ factory: "0x7702000000000000000000000000000000000000", factoryData: "0x" }), EP08)).toBeNull();
+  });
+
+  it("refuses a delegation to anything but the Simple7702 account, or on another chain", () => {
+    const auth = { address: SIMPLE_7702_IMPLEMENTATION, chainId: "0x2105", nonce: "0x0", r: "0x1", s: "0x1", yParity: "0x0" };
+    expect(userOperationShapeProblem(op({ eip7702Auth: auth }), EP08)).toBeNull();
+    expect(userOperationShapeProblem(op({ eip7702Auth: { ...auth, address: DIAMOND } }), EP08)).toBe("Delegation not allowed");
+    expect(userOperationShapeProblem(op({ eip7702Auth: { ...auth, chainId: "0x1" } }), EP08)).toBe("Delegation not allowed");
+  });
+
+  it("refuses inflated gas limits and fees", () => {
+    expect(userOperationShapeProblem(op({ callGasLimit: "0x989680" }), EP08)).toBe("Gas limits too high"); // 10M
+    expect(userOperationShapeProblem(op({ maxFeePerGas: "0x3b9aca01" }), EP08)).toBe("Fees too high"); // > 1 gwei
   });
 });

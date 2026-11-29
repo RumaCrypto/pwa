@@ -1,7 +1,7 @@
 import "server-only";
 import { PrivyClient } from "@privy-io/node";
 import { sessionCheckFailure } from "./guard";
-import { ownsWallet } from "./wallets";
+import { ownsEmbeddedWallet, ownsWallet } from "./wallets";
 
 let client: PrivyClient | null = null;
 
@@ -32,4 +32,10 @@ export async function verifyPrivyToken(token: string): Promise<{ userId: string 
 export async function userOwnsWallet(userId: string, address: string): Promise<boolean> {
   const user = await privy().users()._get(userId);
   return ownsWallet(user.linked_accounts, address);
+}
+
+/** Gas sponsorship only covers the user's Privy embedded wallet, not external wallets they linked. */
+export async function userOwnsEmbeddedWallet(userId: string, address: string): Promise<boolean> {
+  const user = await privy().users()._get(userId);
+  return ownsEmbeddedWallet(user.linked_accounts, address);
 }
