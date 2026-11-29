@@ -111,7 +111,7 @@ export function ensureGasTransport(deps: {
  * gas, so this throws instead of letting it be sent. Any other read failure
  * (an RPC hiccup) answers false and leaves the send to surface what is wrong.
  */
-async function isShortOfGas(provider: EIP1193Provider, address: Address, tx: RpcTransaction): Promise<boolean> {
+export async function isShortOfGas(provider: EIP1193Provider, address: Address, tx: RpcTransaction): Promise<boolean> {
   const rpc = (method: string, params: unknown[]) => provider.request({ method, params } as never) as Promise<Hex>;
   let reads: [bigint, bigint, bigint];
   try {

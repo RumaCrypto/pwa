@@ -1,6 +1,6 @@
 import { custom, type Address, type EIP1193Provider, type Hex } from "viem";
 import { describeError } from "@/lib/errors/describe-error";
-import type { RpcTransaction } from "./client";
+import { isShortOfGas, type RpcTransaction } from "./client";
 
 /**
  * Privy native gas sponsorship (EIP-7702 + paymaster), behind
@@ -17,8 +17,9 @@ export type SponsoredSend = (
 ) => Promise<{ hash: Hex }>;
 
 /**
- * Routes `eth_sendTransaction` through Privy with `sponsor: true` and everything
- * else to the wallet's provider. Only `to`, `data` and `value` are forwarded:
+ * Routes `eth_sendTransaction` through Privy with `sponsor: true` only when the
+ * wallet cannot pay for its gas (same check as the gas drip); a wallet that can
+ * pays as usual. Everything else goes to the wallet's provider. Only `to`, `data` and `value` are forwarded:
  * viem sends JSON-RPC shaped fields (`gas`, hex `type` and `chainId`) that
  * Privy names differently. Retries are off, or viem would resend a failed
  * sponsored transaction (and reopen Privy's modal) three times.
@@ -31,6 +32,7 @@ export function sponsoredTransport(deps: { provider: EIP1193Provider; sendTransa
         if (method !== "eth_sendTransaction") return provider.request({ method, params } as never);
 
         const [tx] = params as [RpcTransaction];
+        if (!(await isShortOfGas(provider, address, tx))) return provider.request({ method, params } as never);
         try {
           const { hash } = await sendTransaction({ to: tx.to, data: tx.data, value: tx.value ?? "0x0", chainId }, { sponsor: true, address });
           return hash; // eth_sendTransaction must resolve to the tx hash
