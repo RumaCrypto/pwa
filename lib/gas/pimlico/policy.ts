@@ -29,6 +29,25 @@ export const SPONSORED_METHODS: ReadonlySet<string> = new Set(["pm_getPaymasterS
 
 /** The only entry point Ruma's user operations use (viem's Simple7702 account is built for 0.8). */
 export const ENTRY_POINT_08: Address = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108";
+/** Pimlico's singleton paymaster: sponsorship and ERC-20 gas use the same contract. */
+export const PIMLICO_PAYMASTER: Address = "0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402";
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+/**
+ * Who pays for a user operation, read from its paymaster fields. The singleton
+ * paymaster's mode is the first byte of `paymasterData` shifted right once:
+ * 0 is sponsored (verifying), 1 is ERC-20. Anything else cannot be trusted.
+ */
+export function paymasterModeOf(op: Record<string, unknown>): "sponsored" | "erc20" | "none" | "unknown" {
+  const paymaster = op.paymaster;
+  if (paymaster === undefined || paymaster === null || (typeof paymaster === "string" && paymaster.toLowerCase() === ZERO_ADDRESS)) return "none";
+  if (typeof paymaster !== "string" || paymaster.toLowerCase() !== PIMLICO_PAYMASTER.toLowerCase()) return "unknown";
+  const data = op.paymasterData;
+  if (typeof data !== "string" || !/^0x([0-9a-fA-F]{2})+$/.test(data)) return "unknown";
+  const mode = parseInt(data.slice(2, 4), 16) >> 1;
+  return mode === 0 ? "sponsored" : mode === 1 ? "erc20" : "unknown";
+}
+
 /** viem's Simple7702 account (EntryPoint 0.8) that a user's EOA delegates to. */
 export const SIMPLE_7702_IMPLEMENTATION: Address = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
 /** The code an EOA carries once it delegates to the Simple7702 account. */

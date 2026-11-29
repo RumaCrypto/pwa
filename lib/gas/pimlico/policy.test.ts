@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeFunctionData, parseAbi, type Address } from "viem";
-import { ALLOWED_AA_METHODS, SIMPLE_7702_IMPLEMENTATION, allowedTargets, callGasLimitFor, callsOfUserOperation, sponsorshipProblem, userOperationShapeProblem } from "./policy";
+import { ALLOWED_AA_METHODS, SIMPLE_7702_IMPLEMENTATION, PIMLICO_PAYMASTER, paymasterModeOf, allowedTargets, callGasLimitFor, callsOfUserOperation, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 const DIAMOND = "0x4cad6eC90e65baBec9335cAd728DDC610c316368" as Address;
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address;
@@ -115,5 +115,30 @@ describe("userOperationShapeProblem", () => {
   it("refuses inflated gas limits and fees", () => {
     expect(userOperationShapeProblem(op({ callGasLimit: "0x989680" }), EP08)).toBe("Gas limits too high"); // 10M
     expect(userOperationShapeProblem(op({ maxFeePerGas: "0x3b9aca01" }), EP08)).toBe("Fees too high"); // > 1 gwei
+  });
+});
+
+describe("paymasterModeOf", () => {
+  const op = (paymasterData: unknown, paymaster: unknown = PIMLICO_PAYMASTER) => ({ paymaster, paymasterData });
+  it("reads the mode from the first byte of paymasterData", () => {
+    expect(paymasterModeOf(op("0x00abcd"))).toBe("sponsored");
+    expect(paymasterModeOf(op("0x01abcd"))).toBe("sponsored");
+    expect(paymasterModeOf(op("0x02abcd"))).toBe("erc20");
+    expect(paymasterModeOf(op("0x03abcd"))).toBe("erc20");
+    expect(paymasterModeOf(op("0x04abcd"))).toBe("unknown");
+  });
+  it("compares the paymaster address case-insensitively", () => {
+    expect(paymasterModeOf(op("0x00", PIMLICO_PAYMASTER.toLowerCase()))).toBe("sponsored");
+  });
+  it("is none without a paymaster or with the zero address", () => {
+    expect(paymasterModeOf({})).toBe("none");
+    expect(paymasterModeOf({ paymaster: "0x0000000000000000000000000000000000000000" })).toBe("none");
+  });
+  it("is unknown for another paymaster or malformed data", () => {
+    expect(paymasterModeOf(op("0x00", WETH))).toBe("unknown");
+    expect(paymasterModeOf(op("0x"))).toBe("unknown");
+    expect(paymasterModeOf(op(undefined))).toBe("unknown");
+    expect(paymasterModeOf(op("0x0"))).toBe("unknown");
+    expect(paymasterModeOf(op("zz"))).toBe("unknown");
   });
 });

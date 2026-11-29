@@ -1,6 +1,6 @@
 import { isAddress, isHex, type Address, type Hex } from "viem";
 import { gasModeFor, type FreeOpsStore } from "./gas-mode";
-import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
+import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
 
@@ -47,14 +47,14 @@ function parseRequest(body: unknown): JsonRpcRequest | null {
  * Updates the user's free-operation count from Pimlico's answer. Only a sent
  * operation uses one up; a refused sponsored paymaster request means this user
  * cannot be sponsored, so the rest go to USDC. -32603 is Pimlico failing, not
- * refusing, so it changes nothing. Never throws: the answer must still reach the client.
+ * refusing, and -32602 is a malformed request, so neither changes anything. Never throws: the answer must still reach the client.
  */
-async function settleSponsored(method: string, answer: unknown, userId: string, freeOps: FreeOpsStore) {
+async function settleSponsored(method: string, answer: unknown, userId: string, freeOps: FreeOpsStore, sendIsSponsored: boolean) {
   const response = answer as { result?: unknown; error?: { code?: unknown } } | null;
   try {
-    if (method === "eth_sendUserOperation" && response && typeof response === "object" && "result" in response && response.result !== undefined) {
-      await freeOps.record(userId);
-    } else if (PAYMASTER_METHODS.has(method) && response?.error && typeof response.error === "object" && response.error.code !== -32603) {
+    if (method === "eth_sendUserOperation") {
+      if (sendIsSponsored && response && typeof response === "object" && "result" in response && response.result !== undefined) await freeOps.record(userId);
+    } else if (PAYMASTER_METHODS.has(method) && response?.error && typeof response.error === "object" && response.error.code !== -32603 && response.error.code !== -32602) {
       await freeOps.exhaust(userId);
     }
   } catch (error) {
@@ -91,6 +91,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
 
   let forwarded = request;
   let sponsored = false;
+  let sendIsSponsored = false;
   if (SPONSORED_METHODS.has(request.method)) {
     const op = request.params?.[0] as { sender?: unknown; callData?: unknown } | undefined;
     if (!op || typeof op.sender !== "string" || !isAddress(op.sender) || typeof op.callData !== "string" || !isHex(op.callData)) {
@@ -107,6 +108,13 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
 
     // Decided here, never by the client: free operations are sponsored, later ones paid in USDC.
     sponsored = gasModeFor(await deps.freeOps.used(userId)) === "sponsored";
+    if (request.method === "eth_sendUserOperation") {
+      // Paymaster data fetched while free could otherwise be sent after the allowance is gone.
+      const paid = paymasterModeOf(op as Record<string, unknown>);
+      if (paid === "unknown") return refused(request.id, "unsupported paymaster");
+      if (paid === "sponsored" && !sponsored) return refused(request.id, "free operations used up");
+      sendIsSponsored = paid === "sponsored";
+    }
     if (PAYMASTER_METHODS.has(request.method)) {
       const params = [...(request.params ?? [])];
       params[CONTEXT_PARAM] = sponsored ? { sponsorshipPolicyId: deps.policyId } : { token: deps.token };
@@ -116,7 +124,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
 
   try {
     const answer = await deps.forward(forwarded);
-    if (sponsored) await settleSponsored(request.method, answer, userId, deps.freeOps);
+    if (sponsored) await settleSponsored(request.method, answer, userId, deps.freeOps, sendIsSponsored);
     return answer;
   } catch (error) {
     console.error("[aa-proxy] forwarding to Pimlico failed:", error instanceof Error ? error.message : "unknown");

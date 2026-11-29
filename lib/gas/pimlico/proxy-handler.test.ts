@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { encodeFunctionData, numberToHex, parseAbi, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createMemoryFreeOps } from "./gas-mode";
-import { DELEGATED_TO_SIMPLE_7702, SIMPLE_7702_IMPLEMENTATION } from "./policy";
+import { DELEGATED_TO_SIMPLE_7702, PIMLICO_PAYMASTER, SIMPLE_7702_IMPLEMENTATION } from "./policy";
 import { handleAaRpc, type AaProxyDeps } from "./proxy-handler";
 
 const USER_WALLET = "0x65a1501669943F82A8FFf66AE419CBfF03934ba5" as Address;
@@ -140,7 +140,13 @@ describe("handleAaRpc", () => {
   describe("gas mode", () => {
     const pm = (params: unknown[], method = "pm_getPaymasterData") => ({ jsonrpc: "2.0" as const, id: 20, method, params });
     const sentCtx = (d: AaProxyDeps) => (vi.mocked(d.forward).mock.calls.at(-1)![0].params as unknown[])[3];
-    const sendOp = { jsonrpc: "2.0" as const, id: 21, method: "eth_sendUserOperation", params: [userOp(), ENTRY_POINT] };
+    const sendWith = (paymasterData?: string, paymaster: Address = PIMLICO_PAYMASTER) => ({
+      jsonrpc: "2.0" as const,
+      id: 21,
+      method: "eth_sendUserOperation",
+      params: [paymasterData ? { ...userOp(), paymaster, paymasterData } : userOp(), ENTRY_POINT],
+    });
+    const sendOp = sendWith("0x00aa");
     const mode = (d: AaProxyDeps) => handleAaRpc({ jsonrpc: "2.0", id: 22, method: "ruma_getGasMode", params: [USER_WALLET] }, "u1", d);
 
     it("answers ruma_getGasMode with sponsored, then erc20 after two sent operations", async () => {
@@ -200,14 +206,49 @@ describe("handleAaRpc", () => {
     it("does not count a sent operation in erc20 mode", async () => {
       const d = deps();
       await d.freeOps.exhaust("u1");
-      await handleAaRpc(sendOp, "u1", d);
+      await handleAaRpc(sendWith("0x02aa"), "u1", d);
+      expect(d.forward).toHaveBeenCalled();
       expect(await d.freeOps.used("u1")).toBe(2);
+    });
+
+    it("refuses a prefetched sponsored operation once the free operations are used", async () => {
+      const d = deps();
+      await d.freeOps.exhaust("u1");
+      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: free operations used up" } });
+      expect(d.forward).not.toHaveBeenCalled();
+    });
+
+    it("does not record a send that pays in USDC", async () => {
+      const d = deps();
+      await handleAaRpc(sendWith("0x02aa"), "u1", d);
+      expect(d.forward).toHaveBeenCalled();
+      expect(await d.freeOps.used("u1")).toBe(0);
+    });
+
+    it("does not record a send without a paymaster", async () => {
+      const d = deps();
+      await handleAaRpc(sendWith(), "u1", d);
+      expect(d.forward).toHaveBeenCalled();
+      expect(await d.freeOps.used("u1")).toBe(0);
+    });
+
+    it("refuses a send through an unknown paymaster", async () => {
+      const d = deps();
+      expect(await handleAaRpc(sendWith("0x00aa", WETH), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: unsupported paymaster" } });
+      expect(await handleAaRpc(sendWith("0x08aa"), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: unsupported paymaster" } });
+      expect(d.forward).not.toHaveBeenCalled();
     });
 
     it("exhausts the free allowance when Pimlico refuses a sponsored request", async () => {
       const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32500, message: "policy" } })) });
       await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
       expect(await d.freeOps.used("u1")).toBe(2);
+    });
+
+    it("does not exhaust on an invalid-params (-32602) answer", async () => {
+      const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32602, message: "bad params" } })) });
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await d.freeOps.used("u1")).toBe(0);
     });
 
     it("does not exhaust on an internal error (-32603) answer, nor on a thrown forward", async () => {
