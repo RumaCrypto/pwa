@@ -207,13 +207,59 @@ describe("handleAaRpc", () => {
       expect(await d.freeOps.used("u1")).toBe(1);
     });
 
-    it("does not count a sent operation that Pimlico refused or that failed in transit", async () => {
+    it("releases the free operation of a send Pimlico refused", async () => {
       const refusedSend = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32500, message: "no" } })) });
       await handleAaRpc(sendOp, "u1", refusedSend);
+      expect(await refusedSend.freeOps.used("u1")).toBe(0);
+    });
+
+    it("keeps the free operation of a send whose outcome is unknown, since it may have gone out", async () => {
       const thrown = deps({ forward: vi.fn(async () => Promise.reject(new Error("502"))) });
       await handleAaRpc(sendOp, "u1", thrown);
-      expect(await refusedSend.freeOps.used("u1")).toBe(0);
-      expect(await thrown.freeOps.used("u1")).toBe(0);
+      expect(await thrown.freeOps.used("u1")).toBe(1);
+    });
+
+    it("reserves the free operation before forwarding the send", async () => {
+      const d = deps();
+      let seen: number | undefined;
+      vi.mocked(d.forward).mockImplementation(async (b) => {
+        seen = await d.freeOps.used("u1");
+        return { jsonrpc: "2.0", id: b.id, result: "ok" };
+      });
+      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ result: "ok" });
+      expect(seen).toBe(1);
+    });
+
+    it("lets only one of two concurrent sends use the last free operation", async () => {
+      const d = deps();
+      await d.freeOps.reserve("u1");
+      const answers = await Promise.all([handleAaRpc(sendOp, "u1", d), handleAaRpc(sendOp, "u1", d)]);
+      expect(answers.filter((a) => (a as { error?: { message?: string } }).error?.message === "Sponsorship refused: free operations used up")).toHaveLength(1);
+      expect(d.forward).toHaveBeenCalledTimes(1);
+      expect(await d.freeOps.used("u1")).toBe(2);
+    });
+
+    it("charges USDC once six sponsored paymaster data answers were issued, except for payout details", async () => {
+      const d = deps();
+      for (let i = 0; i < 6; i++) await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await d.freeOps.issued("u1")).toBe(6);
+      expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "erc20" } });
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(sentCtx(d)).toEqual({ token: USDC });
+      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ error: { message: "Sponsorship refused: free operations used up" } });
+      await handleAaRpc(pm([userOp(setUpi), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
+    });
+
+    it("counts neither stub data, nor erc20 data, nor a refused answer as issued", async () => {
+      const d = deps();
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}], "pm_getPaymasterStubData"), "u1", d);
+      vi.mocked(d.forward).mockResolvedValueOnce({ jsonrpc: "2.0", id: 20, error: { code: -32603, message: "internal" } });
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      await handleAaRpc(pm([userOp(setUpi), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      await d.freeOps.exhaust("u1");
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await d.freeOps.issued("u1")).toBe(0);
     });
 
     it("does not count a sent operation in erc20 mode", async () => {
@@ -253,9 +299,15 @@ describe("handleAaRpc", () => {
     });
 
     it("exhausts the free allowance when Pimlico refuses a sponsored request", async () => {
-      const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32500, message: "policy" } })) });
+      const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32000, message: "policy" } })) });
       await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
       expect(await d.freeOps.used("u1")).toBe(2);
+    });
+
+    it.each([-32005, -32500, -32507, -32521])("does not exhaust on a transient or simulation error (%d)", async (code) => {
+      const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code, message: "transient" } })) });
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await d.freeOps.used("u1")).toBe(0);
     });
 
     it("does not exhaust on an invalid-params (-32602) answer", async () => {

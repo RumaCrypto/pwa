@@ -1,5 +1,5 @@
 import { isAddress, isHex, type Address, type Hex } from "viem";
-import { gasModeFor, type FreeOpsStore } from "./gas-mode";
+import { FREE_SPONSORED_OPS, gasModeFor, type FreeOpsStore } from "./gas-mode";
 import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isPayoutDetailsOnly, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
@@ -46,22 +46,48 @@ function parseRequest(body: unknown): JsonRpcRequest | null {
 }
 
 /**
- * Updates the user's free-operation count from Pimlico's answer. Only a sent
- * operation uses one up; a refused sponsored paymaster request means this user
- * cannot be sponsored, so the rest go to USDC. -32603 is Pimlico failing, not
- * refusing, and -32602 is a malformed request, so neither changes anything. Never throws: the answer must still reach the client.
+ * Paymaster error codes that say nothing about whether this user may be
+ * sponsored: invalid params (-32602), Pimlico failing (-32603), a rate limit
+ * (-32005) and ERC-7769's simulation errors. Any other error on a sponsored
+ * request is read as a policy refusal. The real Pimlico policy-refusal code
+ * is confirmed in the mainnet test.
  */
-async function settleSponsored(method: string, answer: unknown, userId: string, freeOps: FreeOpsStore, sendIsSponsored: boolean) {
-  const response = answer as { result?: unknown; error?: { code?: unknown } } | null;
+const NOT_A_POLICY_REFUSAL: ReadonlySet<number> = new Set([-32602, -32603, -32005, -32500, -32501, -32502, -32503, -32504, -32505, -32506, -32507, -32521]);
+
+type RpcAnswer = { result?: unknown; error?: unknown } | null;
+/** The JSON-RPC error of an answer, or null when it has none. */
+function errorOf(answer: unknown): { code?: unknown } | null {
+  const error = (answer as RpcAnswer)?.error;
+  return error && typeof error === "object" ? error : null;
+}
+
+async function quietly(what: string, update: () => Promise<void>) {
   try {
-    if (method === "eth_sendUserOperation") {
-      if (sendIsSponsored && response && typeof response === "object" && "result" in response && response.result !== undefined) await freeOps.record(userId);
-    } else if (PAYMASTER_METHODS.has(method) && response?.error && typeof response.error === "object" && response.error.code !== -32603 && response.error.code !== -32602) {
-      await freeOps.exhaust(userId);
-    }
+    await update();
   } catch (error) {
-    console.error("[aa-proxy] updating free operations failed:", error instanceof Error ? error.message : "unknown");
+    console.error(`[aa-proxy] ${what} failed:`, error instanceof Error ? error.message : "unknown");
   }
+}
+
+/**
+ * Updates the user's counts from Pimlico's answer to a sponsored paymaster
+ * request: signed data counts toward the issuance cap, and a policy refusal
+ * means this user cannot be sponsored, so the rest go to USDC. Never throws:
+ * the answer must still reach the client.
+ */
+async function settlePaymaster(method: string, answer: unknown, userId: string, freeOps: FreeOpsStore) {
+  const error = errorOf(answer);
+  if (error) {
+    if (typeof error.code === "number" && NOT_A_POLICY_REFUSAL.has(error.code)) return;
+    await quietly("exhausting free operations", () => freeOps.exhaust(userId));
+  } else if (method === "pm_getPaymasterData" && (answer as RpcAnswer)?.result !== undefined) {
+    await quietly("counting issued paymaster data", () => freeOps.recordIssued(userId));
+  }
+}
+
+async function gasModeOf(userId: string, freeOps: FreeOpsStore) {
+  const [used, issued] = await Promise.all([freeOps.used(userId), freeOps.issued(userId)]);
+  return gasModeFor(used, issued);
 }
 
 /**
@@ -82,7 +108,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     const callData = request.params?.[1];
     if (callData !== undefined && (typeof callData !== "string" || !isHex(callData))) return rpcError(request.id, -32602, "Invalid call data");
     if (!(await deps.ownsWallet(userId, sender))) return refused(request.id, "not your wallet");
-    const mode = callData !== undefined && isPayoutDetailsOnly(callData, deps.diamond) ? "sponsored" : gasModeFor(await deps.freeOps.used(userId));
+    const mode = callData !== undefined && isPayoutDetailsOnly(callData, deps.diamond) ? "sponsored" : await gasModeOf(userId, deps.freeOps);
     return { jsonrpc: "2.0" as const, id: request.id, result: { mode } };
   }
 
@@ -116,7 +142,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     // Decided here, never by the client: free operations are sponsored, later ones paid in USDC.
     // Payout details are always sponsored and never count as a free operation.
     exempt = isPayoutDetailsOnly(op.callData, deps.diamond);
-    sponsored = exempt || gasModeFor(await deps.freeOps.used(userId)) === "sponsored";
+    sponsored = exempt || (await gasModeOf(userId, deps.freeOps)) === "sponsored";
     if (request.method === "eth_sendUserOperation") {
       // Paymaster data fetched while free could otherwise be sent after the allowance is gone.
       const paid = paymasterModeOf(op as Record<string, unknown>);
@@ -131,9 +157,27 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     }
   }
 
+  // A sponsored send takes its free operation first, atomically, so concurrent sends cannot share the last one.
+  const reserves = sendIsSponsored && !exempt;
+  if (reserves) {
+    let count: number;
+    try {
+      count = await deps.freeOps.reserve(userId);
+    } catch (error) {
+      console.error("[aa-proxy] reserving a free operation failed:", error instanceof Error ? error.message : "unknown");
+      return refused(request.id, "could not check free operations");
+    }
+    if (count > FREE_SPONSORED_OPS) {
+      await quietly("releasing a free operation", () => deps.freeOps.release(userId));
+      return refused(request.id, "free operations used up");
+    }
+  }
+
   try {
     const answer = await deps.forward(forwarded);
-    if (sponsored && !exempt) await settleSponsored(request.method, answer, userId, deps.freeOps, sendIsSponsored);
+    // Refused, so nothing went out. A result, or no answer at all, keeps the reservation.
+    if (reserves && errorOf(answer)) await quietly("releasing a free operation", () => deps.freeOps.release(userId));
+    if (sponsored && !exempt && PAYMASTER_METHODS.has(request.method)) await settlePaymaster(request.method, answer, userId, deps.freeOps);
     return answer;
   } catch (error) {
     console.error("[aa-proxy] forwarding to Pimlico failed:", error instanceof Error ? error.message : "unknown");

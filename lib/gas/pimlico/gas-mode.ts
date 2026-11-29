@@ -13,49 +13,84 @@ export interface RedisLike {
 
 /** Operations Ruma pays gas for, per user; after these the user pays gas in USDC. */
 export const FREE_SPONSORED_OPS = 2;
+/**
+ * Sponsored paymaster data Ruma hands a user before charging USDC, whatever
+ * was sent: signed data alone can be sent elsewhere, so the free-op count
+ * cannot be the only limit. Leaves room for retries of the free operations.
+ */
+export const MAX_SPONSORED_ISSUANCE = 6;
 
 export type GasMode = "sponsored" | "erc20";
 
-export function gasModeFor(usedFreeOps: number): GasMode {
-  return usedFreeOps < FREE_SPONSORED_OPS ? "sponsored" : "erc20";
+export function gasModeFor(usedFreeOps: number, issued = 0): GasMode {
+  return usedFreeOps < FREE_SPONSORED_OPS && issued < MAX_SPONSORED_ISSUANCE ? "sponsored" : "erc20";
 }
 
 export interface FreeOpsStore {
   used(userId: string): Promise<number>;
-  record(userId: string): Promise<void>;
+  /** Takes one free operation before a sponsored send; returns the new count. */
+  reserve(userId: string): Promise<number>;
+  /** Gives back a reservation whose send was refused. */
+  release(userId: string): Promise<void>;
   /** Marks every free operation as used, e.g. when sponsorship is refused for this user. */
   exhaust(userId: string): Promise<void>;
+  /** How many sponsored `pm_getPaymasterData` answers the user has been given. */
+  issued(userId: string): Promise<number>;
+  recordIssued(userId: string): Promise<void>;
 }
 
 /** Per server instance: for local work without Redis. */
 export function createMemoryFreeOps(): FreeOpsStore {
   const counts = new Map<string, number>();
+  const issued = new Map<string, number>();
   return {
     async used(userId) {
       return counts.get(userId) ?? 0;
     },
-    async record(userId) {
-      counts.set(userId, (counts.get(userId) ?? 0) + 1);
+    async reserve(userId) {
+      const next = (counts.get(userId) ?? 0) + 1;
+      counts.set(userId, next);
+      return next;
+    },
+    async release(userId) {
+      counts.set(userId, Math.max(0, (counts.get(userId) ?? 0) - 1));
     },
     async exhaust(userId) {
       counts.set(userId, Math.max(counts.get(userId) ?? 0, FREE_SPONSORED_OPS));
+    },
+    async issued(userId) {
+      return issued.get(userId) ?? 0;
+    },
+    async recordIssued(userId) {
+      issued.set(userId, (issued.get(userId) ?? 0) + 1);
     },
   };
 }
 
 const freeOpsKey = (userId: string) => `ruma:gas:free-ops:${userId}`;
+const issuedKey = (userId: string) => `ruma:gas:free-ops-issued:${userId}`;
 
-/** Exact across Vercel instances; the count never expires. */
-export function createRedisFreeOps(redis: Pick<RedisLike, "get" | "incr" | "set">): FreeOpsStore {
+/** Exact across Vercel instances; the counts never expire. */
+export function createRedisFreeOps(redis: Pick<RedisLike, "get" | "incr" | "decr" | "set">): FreeOpsStore {
   return {
     async used(userId) {
       return Number((await redis.get(freeOpsKey(userId))) ?? 0);
     },
-    async record(userId) {
-      await redis.incr(freeOpsKey(userId));
+    async reserve(userId) {
+      // Atomic: two sends racing for the last free operation get different counts.
+      return redis.incr(freeOpsKey(userId));
+    },
+    async release(userId) {
+      if ((await redis.decr(freeOpsKey(userId))) < 0) await redis.set(freeOpsKey(userId), "0");
     },
     async exhaust(userId) {
       await redis.set(freeOpsKey(userId), String(FREE_SPONSORED_OPS));
+    },
+    async issued(userId) {
+      return Number((await redis.get(issuedKey(userId))) ?? 0);
+    },
+    async recordIssued(userId) {
+      await redis.incr(issuedKey(userId));
     },
   };
 }
