@@ -208,8 +208,9 @@ type Authorize = (input: { contractAddress: Address; chainId: number; nonce: num
  * Sends one transaction as a Pimlico user operation from the user's own
  * address (EIP-7702), through Ruma's /api/aa/rpc proxy, with a call gas limit
  * we set: sponsored for the free operations, then paid in USDC. Throws
- * SponsorshipRefused when nothing was sent, so the caller may send it another
- * way, and NotEnoughUsdcForGas before signing; any later failure as it is.
+ * SponsorshipRefused when nothing was sent, so the caller can tell the user
+ * it did not go out, and NotEnoughUsdcForGas before signing; any later
+ * failure as it is.
  */
 export function createPimlicoSender(deps: {
   owner: PimlicoOwner;

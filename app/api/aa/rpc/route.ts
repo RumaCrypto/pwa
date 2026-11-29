@@ -13,8 +13,8 @@ export const runtime = "nodejs";
 // Above the 20 s forward timeout plus the session and chain reads.
 export const maxDuration = 30;
 
-/** One sponsored transaction takes ~5 calls before it is sent (estimate, stub, data, send). */
-const RATE_LIMIT = { limit: 30, windowMs: 60_000 };
+/** Receipts aside, an operation paid in USDC makes about 8-9 calls here, and a whole sell flow about 16. */
+const RATE_LIMIT = { limit: 60, windowMs: 60_000 };
 /** Receipt polling has its own budget: a rate-limited poll must never make a sent op look failed. */
 const RECEIPT_RATE_LIMIT = { limit: 120, windowMs: 60_000 };
 const RECEIPT_METHODS = new Set(["eth_getUserOperationReceipt", "eth_getUserOperationByHash"]);

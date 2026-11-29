@@ -940,8 +940,8 @@
   "operatingCosts.free": "Grátis",
   "operatingCosts.included": "Incluído",
   "operatingCosts.note.free": "Sua primeira operação é por nossa conta",
-  "operatingCosts.note.paid": "Recarga de rede: cobre esta e mais umas 3 operações",
-  "operatingCosts.note.included": "Coberto pela sua última recarga de rede",
+  "operatingCosts.note.paid": "Custo de rede desta transação, pago em USDC.",
+  "operatingCosts.note.included": "Incluído nesta transação.",
   "operatingCosts.rate": "Convertido à taxa do seu pedido: 1 USDC = {rate}",
   "gas.notEnoughUsdc": "Você não tem USDC suficiente para o custo da rede. Deixe pelo menos {amount}.",
   "gas.notCovered": "Não conseguimos cobrir o custo da rede. Tente novamente em alguns minutos."
