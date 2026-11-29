@@ -15,9 +15,11 @@ export class WithdrawError extends Error {
   /** Set when a transaction exists on Base, so the screen can link to it. */
   constructor(
     readonly code: WithdrawErrorCode,
-    readonly txHash?: string
+    readonly txHash?: string,
+    /** What stopped it, so the screen can explain errors such as an uncovered network cost. */
+    options?: { cause?: unknown }
   ) {
-    super(`Withdrawal stopped: ${code}`);
+    super(`Withdrawal stopped: ${code}`, options);
     this.name = "WithdrawError";
   }
 }

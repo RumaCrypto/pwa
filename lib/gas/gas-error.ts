@@ -7,7 +7,7 @@ import { NotEnoughUsdcForGas, SponsorshipRefused } from "./pimlico/sender";
 const MAX_CAUSE_DEPTH = 8;
 
 /** The first error in the `cause` chain that `match` accepts; stops on cycles. */
-function findInCauses<T extends Error>(error: unknown, match: (e: unknown) => e is T): T | null {
+export function findInCauses<T extends Error>(error: unknown, match: (e: unknown) => e is T): T | null {
   const seen = new Set<unknown>();
   let current = error;
   for (let depth = 0; depth <= MAX_CAUSE_DEPTH && current != null && !seen.has(current); depth++) {
@@ -16,6 +16,11 @@ function findInCauses<T extends Error>(error: unknown, match: (e: unknown) => e 
     current = current instanceof Error ? current.cause : undefined;
   }
   return null;
+}
+
+/** Whether the network cost could not be paid, so nothing was signed or sent. */
+export function isUncoveredGas(error: unknown): boolean {
+  return findInCauses(error, (e): e is NotEnoughUsdcForGas | SponsorshipRefused => e instanceof NotEnoughUsdcForGas || e instanceof SponsorshipRefused) !== null;
 }
 
 /**

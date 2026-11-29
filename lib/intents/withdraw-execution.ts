@@ -1,3 +1,4 @@
+import { isUncoveredGas } from "@/lib/gas/gas-error";
 import type { DepositStorage } from "./deposits";
 import type { WithdrawFee } from "./fee";
 import type { WithdrawAsset } from "./networks";
@@ -90,6 +91,11 @@ export async function executeWithdrawal(
     deps.onProgress?.("signing");
     hash = await deps.transfer(address as Hex, confirmedAmount);
   } catch (err) {
+    // The network cost could not be paid: the transport refused before signing anything.
+    if (isUncoveredGas(err)) {
+      updateWithdrawal(deps.storage, address, { phase: "transfer_failed" });
+      throw new WithdrawError("reverted", undefined, { cause: err });
+    }
     if (isUserRejection(err) || failedBeforeBroadcast(err)) {
       updateWithdrawal(deps.storage, address, { phase: "transfer_failed" });
       throw new WithdrawError(isUserRejection(err) ? "rejected" : isMissingGas(err) ? "gas" : "reverted");
