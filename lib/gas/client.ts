@@ -148,10 +148,9 @@ export async function gasPrecheck(gasDrip: boolean, check: () => Promise<boolean
   return gasDrip ? true : check();
 }
 
-export type TransportKind = "sponsored" | "drip" | "direct";
+export type TransportKind = "drip" | "direct";
 
-/** Which transport the wallet client uses; sponsorship wins when both features are on. */
-export function transportKind(flags: { sponsor: boolean; gasDrip: boolean }): TransportKind {
-  if (flags.sponsor) return "sponsored";
+/** Which transport the wallet client uses. */
+export function transportKind(flags: { gasDrip: boolean }): TransportKind {
   return flags.gasDrip ? "drip" : "direct";
 }
