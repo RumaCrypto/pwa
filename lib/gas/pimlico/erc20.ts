@@ -1,4 +1,4 @@
-import { decodeEventLog, decodeFunctionData, encodeFunctionData, erc20Abi, isAddress, isHex, type Address, type Hex } from "viem";
+import { decodeEventLog, decodeFunctionData, encodeFunctionData, erc20Abi, isAddress, type Address, type Hex } from "viem";
 import type { AaCall } from "./policy";
 
 /** What Pimlico's `pimlico_getTokenQuotes` says about paying gas in one token. */
@@ -11,8 +11,12 @@ export function parseTokenQuote(raw: unknown): TokenQuote | null {
     | undefined;
   if (!quote || typeof quote.paymaster !== "string" || !isAddress(quote.paymaster, { strict: false })) return null;
   const { exchangeRate, postOpGas } = quote;
-  if (typeof exchangeRate !== "string" || !isHex(exchangeRate)) return null;
-  if (typeof postOpGas !== "string" || !isHex(postOpGas)) return null;
+  // "0x" passes isHex but BigInt("0x") throws, so require at least one digit.
+  const hexDigits = /^0x[0-9a-fA-F]+$/;
+  if (typeof exchangeRate !== "string" || !hexDigits.test(exchangeRate)) return null;
+  if (typeof postOpGas !== "string" || !hexDigits.test(postOpGas)) return null;
+  // A zero rate would make the approval 0 USDC, so it is as unusable as a missing one.
+  if (BigInt(exchangeRate) === 0n) return null;
   return { paymaster: quote.paymaster as Address, exchangeRate: BigInt(exchangeRate), postOpGas: BigInt(postOpGas) };
 }
 

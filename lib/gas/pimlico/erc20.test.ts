@@ -114,4 +114,11 @@ describe("parseTokenQuote", () => {
     expect(parseTokenQuote({ result: { quotes: [{ paymaster: "nope", exchangeRate: "0x1", postOpGas: "0x1" }] } })).toBeNull();
     expect(parseTokenQuote({ result: { quotes: [{ paymaster: PAYMASTER, exchangeRate: "zz", postOpGas: "0x1" }] } })).toBeNull();
   });
+  it("returns null for an empty hex rate", () => {
+    expect(parseTokenQuote({ result: { quotes: [{ paymaster: PAYMASTER, exchangeRate: "0x", postOpGas: "0x1" }] } })).toBeNull();
+    expect(parseTokenQuote({ result: { quotes: [{ paymaster: PAYMASTER, exchangeRate: "0x1", postOpGas: "0x" }] } })).toBeNull();
+  });
+  it("returns null for a zero exchange rate", () => {
+    expect(parseTokenQuote({ result: { quotes: [{ paymaster: PAYMASTER, exchangeRate: "0x0", postOpGas: "0x1" }] } })).toBeNull();
+  });
 });
