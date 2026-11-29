@@ -48,8 +48,8 @@ export default function PayReviewScreen() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address, topUpCharges } = await getWalletClient();
-      const order = await placeOrder({ quote, walletClient, userAddress: address, topUpCharges });
+      const { walletClient, address, gasCharges } = await getWalletClient();
+      const order = await placeOrder({ quote, walletClient, userAddress: address, gasCharges });
       reset();
       router.replace(`/pay/${order.id}`);
     } catch (err) {

@@ -1,7 +1,7 @@
 import type { CurrencyCode } from "@/lib/money/currencies";
 import { add, convert, fromNumber, type Money } from "@/lib/money/money";
 import { USDC_DECIMALS } from "@/lib/usdc";
-import type { TopUpCharge } from "./client";
+import type { GasCharge } from "./pimlico/sender";
 
 /**
  * An order's network cost, shown only on its done screen (never before the
@@ -29,12 +29,9 @@ export function mergeNetworkCost(a: NetworkCost | undefined, b: NetworkCost | un
   return INCLUDED;
 }
 
-/** The network cost of an order from the top-ups its transactions triggered; a spent credit was paid earlier. */
-export function networkCostFrom(charges: TopUpCharge[]): NetworkCost {
-  return charges.reduce<NetworkCost>(
-    (cost, charge) => mergeNetworkCost(cost, charge.kind === "credit" ? INCLUDED : charge),
-    INCLUDED,
-  );
+/** The network cost of an order from the gas charges of its transactions. */
+export function networkCostFrom(charges: GasCharge[]): NetworkCost {
+  return charges.reduce<NetworkCost>((cost, charge) => mergeNetworkCost(cost, charge), INCLUDED);
 }
 
 /** For localStorage: "free", "included" or "paid:<6-decimal USDC>". */
@@ -79,11 +76,11 @@ export function operatingCostsSummary(serviceFee: Money | null, network: Network
 }
 
 /** The serialized network cost to store on an order after an action; undefined when the caller did not track top-ups. */
-export function networkCostField(charges: (() => TopUpCharge[]) | undefined): string | undefined {
+export function networkCostField(charges: (() => GasCharge[]) | undefined): string | undefined {
   return charges ? serializeNetworkCost(networkCostFrom(charges())) : undefined;
 }
 
 /** Adds a later action's top-ups (e.g. marking a purchase paid) to the cost the order already stored. */
-export function mergeNetworkCostField(stored: string | undefined, charges: (() => TopUpCharge[]) | undefined): string {
+export function mergeNetworkCostField(stored: string | undefined, charges: (() => GasCharge[]) | undefined): string {
   return serializeNetworkCost(mergeNetworkCost(parseNetworkCost(stored), charges ? networkCostFrom(charges()) : undefined));
 }

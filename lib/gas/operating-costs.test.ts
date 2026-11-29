@@ -15,9 +15,8 @@ const COP = { kind: "local" as const, currency: "COP" as const, rate: 4000 };
 const USDC = { kind: "usdc" as const };
 
 describe("networkCostFrom", () => {
-  it("is included when the order triggered no top-up, or only spent a credit", () => {
+  it("is included when the order triggered no gas charge", () => {
     expect(networkCostFrom([])).toEqual({ kind: "included" });
-    expect(networkCostFrom([{ kind: "credit" }])).toEqual({ kind: "included" });
   });
 
   it("is free when the order used the free top-up", () => {

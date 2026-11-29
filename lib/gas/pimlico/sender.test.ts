@@ -7,6 +7,7 @@ import {
   NotEnoughUsdcForGas,
   SIMPLE_7702_IMPLEMENTATION,
   SponsoredOutcomeUnknown,
+  SponsorshipRefused,
   needsDelegation,
   prepareGasOperation,
   rejectedByBundler,
@@ -14,7 +15,6 @@ import {
   type GasLimits,
   type PrepareDeps,
 } from "./sender";
-import { SponsorshipRefused } from "./transport";
 
 describe("needsDelegation", () => {
   it("asks for a 7702 authorization when the wallet has no code", () => {

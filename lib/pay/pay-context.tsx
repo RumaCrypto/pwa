@@ -1,6 +1,6 @@
 "use client";
 
-import type { TopUpCharge } from "@/lib/gas/client";
+import type { GasCharge } from "@/lib/gas/pimlico/sender";
 import { mergeNetworkCostField, networkCostField } from "@/lib/gas/operating-costs";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Address, WalletClient } from "viem";
@@ -20,8 +20,8 @@ const TO_SDK_SCALE = 10_000n;
 export interface PlacePayOrderParams {
   quote: PayQuote;
   walletClient: WalletClient;
-  /** The wallet client's `topUpCharges`, to store this action's network cost on the order. */
-  topUpCharges?: () => TopUpCharge[];
+  /** The wallet client's `gasCharges`, to store this action's network cost on the order. */
+  gasCharges?: () => GasCharge[];
   userAddress: Address;
 }
 
@@ -30,8 +30,8 @@ export interface SubmitScannedAddressParams {
   /** Parsed from the business' QR — where the accepted merchant should send fiat. */
   paymentAddress: string;
   walletClient: WalletClient;
-  /** The wallet client's `topUpCharges`, to store this action's network cost on the order. */
-  topUpCharges?: () => TopUpCharge[];
+  /** The wallet client's `gasCharges`, to store this action's network cost on the order. */
+  gasCharges?: () => GasCharge[];
 }
 
 interface PayContextType {
@@ -116,7 +116,7 @@ function writeOrders(orders: Order[]): void {
 export function PayProvider({ children }: { children: ReactNode }) {
   const [quote, setQuote] = useState<PayQuote | null>(null);
 
-  const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, topUpCharges }: PlacePayOrderParams) => {
+  const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, gasCharges }: PlacePayOrderParams) => {
     // Consistent by construction: `usdc` was derived from `local` via the
     // same locked rate, so the pair won't trip the contract's slippage check.
     // The fee isn't a real on-chain charge yet — only `usdc` is actually sold, not `total`.
@@ -141,7 +141,7 @@ export function PayProvider({ children }: { children: ReactNode }) {
       createdAt: new Date(),
       p2pOrderId,
       placeTxHash: txHash,
-      networkCost: networkCostField(topUpCharges),
+      networkCost: networkCostField(gasCharges),
       phase: "awaiting_merchant",
     };
     writeOrders([order, ...readOrders()]);
@@ -161,7 +161,7 @@ export function PayProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const submitScannedAddress = useCallback(
-    async ({ orderId, paymentAddress, walletClient, topUpCharges }: SubmitScannedAddressParams) => {
+    async ({ orderId, paymentAddress, walletClient, gasCharges }: SubmitScannedAddressParams) => {
       const orders = readOrders();
       const index = orders.findIndex((order) => order.id === orderId);
       const order = orders[index];
@@ -180,7 +180,7 @@ export function PayProvider({ children }: { children: ReactNode }) {
         ...order,
         phase: "awaiting_completion",
         paymentAddress,
-        networkCost: mergeNetworkCostField(order.networkCost, topUpCharges),
+        networkCost: mergeNetworkCostField(order.networkCost, gasCharges),
       };
       writeOrders(orders);
       return orders[index];

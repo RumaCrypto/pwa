@@ -36,11 +36,11 @@ import { gasPrecheck } from "@/lib/gas/client";
 
 /**
  * Whether `from` holds enough ETH on Base to pay gas for a USDC transfer of
- * `value` to `to`. With the gas drip on, the wallet client tops up before
- * signing, so the answer is always yes here.
+ * `value` to `to`. With Pimlico gas on, the wallet client pays the gas
+ * itself, so the answer is always yes here.
  */
 function hasGasFor(from: Address, to: Address, value: bigint): Promise<boolean> {
-  return gasPrecheck(FLAGS.gasDrip, () => readHasGasFor(from, to, value));
+  return gasPrecheck(FLAGS.gasPimlico, () => readHasGasFor(from, to, value));
 }
 
 async function readHasGasFor(from: Address, to: Address, value: bigint): Promise<boolean> {
@@ -160,7 +160,7 @@ function WithdrawReview() {
         return;
       }
 
-      const { walletClient, address, topUpCharges } = await getWalletClient();
+      const { walletClient, address, gasCharges } = await getWalletClient();
       withdrawal = await executeWithdrawal(
         { request, quote, asset: draft.asset, confirmedAmount: amount, fee: WITHDRAW_FEE },
         {
@@ -185,7 +185,7 @@ function WithdrawReview() {
       );
       // Money has left: from here nothing may be reported as a failure to retry.
       keepLocked = true;
-      updateWithdrawal(localStorage, withdrawal.depositAddress, { networkCost: networkCostField(topUpCharges) });
+      updateWithdrawal(localStorage, withdrawal.depositAddress, { networkCost: networkCostField(gasCharges) });
     } catch (err) {
       // Money may have left: the track screen finds out from Aurora.
       if (err instanceof WithdrawError && err.code === "unconfirmed") {

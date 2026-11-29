@@ -60,8 +60,8 @@ export default function SendReviewStep() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address, topUpCharges } = await getWalletClient();
-      const order = await placeOrder({ quote, contact, walletClient, userAddress: address, topUpCharges });
+      const { walletClient, address, gasCharges } = await getWalletClient();
+      const order = await placeOrder({ quote, contact, walletClient, userAddress: address, gasCharges });
       reset();
       router.replace(`/send/${order.id}`);
     } catch (err) {

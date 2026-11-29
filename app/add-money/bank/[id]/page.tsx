@@ -168,8 +168,8 @@ function PaymentStep({ order, onPaid }: { order: Order; onPaid: (order: Order) =
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, topUpCharges } = await getWalletClient();
-      const updated = await markPaid({ orderId: order.id, walletClient, topUpCharges });
+      const { walletClient, gasCharges } = await getWalletClient();
+      const updated = await markPaid({ orderId: order.id, walletClient, gasCharges });
       onPaid(updated);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

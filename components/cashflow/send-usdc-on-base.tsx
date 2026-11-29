@@ -48,14 +48,14 @@ export function SendUsdcOnBase() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address: from, topUpCharges } = await getWalletClient();
+      const { walletClient, address: from, gasCharges } = await getWalletClient();
       const transfer = await sendUsdc({
         walletClient,
         from,
         to: addressTrimmed as Address,
         amount: normalised,
       });
-      updateTransfer(transfer.id, { networkCost: networkCostField(topUpCharges) });
+      updateTransfer(transfer.id, { networkCost: networkCostField(gasCharges) });
       router.replace(`/withdraw/wallet/${transfer.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

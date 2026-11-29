@@ -57,8 +57,8 @@ export default function WithdrawReviewStep() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address, topUpCharges } = await getWalletClient();
-      const order = await placeOrder({ quote, country, payoutReference, walletClient, userAddress: address, topUpCharges });
+      const { walletClient, address, gasCharges } = await getWalletClient();
+      const order = await placeOrder({ quote, country, payoutReference, walletClient, userAddress: address, gasCharges });
       reset();
       router.replace(`/withdraw/bank/${order.id}`);
     } catch (err) {

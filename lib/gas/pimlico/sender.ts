@@ -8,7 +8,6 @@ import type { GasMode } from "./gas-mode";
 import { DELEGATED_TO_SIMPLE_7702, ENTRY_POINT_08, SIMPLE_7702_IMPLEMENTATION, callGasLimitFor, type AaCall } from "./policy";
 
 export { SIMPLE_7702_IMPLEMENTATION };
-import { SponsorshipRefused } from "./transport";
 
 const RECEIPT_TIMEOUT_MS = 60_000;
 /** Base makes a block every ~2 s; polling faster only spends the proxy's rate limit. */
@@ -24,6 +23,18 @@ export class SponsoredOutcomeUnknown extends Error {
   constructor(public readonly userOperationHash: Hex) {
     super(`The sponsored transaction was sent and may still go through (user operation ${userOperationHash})`);
     this.name = "SponsoredOutcomeUnknown";
+  }
+}
+
+/**
+ * Pimlico would not sponsor the transaction, and nothing was sent: the user's
+ * per-user allowance is spent, the policy expired, Ruma's balance ran out, or
+ * our proxy refused the call.
+ */
+export class SponsorshipRefused extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "SponsorshipRefused";
   }
 }
 
