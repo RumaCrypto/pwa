@@ -1,5 +1,6 @@
 import { custom, type Address, type EIP1193Provider, type Hex } from "viem";
 import { isShortOfGas, type RpcTransaction, type TopUpCharge } from "../client";
+import type { GasCharge } from "./sender";
 
 /**
  * Pimlico would not sponsor the transaction, and nothing was sent: the user's
@@ -23,8 +24,8 @@ export class SponsorshipRefused extends Error {
 export function pimlicoTransport(deps: {
   provider: EIP1193Provider;
   address: Address;
-  /** Sends the transaction as a sponsored user operation; resolves with the on-chain tx hash. */
-  sponsor: (tx: RpcTransaction) => Promise<Hex>;
+  /** Sends the transaction as a user operation; resolves with the on-chain tx hash and what the gas cost. */
+  sponsor: (tx: RpcTransaction) => Promise<{ hash: Hex; charge: GasCharge | null }>;
   fallback: (method: string, params: unknown) => Promise<unknown>;
   onTopUp?: (charge: TopUpCharge) => void;
 }) {
@@ -38,8 +39,8 @@ export function pimlicoTransport(deps: {
         if (!(await isShortOfGas(provider, address, tx))) return provider.request({ method, params } as never);
 
         try {
-          const hash = await deps.sponsor(tx);
-          deps.onTopUp?.({ kind: "free" });
+          const { hash, charge } = await deps.sponsor(tx);
+          if (charge) deps.onTopUp?.(charge);
           return hash;
         } catch (error) {
           if (!(error instanceof SponsorshipRefused)) throw error;

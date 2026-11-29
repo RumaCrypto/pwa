@@ -1,8 +1,11 @@
-import { hexToBigInt, http, type Address, type Hex, type PublicClient, type SignedAuthorization, type Transport } from "viem";
+import { erc20Abi, hexToBigInt, http, maxUint256, type Address, type Hex, type PublicClient, type SignedAuthorization, type Transport } from "viem";
 import { UserOperationReceiptNotFoundError, createBundlerClient, createPaymasterClient, toSimple7702SmartAccount } from "viem/account-abstraction";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
+import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import type { RpcTransaction } from "../client";
-import { DELEGATED_TO_SIMPLE_7702, SIMPLE_7702_IMPLEMENTATION, callGasLimitFor } from "./policy";
+import { maxCostInToken, parseTokenQuote, usdcPaidTo, usdcTransferredBy, withPaymasterApproval, type TokenQuote } from "./erc20";
+import type { GasMode } from "./gas-mode";
+import { DELEGATED_TO_SIMPLE_7702, ENTRY_POINT_08, SIMPLE_7702_IMPLEMENTATION, callGasLimitFor, type AaCall } from "./policy";
 
 export { SIMPLE_7702_IMPLEMENTATION };
 import { SponsorshipRefused } from "./transport";
@@ -24,7 +27,20 @@ export class SponsoredOutcomeUnknown extends Error {
   }
 }
 
-type ReceiptLike = { success: boolean; receipt: { transactionHash: Hex } };
+/** What a sent operation cost the user: nothing (a free operation) or the USDC the paymaster kept. */
+export type GasCharge = { kind: "free" } | { kind: "paid"; usdc: bigint };
+
+/** The wallet's USDC, less what the transaction itself moves, cannot cover the gas. Nothing was signed or sent. */
+export class NotEnoughUsdcForGas extends Error {
+  constructor(public readonly neededUsdc: bigint) {
+    super(`Not enough USDC to pay the network fee (needs up to ${neededUsdc} units)`);
+    this.name = "NotEnoughUsdcForGas";
+  }
+}
+
+type OperationLog = { address: Address; topics: Hex[]; data: Hex };
+type ReceiptLike = { success: boolean; receipt: { transactionHash: Hex }; logs: OperationLog[] };
+export type SponsoredReceipt = { transactionHash: Hex; logs: OperationLog[] };
 
 /**
  * Polls for a sent user operation's receipt, riding out transient errors (a
@@ -35,7 +51,7 @@ export async function waitForSponsoredReceipt(
   getReceipt: () => Promise<ReceiptLike | null>,
   hash: Hex,
   options: { timeoutMs: number; intervalMs: number; now?: () => number; sleep?: (ms: number) => Promise<void> },
-): Promise<Hex> {
+): Promise<SponsoredReceipt> {
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const deadline = now() + options.timeoutMs;
@@ -43,7 +59,8 @@ export async function waitForSponsoredReceipt(
     const receipt = await getReceipt().catch(() => null);
     if (receipt) {
       if (!receipt.success) throw new Error(`Sponsored transaction reverted: ${receipt.receipt.transactionHash}`);
-      return receipt.receipt.transactionHash;
+      // The operation's own logs, not the whole bundle transaction's.
+      return { transactionHash: receipt.receipt.transactionHash, logs: receipt.logs };
     }
     await sleep(options.intervalMs);
   }
@@ -71,16 +88,116 @@ export function rejectedByBundler(error: unknown, depth = 0): boolean {
   return rejectedByBundler((error as { cause?: unknown }).cause, depth + 1);
 }
 
+export type GasEstimate = {
+  callGasLimit: bigint;
+  verificationGasLimit: bigint;
+  preVerificationGas: bigint;
+  paymasterVerificationGasLimit?: bigint;
+  paymasterPostOpGasLimit?: bigint;
+};
+/** Explicit gas limits (and fees) for a prepare; none lets the bundler estimate them. */
+export type GasLimits = GasEstimate & { maxFeePerGas?: bigint; maxPriorityFeePerGas?: bigint };
+export type PreparedOp = GasEstimate & { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint };
+
+export interface PrepareDeps<Op extends PreparedOp = PreparedOp> {
+  diamond: Address | null;
+  getMode(): Promise<GasMode>;
+  getQuote(): Promise<TokenQuote | null>;
+  estimate(calls: AaCall[]): Promise<GasEstimate>;
+  prepare(calls: AaCall[], limits?: GasLimits): Promise<Op>;
+  /** The USDC the wallet lets `paymaster` pull. */
+  allowance(paymaster: Address): Promise<bigint>;
+  /** The wallet's USDC. */
+  balance(): Promise<bigint>;
+  maxFeePerGas(): Promise<bigint>;
+}
+
+/** Call gas for the erc20 lower bound when no estimate is possible: the proxy's call gas ceiling. */
+const FALLBACK_CALL_GAS = 3_000_000n;
+
+const refusal = (error: unknown, message: string) =>
+  error instanceof SponsorshipRefused ? error : new SponsorshipRefused(error instanceof Error ? error.message : message, { cause: error });
+
+/**
+ * Prepares the user operation for the user's gas mode: sponsored while free
+ * operations remain, else paid in USDC with an exact approval for the
+ * paymaster. Throws SponsorshipRefused (nothing signed) or NotEnoughUsdcForGas.
+ * A sponsored refusal retries once: the proxy has then moved the user to erc20.
+ */
+export async function prepareGasOperation<Op extends PreparedOp>(
+  deps: PrepareDeps<Op>,
+  call: AaCall,
+  retried = false,
+): Promise<{ prepared: Op; mode: GasMode; quote: TokenQuote | null }> {
+  const mode = await deps.getMode().catch((error: unknown) => Promise.reject(refusal(error, "Could not read the gas mode")));
+  if (mode === "erc20") return { ...(await prepareErc20(deps, call)), mode };
+  try {
+    const gas = await deps.estimate([call]);
+    const prepared = await deps.prepare([call], {
+      callGasLimit: callGasLimitFor(gas.callGasLimit, [call], deps.diamond),
+      verificationGasLimit: gas.verificationGasLimit,
+      preVerificationGas: gas.preVerificationGas,
+    });
+    return { prepared, mode, quote: null };
+  } catch (error) {
+    if (retried) throw refusal(error, "Sponsorship failed");
+    return prepareGasOperation(deps, call, true);
+  }
+}
+
+async function prepareErc20<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: AaCall): Promise<{ prepared: Op; quote: TokenQuote }> {
+  try {
+    const quote = await deps.getQuote();
+    if (!quote) throw new SponsorshipRefused("USDC gas is not available");
+    const token = USDC_ADDRESS_BASE;
+    const left = async () => (await deps.balance()) - usdcTransferredBy([call], token);
+
+    // Pimlico will not estimate an erc20 operation, only prepare one; approving the maximum keeps it valid.
+    let estimated: Op;
+    try {
+      estimated = await deps.prepare(withPaymasterApproval([call], { token, paymaster: quote.paymaster, amount: maxUint256, allowance: 0n }));
+    } catch (error) {
+      // A wallet that cannot pay fails the simulation itself, so judge its USDC by an upper bound instead.
+      const bound = ((FALLBACK_CALL_GAS + quote.postOpGas) * (await deps.maxFeePerGas()) * quote.exchangeRate) / 10n ** 18n;
+      if ((await left()) < bound) throw new NotEnoughUsdcForGas(bound);
+      throw refusal(error, "USDC gas estimate failed");
+    }
+
+    const limits = {
+      callGasLimit: callGasLimitFor(estimated.callGasLimit, [call], deps.diamond),
+      verificationGasLimit: estimated.verificationGasLimit,
+      preVerificationGas: estimated.preVerificationGas,
+      paymasterVerificationGasLimit: estimated.paymasterVerificationGasLimit,
+      paymasterPostOpGasLimit: estimated.paymasterPostOpGasLimit,
+      // Fixed fees, so the final operation cannot cost more than the approval.
+      maxFeePerGas: estimated.maxFeePerGas,
+      maxPriorityFeePerGas: estimated.maxPriorityFeePerGas,
+    };
+    const cost = maxCostInToken(limits, quote);
+    if ((await left()) < cost) throw new NotEnoughUsdcForGas(cost);
+
+    const calls = withPaymasterApproval([call], { token, paymaster: quote.paymaster, amount: cost, allowance: await deps.allowance(quote.paymaster) });
+    const prepared = await deps.prepare(calls, limits);
+    // The paymaster sets its own gas limits; one above the approval would revert after the user signed.
+    if (maxCostInToken(prepared, quote) > cost) throw new SponsorshipRefused("The USDC network fee rose while preparing");
+    return { prepared, quote };
+  } catch (error) {
+    if (error instanceof NotEnoughUsdcForGas) throw error;
+    throw refusal(error, "USDC gas failed");
+  }
+}
+
 /** The signer of the user's EOA, as viem's Simple7702 account takes it (Privy's `toViemAccount`). */
 export type PimlicoOwner = Parameters<typeof toSimple7702SmartAccount>[0]["owner"];
 
 type Authorize = (input: { contractAddress: Address; chainId: number; nonce: number }) => Promise<Omit<SignedAuthorization, "address"> & { address?: Address }>;
 
 /**
- * Sends one transaction as a Pimlico-sponsored user operation from the user's
- * own address (EIP-7702), through Ruma's /api/aa/rpc proxy, with a call gas
- * limit we set. Throws SponsorshipRefused when nothing was sent, so the caller
- * may send it another way; any later failure is thrown as it is.
+ * Sends one transaction as a Pimlico user operation from the user's own
+ * address (EIP-7702), through Ruma's /api/aa/rpc proxy, with a call gas limit
+ * we set: sponsored for the free operations, then paid in USDC. Throws
+ * SponsorshipRefused when nothing was sent, so the caller may send it another
+ * way, and NotEnoughUsdcForGas before signing; any later failure as it is.
  */
 export function createPimlicoSender(deps: {
   owner: PimlicoOwner;
@@ -90,7 +207,7 @@ export function createPimlicoSender(deps: {
   getToken: () => Promise<string | null>;
   signAuthorization: Authorize;
   diamond: Address | null;
-}): (tx: RpcTransaction) => Promise<Hex> {
+}): (tx: RpcTransaction) => Promise<{ hash: Hex; charge: GasCharge | null }> {
   const { owner, client, diamond } = deps;
   const transport = http(deps.rpcUrl, {
     retryCount: 0,
@@ -107,6 +224,10 @@ export function createPimlicoSender(deps: {
     transport,
     paymaster: createPaymasterClient({ transport }),
   });
+  // Ruma's own methods (and Pimlico's quotes) are outside viem's bundler schema.
+  const request = bundler.request as unknown as (args: { method: string; params: unknown[] }) => Promise<unknown>;
+  const readUsdc = (functionName: "balanceOf" | "allowance", args: [Address] | [Address, Address]) =>
+    client.readContract({ address: USDC_ADDRESS_BASE, abi: erc20Abi, functionName, args } as never) as Promise<bigint>;
 
   return async (tx) => {
     if (!tx.to) throw new SponsorshipRefused("Contract creation is not sponsored");
@@ -114,22 +235,35 @@ export function createPimlicoSender(deps: {
 
     let prepared;
     let account;
+    let mode: GasMode;
+    let quote: TokenQuote | null;
     try {
-      account = await toSimple7702SmartAccount({ client, owner });
+      const smartAccount = await toSimple7702SmartAccount({ client, owner });
+      account = smartAccount;
       const code = await client.getCode({ address: owner.address });
       const authorization = needsDelegation(code)
         ? await signDelegation(deps.signAuthorization, await client.getTransactionCount({ address: owner.address }))
         : undefined;
-      const gas = await bundler.estimateUserOperationGas({ account, calls: [call], authorization });
-      prepared = await bundler.prepareUserOperation({
-        account,
-        calls: [call],
-        authorization,
-        callGasLimit: callGasLimitFor(gas.callGasLimit, [call], diamond),
-        verificationGasLimit: gas.verificationGasLimit,
-        preVerificationGas: gas.preVerificationGas,
-      });
+      ({ prepared, mode, quote } = await prepareGasOperation(
+        {
+          diamond,
+          getMode: async () => {
+            const answer = (await request({ method: "ruma_getGasMode", params: [owner.address] })) as { mode?: unknown } | null;
+            if (answer?.mode !== "sponsored" && answer?.mode !== "erc20") throw new Error("Unknown gas mode");
+            return answer.mode;
+          },
+          getQuote: async () =>
+            parseTokenQuote({ result: await request({ method: "pimlico_getTokenQuotes", params: [{ tokens: [USDC_ADDRESS_BASE] }, ENTRY_POINT_08, "0x2105"] }) }),
+          estimate: (calls) => bundler.estimateUserOperationGas({ account: smartAccount, calls, authorization }),
+          prepare: (calls, limits) => bundler.prepareUserOperation({ account: smartAccount, calls, authorization, ...limits }),
+          allowance: (paymaster) => readUsdc("allowance", [owner.address, paymaster]),
+          balance: () => readUsdc("balanceOf", [owner.address]),
+          maxFeePerGas: async () => (await client.estimateFeesPerGas()).maxFeePerGas,
+        },
+        call,
+      ));
     } catch (error) {
+      if (error instanceof NotEnoughUsdcForGas) throw error;
       throw new SponsorshipRefused(error instanceof Error ? error.message : "Sponsorship failed", { cause: error });
     }
 
@@ -147,7 +281,7 @@ export function createPimlicoSender(deps: {
       throw error;
     }
 
-    return waitForSponsoredReceipt(
+    const receipt = await waitForSponsoredReceipt(
       () =>
         bundler.getUserOperationReceipt({ hash }).catch((error) => {
           if (error instanceof UserOperationReceiptNotFoundError) return null;
@@ -156,7 +290,15 @@ export function createPimlicoSender(deps: {
       hash,
       { timeoutMs: RECEIPT_TIMEOUT_MS, intervalMs: RECEIPT_POLL_MS },
     );
+    return { hash: receipt.transactionHash, charge: chargeOf(mode, quote, receipt.logs, owner.address) };
   };
+}
+
+/** Null only when a paid operation's charge cannot be read. */
+function chargeOf(mode: GasMode, quote: TokenQuote | null, logs: OperationLog[] | undefined, from: Address): GasCharge | null {
+  if (mode === "sponsored") return { kind: "free" };
+  if (!quote || !logs) return null;
+  return { kind: "paid", usdc: usdcPaidTo(logs, from, quote.paymaster, USDC_ADDRESS_BASE) };
 }
 
 async function signDelegation(authorize: Authorize, nonce: number): Promise<SignedAuthorization> {

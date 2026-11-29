@@ -37,7 +37,7 @@ describe("pimlicoTransport", () => {
 
   it("sponsors through Pimlico when the wallet cannot pay, and counts it as free", async () => {
     const { provider, calls } = wallet();
-    const sponsor = vi.fn(async () => "0xsponsored" as Hex);
+    const sponsor = vi.fn(async () => ({ hash: "0xsponsored" as Hex, charge: { kind: "free" as const } }));
     const onTopUp = vi.fn();
     expect(await send(pimlicoTransport({ provider, address: ADDRESS, sponsor, fallback: vi.fn(), onTopUp }))).toBe("0xsponsored");
     expect(sponsor).toHaveBeenCalledWith(expect.objectContaining({ to: TX.to, data: TX.data, value: TX.value }));
