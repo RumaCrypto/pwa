@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
+import { mergeNetworkCostField } from "@/lib/gas/operating-costs";
 import { baseClient } from "@/lib/viem";
 import { getP2pOrders } from "./p2p-orders";
 import { confirmUsdcTransfer, submitPayoutAddress } from "./order-execution";
@@ -109,7 +110,7 @@ export function useOrderTracking(
         updateOrder(currentOrder.id, { acceptedMerchant: fetched.acceptedMerchant });
 
         try {
-          const { walletClient } = await getWalletClient();
+          const { walletClient, gasCharges } = await getWalletClient();
           await submitPayoutAddress({
             orders: getP2pOrders(),
             walletClient,
@@ -117,7 +118,8 @@ export function useOrderTracking(
             merchantPublicKey: fetched.pubkey,
             paymentAddress: currentPayoutReference,
           });
-          updateOrder(currentOrder.id, { phase: "awaiting_completion" });
+          // Adds this transaction's gas to what placing the order cost.
+          updateOrder(currentOrder.id, { phase: "awaiting_completion", networkCost: mergeNetworkCostField(currentOrder.networkCost, gasCharges) });
         } catch (err) {
           updateOrder(currentOrder.id, {
             phase: "failed",

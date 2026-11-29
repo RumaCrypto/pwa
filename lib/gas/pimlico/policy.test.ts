@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeFunctionData, parseAbi, type Address } from "viem";
-import { ALLOWED_AA_METHODS, SIMPLE_7702_IMPLEMENTATION, PIMLICO_PAYMASTER, paymasterModeOf, allowedTargets, callGasLimitFor, callsOfUserOperation, sponsorshipProblem, userOperationShapeProblem } from "./policy";
+import { ALLOWED_AA_METHODS, SIMPLE_7702_IMPLEMENTATION, PIMLICO_PAYMASTER, paymasterModeOf, allowedTargets, diamondAddress, isPayoutDetailsOnly, SET_SELL_ORDER_UPI_SELECTOR, callGasLimitFor, callsOfUserOperation, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 const DIAMOND = "0x4cad6eC90e65baBec9335cAd728DDC610c316368" as Address;
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address;
@@ -64,6 +64,33 @@ describe("callGasLimitFor", () => {
 
   it("adds 30% to anything else", () => {
     expect(callGasLimitFor(50_000n, [{ to: USDC }], DIAMOND)).toBe(65_000n);
+  });
+});
+
+describe("isPayoutDetailsOnly", () => {
+  const setUpiData = encodeFunctionData({
+    abi: parseAbi(["function setSellOrderUpiWithFiat(uint256,string,uint256)"]),
+    functionName: "setSellOrderUpiWithFiat",
+    args: [1n, "upi", 0n],
+  });
+  const setUpi = encodeFunctionData({ abi: SIMPLE_7702, functionName: "execute", args: [DIAMOND, 0n, setUpiData] });
+
+  it("derives the selector from the SDK's ABI item", () => {
+    expect(SET_SELL_ORDER_UPI_SELECTOR).toBe(setUpiData.slice(0, 10));
+  });
+
+  it("accepts exactly one setSellOrderUpiWithFiat call to the diamond", () => {
+    expect(isPayoutDetailsOnly(setUpi, DIAMOND)).toBe(true);
+    expect(isPayoutDetailsOnly(setUpi, null)).toBe(false);
+    expect(isPayoutDetailsOnly(execute(DIAMOND), DIAMOND)).toBe(false);
+    expect(isPayoutDetailsOnly(encodeFunctionData({ abi: SIMPLE_7702, functionName: "execute", args: [DIAMOND, 1n, setUpiData] }), DIAMOND)).toBe(false);
+  });
+});
+
+describe("diamondAddress", () => {
+  it("reads the configured diamond, or null", () => {
+    expect(diamondAddress({ NEXT_PUBLIC_DIAMOND_ADDRESS: DIAMOND })).toBe(DIAMOND);
+    expect(diamondAddress({ NEXT_PUBLIC_DIAMOND_ADDRESS: "nope" })).toBeNull();
   });
 });
 

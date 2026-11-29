@@ -1,4 +1,4 @@
-import { decodeFunctionData, isAddress, isHex, parseAbi, type Address, type Hex } from "viem";
+import { decodeFunctionData, isAddress, isHex, parseAbi, toFunctionSelector, type Address, type Hex } from "viem";
 import { recoverAuthorizationAddress } from "viem/utils";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 
@@ -83,10 +83,47 @@ export interface AaCall {
   data: Hex;
 }
 
+/** p2p.me's diamond, or null when it is not configured. */
+export function diamondAddress(env: Record<string, string | undefined> = process.env): Address | null {
+  const diamond = env.NEXT_PUBLIC_DIAMOND_ADDRESS?.trim();
+  return diamond && isAddress(diamond) ? (diamond as Address) : null;
+}
+
 /** The diamond (when configured) and Base's USDC. */
 export function allowedTargets(env: Record<string, string | undefined> = process.env): Address[] {
-  const diamond = env.NEXT_PUBLIC_DIAMOND_ADDRESS?.trim();
-  return diamond && isAddress(diamond) ? [diamond as Address, USDC_ADDRESS_BASE] : [USDC_ADDRESS_BASE];
+  const diamond = diamondAddress(env);
+  return diamond ? [diamond, USDC_ADDRESS_BASE] : [USDC_ADDRESS_BASE];
+}
+
+/**
+ * The diamond's `setSellOrderUpiWithFiat`, copied from the p2p.me SDK's
+ * ORDER_FLOW facet ABI (dist/orders.mjs), which the SDK does not export.
+ */
+const SET_SELL_ORDER_UPI_WITH_FIAT = {
+  inputs: [
+    { internalType: "uint256", name: "_orderId", type: "uint256" },
+    { internalType: "string", name: "_userEncUpi", type: "string" },
+    { internalType: "uint256", name: "_updatedFiatAmount", type: "uint256" },
+  ],
+  name: "setSellOrderUpiWithFiat",
+  outputs: [],
+  stateMutability: "nonpayable",
+  type: "function",
+} as const;
+export const SET_SELL_ORDER_UPI_SELECTOR: Hex = toFunctionSelector(SET_SELL_ORDER_UPI_WITH_FIAT);
+
+/**
+ * Whether a user operation only sends a sell order's payout details: exactly
+ * one call, to the diamond, with `setSellOrderUpiWithFiat`. Ruma always
+ * sponsors it, since a merchant has already accepted the order and charging
+ * USDC the user may not have would strand it.
+ */
+export function isPayoutDetailsOnly(callData: Hex, diamond: Address | null): boolean {
+  if (!diamond) return false;
+  const calls = callsOfUserOperation(callData);
+  if (!calls || calls.length !== 1) return false;
+  const [call] = calls;
+  return call.to.toLowerCase() === diamond.toLowerCase() && call.value === 0n && call.data.slice(0, 10).toLowerCase() === SET_SELL_ORDER_UPI_SELECTOR;
 }
 
 /** The calls a Simple7702 user operation makes, or null for calldata it does not recognize. */

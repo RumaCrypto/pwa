@@ -112,7 +112,8 @@ export type PreparedOp = GasEstimate & { maxFeePerGas: bigint; maxPriorityFeePer
 
 export interface PrepareDeps<Op extends PreparedOp = PreparedOp> {
   diamond: Address | null;
-  getMode(): Promise<GasMode>;
+  /** The user's gas mode for an operation making `call`; the proxy always sponsors some calls. */
+  getMode(call: AaCall): Promise<GasMode>;
   getQuote(): Promise<TokenQuote | null>;
   estimate(calls: AaCall[]): Promise<GasEstimate>;
   prepare(calls: AaCall[], limits?: GasLimits): Promise<Op>;
@@ -140,7 +141,7 @@ export async function prepareGasOperation<Op extends PreparedOp>(
   call: AaCall,
   retried = false,
 ): Promise<{ prepared: Op; mode: GasMode; quote: TokenQuote | null }> {
-  const mode = await deps.getMode().catch((error: unknown) => Promise.reject(refusal(error, "Could not read the gas mode")));
+  const mode = await deps.getMode(call).catch((error: unknown) => Promise.reject(refusal(error, "Could not read the gas mode")));
   if (mode === "erc20") return { ...(await prepareErc20(deps, call)), mode };
   try {
     const gas = await deps.estimate([call]);
@@ -258,8 +259,10 @@ export function createPimlicoSender(deps: {
       ({ prepared, mode, quote } = await prepareGasOperation(
         {
           diamond,
-          getMode: async () => {
-            const answer = (await request({ method: "ruma_getGasMode", params: [owner.address] })) as { mode?: unknown } | null;
+          getMode: async (c) => {
+            // The operation's callData, so the proxy can tell an always-sponsored operation.
+            const callData = await smartAccount.encodeCalls([c]);
+            const answer = (await request({ method: "ruma_getGasMode", params: [owner.address, callData] })) as { mode?: unknown } | null;
             if (answer?.mode !== "sponsored" && answer?.mode !== "erc20") throw new Error("Unknown gas mode");
             return answer.mode;
           },

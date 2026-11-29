@@ -204,6 +204,13 @@ describe("prepareGasOperation", () => {
     expect(prepareCalls).toHaveLength(2);
   });
 
+  it("asks for the gas mode of this call, so the proxy can always sponsor payout details", async () => {
+    const { deps } = fakeDeps();
+    const call = transfer(1_000_000n);
+    await prepareGasOperation(deps, call);
+    expect(deps.getMode).toHaveBeenCalledWith(call);
+  });
+
   it("refuses erc20 mode when there is no USDC quote", async () => {
     const { deps } = fakeDeps({ modes: ["erc20"], getQuote: vi.fn(async () => null) });
     await expect(prepareGasOperation(deps, transfer(1n))).rejects.toThrow(new SponsorshipRefused("USDC gas is not available"));

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
 import { getFreeOpsStore } from "@/lib/gas/pimlico/gas-mode";
-import { allowedTargets } from "@/lib/gas/pimlico/policy";
+import { allowedTargets, diamondAddress } from "@/lib/gas/pimlico/policy";
 import { handleAaRpc } from "@/lib/gas/pimlico/proxy-handler";
 import { buildLimiter, guardRequest, readGuardConfig, type Limiter } from "@/lib/intents/guard";
 import { userOwnsEmbeddedWallet, verifyPrivyToken } from "@/lib/intents/privy-server";
@@ -58,6 +58,7 @@ export async function POST(request: NextRequest) {
   const pimlicoUrl = `https://api.pimlico.io/v2/${DEFAULT_SETTLEMENT_NETWORK.id}/rpc?apikey=${apiKey}`;
   const response = await handleAaRpc(body, caller.userId!, {
     targets: allowedTargets(),
+    diamond: diamondAddress(),
     policyId,
     freeOps,
     token: USDC_ADDRESS_BASE,

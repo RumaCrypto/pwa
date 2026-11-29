@@ -1,12 +1,14 @@
 import { isAddress, isHex, type Address, type Hex } from "viem";
 import { gasModeFor, type FreeOpsStore } from "./gas-mode";
-import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
+import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isPayoutDetailsOnly, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
 
 export interface AaProxyDeps {
   /** Contracts a sponsored call may target. */
   targets: Address[];
+  /** p2p.me's diamond: its payout-details call is always sponsored (see isPayoutDetailsOnly). */
+  diamond: Address | null;
   /** Ruma's Pimlico sponsorship policy; used for a user's free operations, whatever the client sends. */
   policyId: string;
   /** How many sponsored operations each user has had. */
@@ -76,8 +78,12 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
   if (request.method === "ruma_getGasMode") {
     const sender = request.params?.[0];
     if (typeof sender !== "string" || !isAddress(sender)) return rpcError(request.id, -32602, "Invalid address");
+    // Optional: the operation's callData, so an always-sponsored operation can say so.
+    const callData = request.params?.[1];
+    if (callData !== undefined && (typeof callData !== "string" || !isHex(callData))) return rpcError(request.id, -32602, "Invalid call data");
     if (!(await deps.ownsWallet(userId, sender))) return refused(request.id, "not your wallet");
-    return { jsonrpc: "2.0" as const, id: request.id, result: { mode: gasModeFor(await deps.freeOps.used(userId)) } };
+    const mode = callData !== undefined && isPayoutDetailsOnly(callData, deps.diamond) ? "sponsored" : gasModeFor(await deps.freeOps.used(userId));
+    return { jsonrpc: "2.0" as const, id: request.id, result: { mode } };
   }
 
   if (request.method === "pimlico_getTokenQuotes") {
@@ -92,6 +98,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
   let forwarded = request;
   let sponsored = false;
   let sendIsSponsored = false;
+  let exempt = false;
   if (SPONSORED_METHODS.has(request.method)) {
     const op = request.params?.[0] as { sender?: unknown; callData?: unknown } | undefined;
     if (!op || typeof op.sender !== "string" || !isAddress(op.sender) || typeof op.callData !== "string" || !isHex(op.callData)) {
@@ -107,7 +114,9 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     if (delegation) return refused(request.id, delegation);
 
     // Decided here, never by the client: free operations are sponsored, later ones paid in USDC.
-    sponsored = gasModeFor(await deps.freeOps.used(userId)) === "sponsored";
+    // Payout details are always sponsored and never count as a free operation.
+    exempt = isPayoutDetailsOnly(op.callData, deps.diamond);
+    sponsored = exempt || gasModeFor(await deps.freeOps.used(userId)) === "sponsored";
     if (request.method === "eth_sendUserOperation") {
       // Paymaster data fetched while free could otherwise be sent after the allowance is gone.
       const paid = paymasterModeOf(op as Record<string, unknown>);
@@ -124,7 +133,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
 
   try {
     const answer = await deps.forward(forwarded);
-    if (sponsored) await settleSponsored(request.method, answer, userId, deps.freeOps, sendIsSponsored);
+    if (sponsored && !exempt) await settleSponsored(request.method, answer, userId, deps.freeOps, sendIsSponsored);
     return answer;
   } catch (error) {
     console.error("[aa-proxy] forwarding to Pimlico failed:", error instanceof Error ? error.message : "unknown");
