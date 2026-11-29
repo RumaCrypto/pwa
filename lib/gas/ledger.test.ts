@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryLedger, createRedisLedger, ledgerKind, type GasLedger, type RedisLike } from "./ledger";
+import { createMemoryLedger, createRedisLedger, ledgerKind, type GasLedger } from "./ledger";
+import type { RedisLike } from "@/lib/gas/pimlico/gas-mode";
 
 const fastLock = { timeoutMs: 1000, pollMs: 5 };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

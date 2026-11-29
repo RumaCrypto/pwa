@@ -1,4 +1,5 @@
 import { redisCredentials } from "@/lib/intents/guard";
+import type { RedisLike } from "@/lib/gas/pimlico/gas-mode";
 
 /** Records gas top-ups for the daily caps, and serializes sends behind one lock. */
 export interface GasLedger {
@@ -113,17 +114,6 @@ export function createMemoryLedger(now: () => number = Date.now, lockWait: LockW
       }
     },
   };
-}
-
-/** The slice of `@upstash/redis` the ledger uses. */
-export interface RedisLike {
-  get(key: string): Promise<string | number | object | null>;
-  set(key: string, value: string, opts?: { nx?: boolean; px?: number }): Promise<"OK" | string | null>;
-  del(key: string): Promise<number>;
-  incr(key: string): Promise<number>;
-  decr(key: string): Promise<number>;
-  incrby(key: string, by: number): Promise<number>;
-  expire(key: string, seconds: number): Promise<number>;
 }
 
 const LOCK_KEY = "ruma:gas:lock";
