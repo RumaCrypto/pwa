@@ -132,6 +132,11 @@ describe("userOperationShapeProblem", () => {
     expect(userOperationShapeProblem(op({ factory: "0x7702000000000000000000000000000000000000", factoryData: "0x" }), EP08)).toBeNull();
   });
 
+  it("accepts the short 7702 factory marker viem sends", () => {
+    expect(userOperationShapeProblem(op({ factory: "0x7702", factoryData: "0x" }), EP08)).toBeNull();
+    expect(userOperationShapeProblem(op({ factory: "0x7702", factoryData: "0x12" }), EP08)).toBe("Factory not allowed");
+  });
+
   it("refuses a delegation to anything but the Simple7702 account, or on another chain", () => {
     const auth = { address: SIMPLE_7702_IMPLEMENTATION, chainId: "0x2105", nonce: "0x0", r: "0x1", s: "0x1", yParity: "0x0" };
     expect(userOperationShapeProblem(op({ eip7702Auth: auth }), EP08)).toBeNull();

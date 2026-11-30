@@ -175,8 +175,11 @@ export function userOperationShapeProblem(op: Record<string, unknown>, entryPoin
 
   const factory = op.factory;
   const noFactory = factory === undefined || factory === null || factory === "0x";
+  // viem sends the short "0x7702"; the padded form is what EntryPoint 0.8 itself uses.
   const markerOnly =
-    typeof factory === "string" && factory.toLowerCase() === EIP7702_FACTORY_MARKER && (op.factoryData === undefined || op.factoryData === "0x");
+    typeof factory === "string" &&
+    (factory.toLowerCase() === EIP7702_FACTORY_MARKER || factory === "0x7702") &&
+    (op.factoryData === undefined || op.factoryData === "0x");
   if (!(noFactory || markerOnly)) return "Factory not allowed";
   if (op.initCode !== undefined && op.initCode !== "0x") return "Factory not allowed";
 
