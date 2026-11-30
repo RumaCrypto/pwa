@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryFreeOps, createRedisFreeOps, FREE_SPONSORED_OPS, MAX_SPONSORED_ISSUANCE, gasModeFor, getFreeOpsStore } from "./gas-mode";
+import {
+  EXHAUSTED_FREE_OPS,
+  FREE_SPONSORED_OPS,
+  MAX_SPONSORED_ISSUANCE,
+  createMemoryFreeOps,
+  createRedisFreeOps,
+  gasModeFor,
+  getFreeOpsStore,
+  readFreeSponsoredOps,
+} from "./gas-mode";
 
 describe("gasModeFor", () => {
   it("sponsors the first free operations and charges USDC after", () => {
@@ -14,6 +23,29 @@ describe("gasModeFor", () => {
     expect(MAX_SPONSORED_ISSUANCE).toBe(6);
     expect(gasModeFor(0, 5)).toBe("sponsored");
     expect(gasModeFor(0, 6)).toBe("erc20");
+  });
+
+  it("follows the configured number of free operations", () => {
+    expect(gasModeFor(0, 0, 0)).toBe("erc20");
+    expect(gasModeFor(2, 0, 3)).toBe("sponsored");
+    expect(gasModeFor(3, 0, 3)).toBe("erc20");
+  });
+});
+
+describe("readFreeSponsoredOps", () => {
+  it("defaults to 2 when unset or blank", () => {
+    expect(readFreeSponsoredOps({})).toBe(2);
+    expect(readFreeSponsoredOps({ PIMLICO_FREE_OPS: " " })).toBe(2);
+  });
+
+  it("reads a whole number from 0 to 10", () => {
+    expect(readFreeSponsoredOps({ PIMLICO_FREE_OPS: "0" })).toBe(0);
+    expect(readFreeSponsoredOps({ PIMLICO_FREE_OPS: "5" })).toBe(5);
+    expect(readFreeSponsoredOps({ PIMLICO_FREE_OPS: "10" })).toBe(10);
+  });
+
+  it("falls back to 2 for anything else, so a typo cannot sponsor without limit", () => {
+    for (const value of ["-1", "11", "1.5", "abc", "1e3"]) expect(readFreeSponsoredOps({ PIMLICO_FREE_OPS: value })).toBe(2);
   });
 });
 
@@ -45,7 +77,8 @@ describe("memory free ops", () => {
   it("exhaust uses up the free operations of a fresh user", async () => {
     const store = createMemoryFreeOps();
     await store.exhaust("u1");
-    expect(await store.used("u1")).toBe(FREE_SPONSORED_OPS);
+    expect(await store.used("u1")).toBe(EXHAUSTED_FREE_OPS);
+    expect(gasModeFor(await store.used("u1"), 0, 10)).toBe("erc20");
   });
 });
 
@@ -114,12 +147,12 @@ describe("redis free ops", () => {
     expect(await store.used("u1")).toBe(2);
   });
 
-  it("exhaust sets the key to the free limit", async () => {
+  it("exhaust marks every free operation used, whatever the configured number", async () => {
     const redis = fakeRedis();
     const store = createRedisFreeOps(redis);
     await store.exhaust("u1");
-    expect(redis.data.get("ruma:gas:free-ops:u1")).toBe(String(FREE_SPONSORED_OPS));
-    expect(await store.used("u1")).toBe(FREE_SPONSORED_OPS);
+    expect(redis.data.get("ruma:gas:free-ops:u1")).toBe(String(EXHAUSTED_FREE_OPS));
+    expect(await store.used("u1")).toBe(EXHAUSTED_FREE_OPS);
   });
 });
 

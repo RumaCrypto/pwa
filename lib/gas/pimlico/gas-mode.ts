@@ -11,8 +11,22 @@ export interface RedisLike {
   expire(key: string, seconds: number): Promise<number>;
 }
 
-/** Operations Ruma pays gas for, per user; after these the user pays gas in USDC. */
+/** Operations Ruma pays gas for, per user, unless PIMLICO_FREE_OPS says otherwise; after these the user pays gas in USDC. */
 export const FREE_SPONSORED_OPS = 2;
+/** A typo in PIMLICO_FREE_OPS must not sponsor without limit. */
+export const MAX_FREE_SPONSORED_OPS = 10;
+/** What `exhaust` writes: above any configurable number, so a later change cannot hand the ops back. */
+export const EXHAUSTED_FREE_OPS = 1_000_000;
+
+/** PIMLICO_FREE_OPS as a whole number from 0 to MAX_FREE_SPONSORED_OPS; blank or anything else is the default. */
+export function readFreeSponsoredOps(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.PIMLICO_FREE_OPS?.trim();
+  if (!raw) return FREE_SPONSORED_OPS;
+  const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (Number.isInteger(value) && value <= MAX_FREE_SPONSORED_OPS) return value;
+  console.warn(`PIMLICO_FREE_OPS must be a whole number from 0 to ${MAX_FREE_SPONSORED_OPS}; using ${FREE_SPONSORED_OPS}.`);
+  return FREE_SPONSORED_OPS;
+}
 /**
  * Sponsored paymaster data Ruma hands a user before charging USDC, whatever
  * was sent: signed data alone can be sent elsewhere, so the free-op count
@@ -22,8 +36,8 @@ export const MAX_SPONSORED_ISSUANCE = 6;
 
 export type GasMode = "sponsored" | "erc20";
 
-export function gasModeFor(usedFreeOps: number, issued = 0): GasMode {
-  return usedFreeOps < FREE_SPONSORED_OPS && issued < MAX_SPONSORED_ISSUANCE ? "sponsored" : "erc20";
+export function gasModeFor(usedFreeOps: number, issued = 0, freeOps = FREE_SPONSORED_OPS): GasMode {
+  return usedFreeOps < freeOps && issued < MAX_SPONSORED_ISSUANCE ? "sponsored" : "erc20";
 }
 
 export interface FreeOpsStore {
@@ -56,7 +70,7 @@ export function createMemoryFreeOps(): FreeOpsStore {
       counts.set(userId, Math.max(0, (counts.get(userId) ?? 0) - 1));
     },
     async exhaust(userId) {
-      counts.set(userId, Math.max(counts.get(userId) ?? 0, FREE_SPONSORED_OPS));
+      counts.set(userId, EXHAUSTED_FREE_OPS);
     },
     async issued(userId) {
       return issued.get(userId) ?? 0;
@@ -84,7 +98,7 @@ export function createRedisFreeOps(redis: Pick<RedisLike, "get" | "incr" | "decr
       if ((await redis.decr(freeOpsKey(userId))) < 0) await redis.set(freeOpsKey(userId), "0");
     },
     async exhaust(userId) {
-      await redis.set(freeOpsKey(userId), String(FREE_SPONSORED_OPS));
+      await redis.set(freeOpsKey(userId), String(EXHAUSTED_FREE_OPS));
     },
     async issued(userId) {
       return Number((await redis.get(issuedKey(userId))) ?? 0);

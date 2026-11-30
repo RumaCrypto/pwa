@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { encodeFunctionData, numberToHex, parseAbi, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { createMemoryFreeOps } from "./gas-mode";
+import { createMemoryFreeOps, EXHAUSTED_FREE_OPS } from "./gas-mode";
 import { DELEGATED_TO_SIMPLE_7702, PIMLICO_PAYMASTER, SIMPLE_7702_IMPLEMENTATION } from "./policy";
 import { handleAaRpc, type AaProxyDeps } from "./proxy-handler";
 
@@ -38,6 +38,7 @@ function deps(overrides: Partial<AaProxyDeps> = {}): AaProxyDeps {
     diamond: DIAMOND,
     policyId: "sp_real",
     freeOps: createMemoryFreeOps(),
+    freeOpsLimit: 2,
     token: USDC,
     ownsWallet: vi.fn(async () => true),
     getCode: vi.fn(async () => DELEGATED_TO_SIMPLE_7702 as `0x${string}`),
@@ -171,6 +172,21 @@ describe("handleAaRpc", () => {
       expect(d.forward).toHaveBeenCalledTimes(2);
     });
 
+    it("charges USDC from the first operation when no free operations are configured", async () => {
+      const d = deps({ freeOpsLimit: 0 });
+      expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "erc20" } });
+      const refusedSend = await handleAaRpc(sendOp, "u1", d);
+      expect((refusedSend as { error?: { message?: string } }).error?.message).toMatch(/free operations used up/);
+      expect(d.forward).not.toHaveBeenCalled();
+    });
+
+    it("sponsors as many operations as configured", async () => {
+      const d = deps({ freeOpsLimit: 3 });
+      for (let i = 0; i < 3; i += 1) await handleAaRpc(sendOp, "u1", d);
+      expect(d.forward).toHaveBeenCalledTimes(3);
+      expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "erc20" } });
+    });
+
     it("checks the wallet and the address for ruma_getGasMode", async () => {
       const d = deps({ ownsWallet: vi.fn(async () => false) });
       expect(await mode(d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: not your wallet" } });
@@ -267,7 +283,7 @@ describe("handleAaRpc", () => {
       await d.freeOps.exhaust("u1");
       await handleAaRpc(sendWith("0x02aa"), "u1", d);
       expect(d.forward).toHaveBeenCalled();
-      expect(await d.freeOps.used("u1")).toBe(2);
+      expect(await d.freeOps.used("u1")).toBe(EXHAUSTED_FREE_OPS);
     });
 
     it("refuses a prefetched sponsored operation once the free operations are used", async () => {
@@ -301,7 +317,7 @@ describe("handleAaRpc", () => {
     it("exhausts the free allowance when Pimlico refuses a sponsored request", async () => {
       const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32000, message: "policy" } })) });
       await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
-      expect(await d.freeOps.used("u1")).toBe(2);
+      expect(await d.freeOps.used("u1")).toBe(EXHAUSTED_FREE_OPS);
     });
 
     it.each([-32005, -32500, -32507, -32521])("does not exhaust on a transient or simulation error (%d)", async (code) => {
@@ -336,7 +352,7 @@ describe("handleAaRpc", () => {
         await handleAaRpc(pm([userOp(setUpi), ENTRY_POINT, "0x2105", {}]), "u1", d);
         expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
         expect(await handleAaRpc({ jsonrpc: "2.0", id: 24, method: "eth_sendUserOperation", params: [payout(), ENTRY_POINT] }, "u1", d)).toMatchObject({ result: "ok" });
-        expect(await d.freeOps.used("u1")).toBe(2);
+        expect(await d.freeOps.used("u1")).toBe(EXHAUSTED_FREE_OPS);
       });
 
       it("does not use up a free operation", async () => {

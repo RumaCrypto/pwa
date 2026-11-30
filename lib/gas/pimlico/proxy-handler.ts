@@ -1,5 +1,5 @@
 import { isAddress, isHex, type Address, type Hex } from "viem";
-import { FREE_SPONSORED_OPS, gasModeFor, type FreeOpsStore } from "./gas-mode";
+import { gasModeFor, type FreeOpsStore } from "./gas-mode";
 import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isPayoutDetailsOnly, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
@@ -13,6 +13,8 @@ export interface AaProxyDeps {
   policyId: string;
   /** How many sponsored operations each user has had. */
   freeOps: FreeOpsStore;
+  /** Operations sponsored per user before gas is paid in USDC (PIMLICO_FREE_OPS). */
+  freeOpsLimit: number;
   /** The ERC-20 (USDC) a user pays gas in once the free operations are used. */
   token: Address;
   /** Whether `address` is the caller's Privy embedded wallet. */
@@ -85,9 +87,9 @@ async function settlePaymaster(method: string, answer: unknown, userId: string, 
   }
 }
 
-async function gasModeOf(userId: string, freeOps: FreeOpsStore) {
+async function gasModeOf(userId: string, freeOps: FreeOpsStore, limit: number) {
   const [used, issued] = await Promise.all([freeOps.used(userId), freeOps.issued(userId)]);
-  return gasModeFor(used, issued);
+  return gasModeFor(used, issued, limit);
 }
 
 /**
@@ -108,7 +110,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     const callData = request.params?.[1];
     if (callData !== undefined && (typeof callData !== "string" || !isHex(callData))) return rpcError(request.id, -32602, "Invalid call data");
     if (!(await deps.ownsWallet(userId, sender))) return refused(request.id, "not your wallet");
-    const mode = callData !== undefined && isPayoutDetailsOnly(callData, deps.diamond) ? "sponsored" : await gasModeOf(userId, deps.freeOps);
+    const mode = callData !== undefined && isPayoutDetailsOnly(callData, deps.diamond) ? "sponsored" : await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit);
     return { jsonrpc: "2.0" as const, id: request.id, result: { mode } };
   }
 
@@ -142,7 +144,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     // Decided here, never by the client: free operations are sponsored, later ones paid in USDC.
     // Payout details are always sponsored and never count as a free operation.
     exempt = isPayoutDetailsOnly(op.callData, deps.diamond);
-    sponsored = exempt || (await gasModeOf(userId, deps.freeOps)) === "sponsored";
+    sponsored = exempt || (await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit)) === "sponsored";
     if (request.method === "eth_sendUserOperation") {
       // Paymaster data fetched while free could otherwise be sent after the allowance is gone.
       const paid = paymasterModeOf(op as Record<string, unknown>);
@@ -167,7 +169,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
       console.error("[aa-proxy] reserving a free operation failed:", error instanceof Error ? error.message : "unknown");
       return refused(request.id, "could not check free operations");
     }
-    if (count > FREE_SPONSORED_OPS) {
+    if (count > deps.freeOpsLimit) {
       await quietly("releasing a free operation", () => deps.freeOps.release(userId));
       return refused(request.id, "free operations used up");
     }
