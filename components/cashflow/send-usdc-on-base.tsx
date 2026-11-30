@@ -122,7 +122,7 @@ export function SendUsdcOnBase() {
       <Card className="mt-6 px-5 py-3">
         <DetailRow label={t("cashflow.receive.network")} value={DEFAULT_SETTLEMENT_NETWORK.name} />
         <DetailRow label={t("cashflow.receive.asset")} value="USDC" />
-        <DetailRow label={t("cashflow.cost")} value={t("cashflow.free")} />
+        <DetailRow label={t("cashflow.rumaFee")} value={t("cashflow.free")} />
       </Card>
 
       <Callout className="mt-4">
