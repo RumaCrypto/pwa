@@ -5,6 +5,7 @@ import { toViemAccount, usePrivy, useSign7702Authorization, useWallets } from "@
 import { createWalletClient, custom, isAddress, type Address, type EIP1193Provider, type Transport, type WalletClient } from "viem";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
+import { serializableOwner } from "@/lib/gas/pimlico/owner";
 import { createPimlicoSender, type GasCharge, type PimlicoOwner } from "@/lib/gas/pimlico/sender";
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
 import { baseClient } from "@/lib/viem";
@@ -43,7 +44,7 @@ export function useP2pWalletClient() {
           address,
           send: createPimlicoSender({
             // Privy bundles its own viem: same account shape, nominally distinct to TypeScript.
-            owner: (await toViemAccount({ wallet })) as unknown as PimlicoOwner,
+            owner: serializableOwner((await toViemAccount({ wallet })) as unknown as PimlicoOwner),
             client: baseClient,
             rpcUrl: `${window.location.origin}/api/aa/rpc`,
             getToken: getAccessToken,
