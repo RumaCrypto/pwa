@@ -132,9 +132,13 @@ describe("userOperationShapeProblem", () => {
     expect(userOperationShapeProblem(op({ factory: "0x7702000000000000000000000000000000000000", factoryData: "0x" }), EP08)).toBeNull();
   });
 
-  it("accepts the short 7702 factory marker viem sends", () => {
+  it("accepts viem's short 7702 marker, which an already-delegated wallet sends", () => {
     expect(userOperationShapeProblem(op({ factory: "0x7702", factoryData: "0x" }), EP08)).toBeNull();
-    expect(userOperationShapeProblem(op({ factory: "0x7702", factoryData: "0x12" }), EP08)).toBe("Factory not allowed");
+  });
+
+  it("refuses the short marker with factory data, or a lookalike", () => {
+    expect(userOperationShapeProblem(op({ factory: "0x7702", factoryData: "0x1234" }), EP08)).toBe("Factory not allowed");
+    expect(userOperationShapeProblem(op({ factory: "0x77021234" }), EP08)).toBe("Factory not allowed");
   });
 
   it("refuses a delegation to anything but the Simple7702 account, or on another chain", () => {

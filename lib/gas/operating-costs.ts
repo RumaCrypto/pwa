@@ -55,24 +55,50 @@ function inDisplay(money: Money, display: CostDisplay): Money {
   throw new Error(`Cannot show ${money.currency} as ${target}`);
 }
 
+/**
+ * A paid gas charge in the display's currency, converted before rounding (a
+ * USDC gas charge is often a fraction of a cent). Below the currency's
+ * smallest unit it is that unit, flagged, so the screen can say "< 0.01".
+ */
+function paidNetworkCost(cost: NetworkCost, display: CostDisplay): { money: Money; belowMinimum: boolean } | null {
+  if (cost.kind !== "paid") return null;
+  const usdc = Number(cost.usdc) / 10 ** USDC_DECIMALS;
+  const currency = displayCurrency(display);
+  const money = fromNumber(display.kind === "local" ? usdc * display.rate : usdc, currency);
+  if (money.amount === 0n && cost.usdc > 0n) return { money: { amount: 1n, currency }, belowMinimum: true };
+  return { money, belowMinimum: false };
+}
+
 /** What a paid gas charge cost, in the display's currency; null when nothing was charged. */
 export function networkCostMoney(cost: NetworkCost, display: CostDisplay): Money | null {
-  if (cost.kind !== "paid") return null;
-  return inDisplay(fromNumber(Number(cost.usdc) / 10 ** USDC_DECIMALS, "USD"), display);
+  return paidNetworkCost(cost, display)?.money ?? null;
 }
 
 export interface OperatingCostsSummary {
   fee: Money | null;
   network: Money | null;
+  /** The network cost is below the smallest unit: `network` is that unit, to show as "< 0.01". */
+  networkBelowMinimum: boolean;
   total: Money;
+  /** Same for the total, which only happens when there is no fee. */
+  totalBelowMinimum: boolean;
 }
 
 /** The service fee and network cost the done screen lists, and their total, all in one currency. */
 export function operatingCostsSummary(serviceFee: Money | null, network: NetworkCost, display: CostDisplay): OperatingCostsSummary {
   const fee = serviceFee ? inDisplay(serviceFee, display) : null;
-  const networkMoney = networkCostMoney(network, display);
+  const paid = paidNetworkCost(network, display);
   const zero = fromNumber(0, displayCurrency(display));
-  return { fee, network: networkMoney, total: add(add(zero, fee ?? zero), networkMoney ?? zero) };
+  const belowMinimum = paid?.belowMinimum ?? false;
+  // A sub-unit network cost adds nothing a total with a fee could show; alone, it is the total.
+  const networkInTotal = paid && !(belowMinimum && fee) ? paid.money : zero;
+  return {
+    fee,
+    network: paid?.money ?? null,
+    networkBelowMinimum: belowMinimum,
+    total: add(add(zero, fee ?? zero), networkInTotal),
+    totalBelowMinimum: belowMinimum && !fee,
+  };
 }
 
 /** The serialized network cost to store on an order after an action; undefined when the caller did not track gas charges. */

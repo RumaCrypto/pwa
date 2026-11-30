@@ -676,6 +676,7 @@
   "cashflow.continue": "Continue",
   "cashflow.available": "Available",
   "cashflow.cost": "Cost",
+  "cashflow.rumaFee": "Ruma fee",
   "cashflow.arrives": "Arrives",
   "cashflow.arrivesToday": "Today",
   "cashflow.free": "Free",

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
-import { getFreeOpsStore } from "@/lib/gas/pimlico/gas-mode";
+import { getFreeOpsStore, readFreeSponsoredOps } from "@/lib/gas/pimlico/gas-mode";
 import { allowedTargets, diamondAddress } from "@/lib/gas/pimlico/policy";
 import { handleAaRpc } from "@/lib/gas/pimlico/proxy-handler";
 import { buildLimiter, guardRequest, readGuardConfig, type Limiter } from "@/lib/intents/guard";
@@ -61,6 +61,7 @@ export async function POST(request: NextRequest) {
     diamond: diamondAddress(),
     policyId,
     freeOps,
+    freeOpsLimit: readFreeSponsoredOps(),
     token: USDC_ADDRESS_BASE,
     ownsWallet: userOwnsEmbeddedWallet,
     getCode: (address) => baseClient.getCode({ address }),
@@ -75,5 +76,8 @@ export async function POST(request: NextRequest) {
       return upstream.json();
     },
   });
+  // Refusals answer 200 with a JSON-RPC error; log them so a failed send can be traced.
+  const failure = (response as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+  if (failure) console.warn(`[aa-rpc] ${String((body as { method?: unknown } | null)?.method)} → ${String(failure.code)} ${String(failure.message).slice(0, 300)}`);
   return NextResponse.json(response);
 }

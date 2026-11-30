@@ -68,24 +68,53 @@ describe("networkCostMoney", () => {
     expect(networkCostMoney({ kind: "free" }, COP)).toBeNull();
     expect(networkCostMoney({ kind: "included" }, USDC)).toBeNull();
   });
+
+  it("converts before rounding, so a fraction of a cent of USDC still shows in pesos", () => {
+    // 0.002542 USDC (a real USDC-paid gas charge) at 4000 COP = 10.168 COP.
+    expect(networkCostMoney({ kind: "paid", usdc: 2542n }, COP)).toEqual(fromNumber(10.17, "COP"));
+  });
 });
 
 describe("operatingCostsSummary", () => {
   it("adds the service fee and the network cost in the display currency", () => {
     const summary = operatingCostsSummary(fromNumber(0.2, "USD"), { kind: "paid", usdc: 100000n }, COP);
-    expect(summary).toEqual({ fee: fromNumber(800, "COP"), network: fromNumber(400, "COP"), total: fromNumber(1200, "COP") });
+    expect(summary).toEqual({
+      fee: fromNumber(800, "COP"),
+      network: fromNumber(400, "COP"),
+      networkBelowMinimum: false,
+      total: fromNumber(1200, "COP"),
+      totalBelowMinimum: false,
+    });
   });
 
   it("keeps a fee already in the local currency as it is", () => {
     expect(operatingCostsSummary(fromNumber(800, "COP"), { kind: "free" }, COP)).toEqual({
       fee: fromNumber(800, "COP"),
       network: null,
+      networkBelowMinimum: false,
       total: fromNumber(800, "COP"),
+      totalBelowMinimum: false,
     });
   });
 
   it("totals zero with no fee and nothing paid", () => {
-    expect(operatingCostsSummary(null, { kind: "included" }, USDC)).toEqual({ fee: null, network: null, total: fromNumber(0, "USD") });
+    expect(operatingCostsSummary(null, { kind: "included" }, USDC)).toEqual({
+      fee: null,
+      network: null,
+      networkBelowMinimum: false,
+      total: fromNumber(0, "USD"),
+      totalBelowMinimum: false,
+    });
+  });
+
+  it("marks a paid cost below one cent instead of showing 0.00", () => {
+    const summary = operatingCostsSummary(null, { kind: "paid", usdc: 2542n }, USDC);
+    expect(summary).toMatchObject({ network: fromNumber(0.01, "USD"), networkBelowMinimum: true, total: fromNumber(0.01, "USD"), totalBelowMinimum: true });
+  });
+
+  it("does not inflate a total that has a fee: a sub-cent network cost adds nothing to it", () => {
+    const summary = operatingCostsSummary(fromNumber(0.2, "USD"), { kind: "paid", usdc: 2542n }, USDC);
+    expect(summary).toMatchObject({ networkBelowMinimum: true, total: fromNumber(0.2, "USD"), totalBelowMinimum: false });
   });
 });
 

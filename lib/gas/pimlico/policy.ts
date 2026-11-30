@@ -52,8 +52,11 @@ export function paymasterModeOf(op: Record<string, unknown>): "sponsored" | "erc
 export const SIMPLE_7702_IMPLEMENTATION: Address = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
 /** The code an EOA carries once it delegates to the Simple7702 account. */
 export const DELEGATED_TO_SIMPLE_7702 = `0xef0100${SIMPLE_7702_IMPLEMENTATION.slice(2).toLowerCase()}`;
-/** EntryPoint 0.8's marker for "this sender is a 7702 account" in place of a factory. */
-const EIP7702_FACTORY_MARKER = "0x7702000000000000000000000000000000000000";
+/**
+ * EntryPoint 0.8's marker for "this sender is a 7702 account" in place of a
+ * factory. viem sends the short form for an already-delegated wallet.
+ */
+const EIP7702_FACTORY_MARKERS = new Set(["0x7702000000000000000000000000000000000000", "0x7702"]);
 const BASE_CHAIN_ID = 8453;
 
 /** Ceilings well above what Ruma's calls use, so an attacker cannot inflate a sponsored op's cost. */
@@ -177,9 +180,7 @@ export function userOperationShapeProblem(op: Record<string, unknown>, entryPoin
   const noFactory = factory === undefined || factory === null || factory === "0x";
   // viem sends the short "0x7702"; the padded form is what EntryPoint 0.8 itself uses.
   const markerOnly =
-    typeof factory === "string" &&
-    (factory.toLowerCase() === EIP7702_FACTORY_MARKER || factory === "0x7702") &&
-    (op.factoryData === undefined || op.factoryData === "0x");
+    typeof factory === "string" && EIP7702_FACTORY_MARKERS.has(factory.toLowerCase()) && (op.factoryData === undefined || op.factoryData === "0x");
   if (!(noFactory || markerOnly)) return "Factory not allowed";
   if (op.initCode !== undefined && op.initCode !== "0x") return "Factory not allowed";
 

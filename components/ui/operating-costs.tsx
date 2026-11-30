@@ -27,7 +27,11 @@ export function OperatingCosts({
   const { format } = useMoney();
   const summary = operatingCostsSummary(serviceFee, network, display);
 
-  const networkValue = summary.network ? format(summary.network) : t(network.kind === "free" ? "operatingCosts.free" : "operatingCosts.included");
+  // A USDC gas charge is often under a cent: "< 0.01" rather than a misleading "0.00".
+  const amount = (money: Money, belowMinimum: boolean) => `${belowMinimum ? "< " : ""}${format(money)}`;
+  const networkValue = summary.network
+    ? amount(summary.network, summary.networkBelowMinimum)
+    : t(network.kind === "free" ? "operatingCosts.free" : "operatingCosts.included");
   const networkNote = t(`operatingCosts.note.${network.kind}`);
 
   return (
@@ -42,7 +46,7 @@ export function OperatingCosts({
           {networkNote}
         </p>
         <div className="my-1 border-t border-border-light" />
-        <DetailRow label={t("operatingCosts.total")} value={format(summary.total)} />
+        <DetailRow label={t("operatingCosts.total")} value={amount(summary.total, summary.totalBelowMinimum)} />
       </Card>
       {display.kind === "local" && (
         <p style={typography.body5} className="mt-3 text-center text-text-secondary">
