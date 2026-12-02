@@ -12,7 +12,7 @@ import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { FLAGS } from "@/lib/flags";
-import { BASE_NETWORK, NETWORKS } from "@/lib/intents/networks";
+import { BASE_NETWORK, DEPOSIT_NETWORKS } from "@/lib/intents/networks";
 
 type Source = "base" | "networks";
 
@@ -52,7 +52,7 @@ function SourcePicker() {
         <RadioCard
           title={t("cashflow.wallet.other")}
           description={t("cashflow.wallet.otherHint")}
-          leading={<NetworkLogoStack networks={NETWORKS} />}
+          leading={<NetworkLogoStack networks={DEPOSIT_NETWORKS} />}
           selected={source === "networks"}
           onSelect={() => setSource("networks")}
         />
