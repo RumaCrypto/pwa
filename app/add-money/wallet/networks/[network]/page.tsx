@@ -15,7 +15,7 @@ import { typography } from "@/constants/typography";
 import { FLAGS } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { isValidNetworkAddress } from "@/lib/intents/addresses";
-import { assetsForNetwork, findNetwork, isNetworkId, type DepositAsset, type Network } from "@/lib/intents/networks";
+import { acceptsDeposits, assetsForNetwork, findNetwork, isNetworkId, type DepositAsset, type Network } from "@/lib/intents/networks";
 import { buildQuoteRequest, parseAmount, refundModeFrom, type Refund } from "@/lib/intents/quote";
 import { depositFromQuote, saveDeposit } from "@/lib/intents/deposits";
 import { fetchTokens, requestDepositQuote } from "@/lib/intents/api";
@@ -29,7 +29,8 @@ export default function NetworkAssetPage() {
   if (!FLAGS.multichainDeposits) notFound();
   const { network: networkParam } = useParams<{ network: string }>();
   // Validate before any other hook runs; notFound() throws, so it can't sit above hooks.
-  if (!isNetworkId(networkParam)) notFound();
+  // A paused network is gone even from a bookmarked or open link.
+  if (!isNetworkId(networkParam) || !acceptsDeposits(networkParam)) notFound();
   const network = findNetwork(networkParam);
   // Tron gets one permanent address per user; the other networks quote a one-time address per deposit.
   if (usesPersistentAddress(network.id)) return <PersistentDeposit network={network} />;
