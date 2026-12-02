@@ -2,10 +2,10 @@ import type { ExecuteBase, OrdersClient } from "@p2pdotme/sdk/orders";
 import type { CurrencyCode as SdkCurrencyCode } from "@p2pdotme/sdk/country";
 import type { Address, WalletClient } from "viem";
 
-import { ensureUsdcAllowance } from "@/lib/send/approval";
+import { ensureAllowanceBeforePlacing } from "@/lib/send/approval";
 
 /** Numeric order-type code the diamond contract expects for a QR-pay order. */
-const PAY_ORDER_TYPE = 2;
+const PAY_ORDER_TYPE = 2 as const;
 
 /**
  * Same seam as `lib/send/order-execution.ts`: the SDK bundles its own pinned
@@ -32,8 +32,9 @@ export interface PlacePayOrderResult {
 }
 
 /**
- * Approves the diamond if the current allowance falls short (up to the
- * user's sell limit, see `ensureUsdcAllowance`), then places the PAY order. The merchant's payment address (parsed
+ * Approves the diamond if the current allowance cannot cover the order plus
+ * its small-order fee (up to the user's sell limit, see
+ * `ensureAllowanceBeforePlacing`), then places the PAY order. The merchant's payment address (parsed
  * from the scanned QR) isn't known on-chain yet — it's attached later via
  * `setSellOrderUpiWithFiat` once a merchant accepts, exactly like a SELL order's
  * payout address. `recipientAddr` is the user's own address for the same
@@ -48,7 +49,7 @@ export async function placePayOrder({
   usdcAmount,
   fiatAmount,
 }: PlacePayOrderParams): Promise<PlacePayOrderResult> {
-  await ensureUsdcAllowance({ orders, walletClient, userAddress, currency, usdcAmount });
+  await ensureAllowanceBeforePlacing({ orders, walletClient, userAddress, currency, usdcAmount, orderType: PAY_ORDER_TYPE });
 
   const placeResult = await orders.placeOrder.execute({
     orderType: PAY_ORDER_TYPE,
