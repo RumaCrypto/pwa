@@ -4,7 +4,7 @@ import { auroraApiKey, auroraUrl, fetchAuroraTokens } from "./aurora";
 import { intentsGuard } from "./guard";
 import { nearAccountExists } from "./near-account";
 import { userOwnsWallet } from "./privy-server";
-import { isOpenDepositAsset } from "./networks";
+import { checkDepositAsset } from "./deposit-check";
 import { isWithdrawalBody, refundModeFrom, validateQuoteRequest } from "./quote";
 import { checkWithdrawRequest, type WithdrawCheck } from "./withdraw-check";
 
@@ -48,13 +48,8 @@ export async function handleQuote(request: NextRequest, mode: "live" | "dry"): P
     const quoteRequest = validateQuoteRequest(body, refundModeFrom(process.env.NEXT_PUBLIC_INTENTS_REFUND_MODE));
     if (!quoteRequest) return NextResponse.json({ error: "Invalid quote request" }, { status: 400 });
 
-    let open: boolean;
-    try {
-      open = isOpenDepositAsset(await fetchAuroraTokens(apiKey), quoteRequest.originAsset);
-    } catch {
-      return NextResponse.json({ error: "Could not verify the deposit asset" }, { status: 502 });
-    }
-    if (!open) return NextResponse.json({ error: "Deposits of this asset are paused" }, { status: 400 });
+    const refusal = await checkDepositAsset(quoteRequest.originAsset, () => fetchAuroraTokens(apiKey));
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
 
     if (caller.userId) {
       let owns: boolean;

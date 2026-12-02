@@ -29,7 +29,7 @@ export default function NetworkAssetPage() {
   if (!FLAGS.multichainDeposits) notFound();
   const { network: networkParam } = useParams<{ network: string }>();
   // Validate before any other hook runs; notFound() throws, so it can't sit above hooks.
-  // A paused network is gone even from a bookmarked or open link.
+  // Paused networks 404 even from old links.
   if (!isNetworkId(networkParam) || !acceptsDeposits(networkParam)) notFound();
   const network = findNetwork(networkParam);
   // Tron gets one permanent address per user; the other networks quote a one-time address per deposit.

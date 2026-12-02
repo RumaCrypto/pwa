@@ -1,6 +1,6 @@
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem";
 import { isValidNetworkAddress } from "./addresses";
-import { USDC_BASE_ASSET_ID, isNetworkId, type IntentsToken, type NetworkId } from "./networks";
+import { USDC_BASE_ASSET_ID, acceptsDeposits, isNetworkId, type IntentsToken, type NetworkId } from "./networks";
 
 /**
  * Networks that get one permanent deposit address per user instead of a
@@ -72,13 +72,15 @@ export interface PersistentAddress {
 }
 
 /**
- * Only a persistent network and an EVM recipient get through. The recipient is
+ * Only an open persistent network and an EVM recipient get through. The recipient is
  * checksummed because it is part of the address identity on Aurora's side: the
  * same wallet in another letter case would mint a second address.
  */
 export function validatePersistentAddressBody(body: unknown): PersistentAddressBody | null {
   const b = (body ?? {}) as Record<string, unknown>;
-  if (typeof b.network !== "string" || !isNetworkId(b.network) || !usesPersistentAddress(b.network)) return null;
+  if (typeof b.network !== "string" || !isNetworkId(b.network) || !usesPersistentAddress(b.network) || !acceptsDeposits(b.network)) {
+    return null;
+  }
   if (typeof b.recipient !== "string" || !isAddress(b.recipient, { strict: false })) return null;
   return { network: b.network, recipient: getAddress(b.recipient) };
 }

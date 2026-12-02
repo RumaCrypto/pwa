@@ -21,14 +21,7 @@ export const NETWORKS: readonly Network[] = [
   { id: "near", name: "NEAR", logo: "/networks/near.svg" },
 ];
 
-/**
- * Networks that accept deposits right now. Arbitrum, Optimism and Bitcoin are
- * paused: a deposit was lost on Optimism because the exchange sent USDT0, which
- * Aurora treats as a different asset from the USDT the quote was for, and a
- * one-time address can't recover a wrong asset. They reopen once each chain's
- * USDT/USDC variants are configured, or they move to persistent addresses.
- * Withdrawals are unaffected: there we choose the asset that is sent.
- */
+/** Arbitrum, Optimism and Bitcoin paused: a USDT0 deposit on Optimism was lost as a wrong asset. */
 const OPEN_DEPOSIT_NETWORKS: ReadonlySet<NetworkId> = new Set<NetworkId>(["eth", "tron", "near"]);
 
 export const DEPOSIT_NETWORKS: readonly Network[] = NETWORKS.filter((network) => OPEN_DEPOSIT_NETWORKS.has(network.id));
@@ -131,11 +124,7 @@ export function assetsForNetwork(tokens: readonly IntentsToken[], network: Netwo
   }));
 }
 
-/**
- * Whether an asset is one we offer for deposits on an open network. The server
- * checks a quote's origin asset with it, so an older client still showing a
- * paused network can't get a deposit address for it.
- */
+/** Whether we offer this asset for deposits on an open network. */
 export function isOpenDepositAsset(tokens: readonly IntentsToken[], assetId: string): boolean {
   return DEPOSIT_NETWORKS.some((network) => assetsForNetwork(tokens, network.id).some((asset) => asset.assetId === assetId));
 }

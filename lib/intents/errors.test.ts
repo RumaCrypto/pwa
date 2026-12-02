@@ -12,6 +12,7 @@ describe("errorKey", () => {
     expect(errorKey(api(429, "Too many requests, try again in a minute"))).toBe("intents.errors.rateLimit");
     expect(errorKey(api(503, "Deposits from other networks are not configured"))).toBe("intents.errors.unavailable");
     expect(errorKey(api(404, "Not found"))).toBe("intents.errors.unavailable");
+    expect(errorKey(api(400, "Deposits of this asset are paused"))).toBe("intents.errors.unavailable");
   });
 
   it("treats our own validation failure as a generic error, since the user cannot fix it", () => {
