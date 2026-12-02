@@ -1,5 +1,5 @@
 import { getAddress } from "viem";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { USDC_BASE_ASSET_ID, depositSymbols, type IntentsToken } from "./networks";
 import {
   buildDepositHistory,
@@ -56,6 +56,14 @@ describe("validatePersistentAddressBody", () => {
     expect(validatePersistentAddressBody({ network: "tron", recipient: TRON_ADDRESS })).toBeNull();
     expect(validatePersistentAddressBody({ network: "tron" })).toBeNull();
     expect(validatePersistentAddressBody(null)).toBeNull();
+  });
+
+  it("refuses a persistent network whose deposits are paused", async () => {
+    vi.resetModules();
+    vi.doMock("./networks", async (original) => ({ ...(await original<object>()), acceptsDeposits: () => false }));
+    const { validatePersistentAddressBody: validate } = await import("./persistent");
+    expect(validate({ network: "tron", recipient: USER })).toBeNull();
+    vi.doUnmock("./networks");
   });
 });
 

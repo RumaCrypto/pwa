@@ -1,4 +1,5 @@
 import { IntentsApiError } from "./api";
+import { DEPOSIT_PAUSED } from "./deposit-check";
 import { WithdrawError, type WithdrawErrorCode } from "./withdraw-errors";
 
 export type IntentsErrorKey =
@@ -40,6 +41,7 @@ export function errorKey(err: unknown): IntentsErrorKey | null {
       return "intents.errors.unavailable";
   }
   if (err.status === 422 && RECIPIENT_REFUSALS.includes(err.message)) return "withdrawFlow.errors.recipient";
+  if (err.status === 400 && err.message === DEPOSIT_PAUSED) return "intents.errors.unavailable";
   if (err.status === 400 && INVALID_REQUESTS.includes(err.message)) return "intents.errors.generic";
   if (err.status >= 400 && err.status < 500) return null;
   return "intents.errors.generic";
