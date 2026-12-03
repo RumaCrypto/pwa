@@ -36,8 +36,9 @@ export async function executeConversion(
 
   if (request.amount !== quote.amountIn) throw new WithdrawError("mismatch");
   if (Date.parse(quote.deadline) - now.getTime() < SIGN_MARGIN_MS) throw new WithdrawError("expired");
-  if (activeConversionFor(deps.storage, balance.network, balance.token.symbol)) throw new WithdrawError("busy");
   if ((await deps.readBalance()) < amount) throw new WithdrawError("balance");
+  // No await between this check and the save below, so concurrent calls can't both pass.
+  if (activeConversionFor(deps.storage, balance.network, balance.token.symbol, now)) throw new WithdrawError("busy");
 
   const address = quote.depositAddress;
   saveConversion(deps.storage, {
@@ -47,6 +48,7 @@ export async function executeConversion(
     amountFormatted: quote.amountInFormatted,
     amountOutFormatted: quote.amountOutFormatted,
     createdAt: now,
+    deadline: new Date(quote.deadline),
     phase: "signing",
   });
 

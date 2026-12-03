@@ -6,6 +6,7 @@ function memoryStorage() {
   return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
 }
 
+const T = new Date("2026-12-02T10:10:00Z");
 const make = (overrides: Partial<OwnWalletConversion> = {}): OwnWalletConversion => ({
   depositAddress: "0xaaa",
   network: "arb",
@@ -13,6 +14,7 @@ const make = (overrides: Partial<OwnWalletConversion> = {}): OwnWalletConversion
   amountFormatted: "10.0",
   amountOutFormatted: "9.9",
   createdAt: new Date("2026-12-02T10:00:00Z"),
+  deadline: new Date("2026-12-02T10:30:00Z"),
   phase: "signing",
   ...overrides,
 });
@@ -41,11 +43,24 @@ describe("own-wallet conversions", () => {
     const storage = memoryStorage();
     saveConversion(storage, make({ depositAddress: "0x1", phase: "completed" }));
     saveConversion(storage, make({ depositAddress: "0x2", phase: "transfer_failed" }));
-    expect(activeConversionFor(storage, "arb", "USDT0")).toBeUndefined();
+    expect(activeConversionFor(storage, "arb", "USDT0", T)).toBeUndefined();
     saveConversion(storage, make({ depositAddress: "0x3", phase: "processing" }));
-    expect(activeConversionFor(storage, "arb", "USDT0")?.depositAddress).toBe("0x3");
-    expect(activeConversionFor(storage, "op", "USDT0")).toBeUndefined();
-    expect(activeConversionFor(storage, "arb", "USDC")).toBeUndefined();
+    expect(activeConversionFor(storage, "arb", "USDT0", T)?.depositAddress).toBe("0x3");
+    expect(activeConversionFor(storage, "op", "USDT0", T)).toBeUndefined();
+    expect(activeConversionFor(storage, "arb", "USDC", T)).toBeUndefined();
+  });
+
+  it("frees a token whose signing never produced a hash once the deadline passes", () => {
+    const storage = memoryStorage();
+    saveConversion(storage, make({ phase: "signing" }));
+    expect(activeConversionFor(storage, "arb", "USDT0", T)).toBeDefined();
+    expect(activeConversionFor(storage, "arb", "USDT0", new Date("2026-12-02T10:31:00Z"))).toBeUndefined();
+  });
+
+  it("keeps a conversion with a tx hash active past the deadline", () => {
+    const storage = memoryStorage();
+    saveConversion(storage, make({ phase: "awaiting_deposit", transferTxHash: "0xabc" }));
+    expect(activeConversionFor(storage, "arb", "USDT0", new Date("2026-12-02T11:00:00Z"))).toBeDefined();
   });
 
   it("survives corrupt storage", () => {

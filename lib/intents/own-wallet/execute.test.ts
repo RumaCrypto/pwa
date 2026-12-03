@@ -84,12 +84,25 @@ describe("executeConversion", () => {
     const deps = setup();
     saveConversion(deps.storage, {
       depositAddress: "0xother", network: "arb", symbol: "USDT0", amountFormatted: "5", amountOutFormatted: "4.9",
-      createdAt: NOW, phase: "processing",
+      createdAt: NOW, deadline: new Date("2026-12-02T12:30:00Z"), phase: "processing",
     });
-    expect(activeConversionFor(deps.storage, "arb", "USDT0")).toBeDefined();
+    expect(activeConversionFor(deps.storage, "arb", "USDT0", NOW)).toBeDefined();
     await expect(executeConversion(input(), deps)).rejects.toMatchObject({ code: "busy" });
     expect(deps.transfer).not.toHaveBeenCalled();
     expect(getConversion(deps.storage, DEPOSIT)).toBeUndefined();
+  });
+
+  it("lets only one of two concurrent calls sign", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const deps = setup({ readBalance: vi.fn(async () => { await gate; return 20_000_000n; }) });
+    const first = executeConversion(input(), deps);
+    const second = executeConversion(input(), deps);
+    release();
+    const results = await Promise.allSettled([first, second]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(deps.transfer).toHaveBeenCalledTimes(1);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: { code: "busy" } });
   });
 
   it("marks transfer_failed when the user rejects the signature", async () => {

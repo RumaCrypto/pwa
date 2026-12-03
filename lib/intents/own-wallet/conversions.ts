@@ -12,6 +12,8 @@ export interface OwnWalletConversion {
   /** Aurora's estimate at quote time; `receivedFormatted` is what landed. */
   amountOutFormatted: string;
   createdAt: Date;
+  /** The quote's deadline: past it Aurora refunds a transfer that never went out. */
+  deadline: Date;
   phase: "signing" | "transfer_failed" | DepositPhase;
   transferTxHash?: string;
   receivedFormatted?: string;
@@ -19,14 +21,14 @@ export interface OwnWalletConversion {
   completedAt?: Date;
 }
 
-type Stored = Omit<OwnWalletConversion, "createdAt" | "completedAt"> & { createdAt: string; completedAt?: string };
+type Stored = Omit<OwnWalletConversion, "createdAt" | "deadline" | "completedAt"> & { createdAt: string; deadline: string; completedAt?: string };
 
 function serialise(c: OwnWalletConversion): Stored {
-  return { ...c, createdAt: c.createdAt.toISOString(), completedAt: c.completedAt?.toISOString() };
+  return { ...c, createdAt: c.createdAt.toISOString(), deadline: c.deadline.toISOString(), completedAt: c.completedAt?.toISOString() };
 }
 
 function revive(s: Stored): OwnWalletConversion {
-  const c: OwnWalletConversion = { ...s, createdAt: new Date(s.createdAt), completedAt: s.completedAt ? new Date(s.completedAt) : undefined };
+  const c: OwnWalletConversion = { ...s, createdAt: new Date(s.createdAt), deadline: new Date(s.deadline), completedAt: s.completedAt ? new Date(s.completedAt) : undefined };
   if (!c.completedAt) delete c.completedAt;
   return c;
 }
@@ -70,9 +72,26 @@ export function listConversions(storage: DepositStorage): OwnWalletConversion[] 
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
-const isActive = (c: OwnWalletConversion) => c.phase === "signing" || (c.phase !== "transfer_failed" && !isTerminal(c.phase));
+export function isConversionSettled(phase: OwnWalletConversion["phase"]): boolean {
+  return phase === "transfer_failed" || (phase !== "signing" && isTerminal(phase));
+}
 
-/** The conversion of this token still in progress, if any. */
-export function activeConversionFor(storage: DepositStorage, network: OwnWalletNetwork, symbol: string): OwnWalletConversion | undefined {
-  return listConversions(storage).find((c) => c.network === network && c.symbol === symbol && isActive(c));
+/**
+ * The conversion of this token still in progress, if any. One that never got a
+ * tx hash is abandoned past its deadline (closed tab, unknown error), so it
+ * stops blocking; with a hash the tracker resolves it.
+ */
+export function activeConversionFor(
+  storage: DepositStorage,
+  network: OwnWalletNetwork,
+  symbol: string,
+  now: Date,
+): OwnWalletConversion | undefined {
+  return listConversions(storage).find(
+    (c) =>
+      c.network === network &&
+      c.symbol === symbol &&
+      !isConversionSettled(c.phase) &&
+      (c.transferTxHash || now.getTime() <= c.deadline.getTime()),
+  );
 }
