@@ -1,4 +1,5 @@
 import { decodeFunctionData, erc20Abi, type Address, type Hex } from "viem";
+import { MIN_CONVERT_USD } from "@/lib/intents/own-wallet/balances";
 import { OWN_WALLET_TOKENS, ownWalletChain, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { GAS_CEILINGS, PIMLICO_PAYMASTER, callsOfUserOperation, type AaCall } from "./policy";
 
@@ -43,7 +44,10 @@ function erc20Call(call: AaCall) {
  * `transfer` of one allowed token, optionally after `approve(paymaster)` on
  * that same token (what withPaymasterApproval builds).
  */
-export function ownWalletOperation(callData: Hex, gas: OwnWalletGas): { mode: "sponsored" | "erc20"; token: Address; amount: bigint } | { problem: string } {
+export function ownWalletOperation(
+  callData: Hex,
+  gas: OwnWalletGas,
+): { mode: "sponsored" | "erc20"; token: Address; to: Address; amount: bigint } | { problem: string } {
   const calls = callsOfUserOperation(callData);
   if (!calls || calls.length === 0 || calls.length > 2) return { problem: "Unrecognized call" };
   if (calls.some((call) => call.value > 0n)) return { problem: "Value transfers are not sponsored" };
@@ -51,14 +55,25 @@ export function ownWalletOperation(callData: Hex, gas: OwnWalletGas): { mode: "s
   if (calls.some((call) => !same(call.to, token))) return { problem: "Contract not allowed" };
   const transfer = erc20Call(calls[calls.length - 1]);
   if (transfer?.functionName !== "transfer") return { problem: "Only a token transfer is allowed" };
-  const amount = transfer.args[1];
+  const [to, amount] = transfer.args;
   if (calls.length === 2) {
     const approval = erc20Call(calls[0]);
     if (approval?.functionName !== "approve" || !same(approval.args[0], PIMLICO_PAYMASTER)) return { problem: "Only the paymaster approval is allowed" };
   }
-  if (calls.length === 1 && gas.sponsoredTokens.some((t) => same(t, token))) return { mode: "sponsored", token, amount };
-  if (gas.gasTokens.some((t) => same(t, token))) return { mode: "erc20", token, amount };
+  if (calls.length === 1 && gas.sponsoredTokens.some((t) => same(t, token))) return { mode: "sponsored", token, to, amount };
+  if (gas.gasTokens.some((t) => same(t, token))) return { mode: "erc20", token, to, amount };
   return { problem: "Contract not allowed" };
+}
+
+/** Sponsored ops per user per day off Base: a conversion or return is one each. */
+export const SPONSORED_OPS_PER_DAY = 5;
+
+/** The smallest sponsored transfer: MIN_CONVERT_USD of a stablecoin (the only tokens sponsored). */
+export function sponsoredMinimum(token: Address): bigint | null {
+  const listed = Object.values(OWN_WALLET_TOKENS)
+    .flat()
+    .find((t) => t.address !== null && same(t.address, token));
+  return listed ? BigInt(MIN_CONVERT_USD) * 10n ** BigInt(listed.decimals) : null;
 }
 
 /** Which network /api/aa/rpc serves for its `?network=`: absent is Base; anything else needs the flag. */

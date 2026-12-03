@@ -1,6 +1,6 @@
 import { isAddress, isHex, type Address, type Hex } from "viem";
 import { gasModeFor, type FreeOpsStore } from "./gas-mode";
-import { OWN_WALLET_ERC20_CEILINGS, maxCostWei, ownWalletOperation, type OwnWalletGas } from "./own-wallet";
+import { OWN_WALLET_ERC20_CEILINGS, maxCostWei, ownWalletOperation, sponsoredMinimum, type OwnWalletGas } from "./own-wallet";
 import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isPayoutDetailsOnly, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
@@ -21,6 +21,8 @@ export interface OwnWalletAaProxyDeps extends AaProxyCommonDeps {
   policyId: string | null;
   /** The sender's on-chain balance of `token`. */
   balanceOf(token: Address, owner: Address): Promise<bigint>;
+  /** Takes one of the user's sponsored operations for today; false when none are left. */
+  sponsoredToday(userId: string): Promise<boolean>;
 }
 
 /** Base. */
@@ -117,6 +119,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
   if (!request) return rpcError(null, -32600, "Invalid request");
   if (!ALLOWED_AA_METHODS.has(request.method)) return rpcError(request.id, -32601, "Method not allowed");
   if ("ownWallet" in deps) return handleOwnWalletRpc(request, userId, deps);
+  if (request.method === "ruma_getSponsoredTokens") return rpcError(request.id, -32601, "Method not allowed");
 
   if (request.method === "ruma_getGasMode") {
     const sender = request.params?.[0];
@@ -205,22 +208,27 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
 
 /**
  * Why a sponsored own-wallet operation must not be sponsored: no policy, a
- * zero or unbacked transfer, or a cost over the cap. The stub comes before
- * the gas estimate, so only signed data and the send need the limits.
+ * transfer to itself, under the minimum or not of the whole balance, or a
+ * cost over the cap. The stub comes before the gas estimate, so only signed
+ * data and the send need the limits.
  */
 async function sponsoredProblem(
   method: string,
   op: Record<string, unknown>,
-  operation: { token: Address; amount: bigint },
+  operation: { token: Address; to: Address; amount: bigint },
   deps: OwnWalletAaProxyDeps,
 ): Promise<string | null> {
   if (deps.policyId === null) return "not sponsored on this network";
   if (operation.amount === 0n) return "empty transfer";
+  if (operation.to.toLowerCase() === (op.sender as string).toLowerCase()) return "transfer to itself";
+  const minimum = sponsoredMinimum(operation.token);
+  if (minimum === null || operation.amount < minimum) return "amount below the minimum";
   const cost = maxCostWei(op);
   if (cost === null ? method !== "pm_getPaymasterStubData" : cost > deps.ownWallet.sponsoredCostCapWei) {
     return cost === null ? "gas limits missing" : "cost too high";
   }
-  if ((await deps.balanceOf(operation.token, op.sender as Address)) < operation.amount) return "balance too low";
+  // Conversions and returns of a sponsored token always send all of it.
+  if ((await deps.balanceOf(operation.token, op.sender as Address)) !== operation.amount) return "must send the whole balance";
   return null;
 }
 
@@ -237,6 +245,11 @@ function contextToken(context: unknown): unknown {
 async function handleOwnWalletRpc(request: JsonRpcRequest, userId: string, deps: OwnWalletAaProxyDeps): Promise<unknown> {
   const gas = deps.ownWallet;
   const isGasToken = (token: unknown) => typeof token === "string" && gas.gasTokens.some((t) => t.toLowerCase() === token.toLowerCase());
+
+  // Which tokens' transfers this network sponsors, so the app knows before offering them.
+  if (request.method === "ruma_getSponsoredTokens") {
+    return { jsonrpc: "2.0" as const, id: request.id, result: { tokens: deps.policyId === null ? [] : gas.sponsoredTokens } };
+  }
 
   if (request.method === "ruma_getGasMode") {
     const sender = request.params?.[0];
@@ -278,6 +291,12 @@ async function handleOwnWalletRpc(request: JsonRpcRequest, userId: string, deps:
     }
     const delegation = await delegationProblem(op as Record<string, unknown>, deps).catch(() => "Could not check the wallet");
     if (delegation) return refused(request.id, delegation);
+    // Counted when signed data is handed out: that alone is enough to send.
+    if (sponsored && request.method === "pm_getPaymasterData") {
+      const allowed = await deps.sponsoredToday(userId).catch(() => null);
+      if (allowed === null) return refused(request.id, "could not check the daily limit");
+      if (!allowed) return refused(request.id, "daily limit reached");
+    }
 
     if (request.method === "eth_sendUserOperation") {
       const paid = paymasterModeOf(op as Record<string, unknown>);

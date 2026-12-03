@@ -443,7 +443,8 @@ describe("handleAaRpc on Arbitrum and Optimism", () => {
     const d: OwnWalletAaProxyDeps = {
       ownWallet: ownWalletGas(network),
       policyId: "sp_own",
-      balanceOf: vi.fn(async () => 10_000_000n),
+      balanceOf: vi.fn(async () => 1_000_000n),
+      sponsoredToday: vi.fn(async () => true),
       ownsWallet: vi.fn(async () => true),
       getCode: vi.fn(async () => DELEGATED_TO_SIMPLE_7702 as `0x${string}`),
       getNonce: vi.fn(async () => 7),
@@ -550,12 +551,61 @@ describe("handleAaRpc on Arbitrum and Optimism", () => {
     expect(d.forward).not.toHaveBeenCalled();
   });
 
-  it("refuses to sponsor a transfer above the sender's balance", async () => {
-    const { d } = ownDeps("op", { balanceOf: vi.fn(async () => 999_999n) });
-    expect(await handleAaRpc(pm(transferOf(OP_USDT0)), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: balance too low" } });
+  it.each([
+    ["above", 999_999n],
+    ["below", 2_000_000n],
+  ])("refuses to sponsor a transfer %s the sender's whole balance", async (_, balance) => {
+    const { d } = ownDeps("op", { balanceOf: vi.fn(async () => balance) });
+    expect(await handleAaRpc(pm(transferOf(OP_USDT0)), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: must send the whole balance" } });
     expect(await handleAaRpc(send(transferOf(OP_USDT0), "0x00aa"), "u1", d)).toMatchObject({ error: { code: -32001 } });
     expect(d.balanceOf).toHaveBeenCalledWith(OP_USDT0, USER_WALLET);
     expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("refuses to sponsor a transfer to the sender itself", async () => {
+    const { d } = ownDeps("op");
+    const toSelf = encodeFunctionData({
+      abi: SIMPLE_7702,
+      functionName: "execute",
+      args: [OP_USDT0, 0n, encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [USER_WALLET, 1_000_000n] })],
+    });
+    expect(await handleAaRpc(pm(toSelf), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: transfer to itself" } });
+    expect(await handleAaRpc(send(toSelf, "0x00aa"), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("refuses to sponsor a transfer under the $1 minimum, even of the whole balance", async () => {
+    const { d } = ownDeps("op", { balanceOf: vi.fn(async () => 999_999n) });
+    const small = transferAmount(OP_USDT0, 999_999n);
+    expect(await handleAaRpc(pm(small), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: amount below the minimum" } });
+    expect(await handleAaRpc(send(small, "0x00aa"), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("counts sponsored paymaster data against the daily cap, and refuses once it is reached", async () => {
+    const { d } = ownDeps("op", { sponsoredToday: vi.fn(async () => false) });
+    expect(await handleAaRpc(pm(transferOf(OP_USDT0)), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: daily limit reached" } });
+    expect(d.sponsoredToday).toHaveBeenCalledWith("u1");
+    // The stub signs nothing, and paid operations never count.
+    expect(await handleAaRpc(pm(transferOf(OP_USDT0), {}, "pm_getPaymasterStubData"), "u1", d)).toMatchObject({ result: "ok" });
+    expect(await handleAaRpc(pm(paidTransferOf(OP_USDT)), "u1", d)).toMatchObject({ result: "ok" });
+    expect(d.sponsoredToday).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses sponsored paymaster data when the daily cap cannot be checked", async () => {
+    const { d } = ownDeps("op", { sponsoredToday: vi.fn(async () => Promise.reject(new Error("redis down"))) });
+    expect(await handleAaRpc(pm(transferOf(OP_USDT0)), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: could not check the daily limit" } });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("tells the app which tokens it sponsors, none without a policy, and never on Base", async () => {
+    const ask = { jsonrpc: "2.0" as const, id: 45, method: "ruma_getSponsoredTokens" };
+    expect(await handleAaRpc(ask, "u1", ownDeps("op").d)).toEqual({ jsonrpc: "2.0", id: 45, result: { tokens: [OP_USDT0] } });
+    expect(await handleAaRpc(ask, "u1", ownDeps("arb").d)).toEqual({ jsonrpc: "2.0", id: 45, result: { tokens: [] } });
+    expect(await handleAaRpc(ask, "u1", ownDeps("op", { policyId: null }).d)).toEqual({ jsonrpc: "2.0", id: 45, result: { tokens: [] } });
+    const base = deps();
+    expect(await handleAaRpc(ask, "u1", base)).toMatchObject({ error: { code: -32601 } });
+    expect(base.forward).not.toHaveBeenCalled();
   });
 
   it("refuses to sponsor an operation that could cost more than the cap", async () => {

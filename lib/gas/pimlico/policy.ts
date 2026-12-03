@@ -22,6 +22,7 @@ export const ALLOWED_AA_METHODS: ReadonlySet<string> = new Set([
   "pimlico_getTokenQuotes",
   // Answered by the proxy itself, never forwarded.
   "ruma_getGasMode",
+  "ruma_getSponsoredTokens",
 ]);
 
 /** Methods that carry a user operation (`params[0]`) the proxy must check before forwarding. */

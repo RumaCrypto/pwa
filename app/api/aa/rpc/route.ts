@@ -3,10 +3,10 @@ import { erc20Abi, type Address } from "viem";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
 import { getFreeOpsStore, readFreeSponsoredOps } from "@/lib/gas/pimlico/gas-mode";
-import { aaNetworkFrom, ownWalletGas } from "@/lib/gas/pimlico/own-wallet";
+import { SPONSORED_OPS_PER_DAY, aaNetworkFrom, ownWalletGas } from "@/lib/gas/pimlico/own-wallet";
 import { allowedTargets, diamondAddress } from "@/lib/gas/pimlico/policy";
 import { handleAaRpc, type AaProxyDeps, type JsonRpcRequest, type OwnWalletAaProxyDeps } from "@/lib/gas/pimlico/proxy-handler";
-import { buildLimiter, guardRequest, readGuardConfig, type Limiter } from "@/lib/intents/guard";
+import { buildLimiter, guardRequest, readGuardConfig, redisCredentials, type Limiter } from "@/lib/intents/guard";
 import { userOwnsEmbeddedWallet, verifyPrivyToken } from "@/lib/intents/privy-server";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import { baseClient, ownWalletClient } from "@/lib/viem";
@@ -24,6 +24,14 @@ const FORWARD_TIMEOUT_MS = 20_000;
 
 let limiter: Promise<Limiter> | undefined;
 let receiptLimiter: Promise<Limiter> | undefined;
+let sponsoredLimiter: Promise<Limiter> | undefined;
+
+/** Per-user daily cap on sponsored ops off Base; without Redis in production nothing is sponsored. */
+async function sponsoredToday(userId: string): Promise<boolean> {
+  if (!redisCredentials() && process.env.VERCEL_ENV === "production") return false;
+  sponsoredLimiter ??= buildLimiter({ limit: SPONSORED_OPS_PER_DAY, windowMs: 24 * 60 * 60 * 1000 });
+  return (await sponsoredLimiter)(`aa-sponsored-day:${userId}`);
+}
 
 /**
  * Ruma's bundler and paymaster endpoint: the client's account-abstraction
@@ -98,6 +106,7 @@ export async function POST(request: NextRequest) {
           policyId: ownWalletPolicyId,
           balanceOf: (token: Address, owner: Address) =>
             ownWalletClient(network).readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
+          sponsoredToday,
         };
   const response = await handleAaRpc(body, caller.userId!, deps);
   // Refusals answer 200 with a JSON-RPC error; log them so a failed send can be traced.

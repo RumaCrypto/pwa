@@ -42,12 +42,12 @@ describe("ownWalletOperation", () => {
   const opt = ownWalletGas("op");
 
   it("pays a transfer of a gas token in that token, with or without the paymaster approval", () => {
-    expect(ownWalletOperation(op(transfer(ARB_USDC)), arb)).toEqual({ mode: "erc20", token: ARB_USDC, amount: 1_000_000n });
-    expect(ownWalletOperation(op(approve(ARB_USDT0), transfer(ARB_USDT0)), arb)).toEqual({ mode: "erc20", token: ARB_USDT0, amount: 1_000_000n });
+    expect(ownWalletOperation(op(transfer(ARB_USDC)), arb)).toEqual({ mode: "erc20", token: ARB_USDC, to: RECIPIENT, amount: 1_000_000n });
+    expect(ownWalletOperation(op(approve(ARB_USDT0), transfer(ARB_USDT0)), arb)).toEqual({ mode: "erc20", token: ARB_USDT0, to: RECIPIENT, amount: 1_000_000n });
   });
 
   it("sponsors a single transfer of a token Pimlico cannot charge in", () => {
-    expect(ownWalletOperation(op(transfer(OP_USDT0)), opt)).toEqual({ mode: "sponsored", token: OP_USDT0, amount: 1_000_000n });
+    expect(ownWalletOperation(op(transfer(OP_USDT0)), opt)).toEqual({ mode: "sponsored", token: OP_USDT0, to: RECIPIENT, amount: 1_000_000n });
   });
 
   it("refuses an approval next to a sponsored token's transfer", () => {
