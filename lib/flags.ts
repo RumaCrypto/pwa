@@ -16,6 +16,8 @@ export interface Flags {
    * Upstash Redis in production for the free-operation counter.
    */
   gasPimlico: boolean;
+  /** Deposits from Arbitrum and Optimism into the user's own wallet, converted to USDC on Base. */
+  ownWalletDeposits: boolean;
 }
 
 export const FLAGS: Flags = {
@@ -23,4 +25,5 @@ export const FLAGS: Flags = {
   card: process.env.NEXT_PUBLIC_FEATURE_CARD === "true",
   multichainDeposits: process.env.NEXT_PUBLIC_FEATURE_MULTICHAIN_DEPOSITS === "true",
   gasPimlico: process.env.NEXT_PUBLIC_FEATURE_PIMLICO === "true",
+  ownWalletDeposits: process.env.NEXT_PUBLIC_FEATURE_OWN_WALLET_DEPOSITS === "true",
 };
