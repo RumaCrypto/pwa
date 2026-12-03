@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NETWORKS, assetsForNetwork, findNetwork, isNetworkId, withdrawAssetsForNetwork, allWithdrawAssets, tokenList, type IntentsToken } from "./networks";
+import { DEPOSIT_NETWORKS, NETWORKS, acceptsDeposits, assetsForNetwork, isOpenDepositAsset, findNetwork, isNetworkId, withdrawAssetsForNetwork, allWithdrawAssets, tokenList, type IntentsToken } from "./networks";
 
 const token = (blockchain: string, symbol: string, assetId: string, decimals = 6): IntentsToken => ({
   assetId,
@@ -38,6 +38,32 @@ describe("network catalogue", () => {
 
   it("finds a network by id", () => {
     expect(findNetwork("btc").name).toBe("Bitcoin");
+  });
+});
+
+describe("paused deposit networks", () => {
+  it("takes deposits only on Ethereum, Tron and NEAR", () => {
+    expect(DEPOSIT_NETWORKS.map((n) => n.id)).toEqual(["eth", "tron", "near"]);
+    expect(acceptsDeposits("op")).toBe(false);
+    expect(acceptsDeposits("arb")).toBe(false);
+    expect(acceptsDeposits("btc")).toBe(false);
+  });
+
+  it("accepts an offered asset of an open network", () => {
+    expect(isOpenDepositAsset(TOKENS, "nep141:eth-0xdac17f958d2ee523a2206206994597c13d831ec7.omft.near")).toBe(true);
+    expect(isOpenDepositAsset(TOKENS, "nep141:tron.omft.near")).toBe(true);
+  });
+
+  it("refuses assets of paused networks, unoffered assets and unknown ids", () => {
+    expect(isOpenDepositAsset(TOKENS, "nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near")).toBe(false);
+    expect(isOpenDepositAsset(TOKENS, "nep141:btc.omft.near")).toBe(false);
+    expect(isOpenDepositAsset(TOKENS, "nep141:eth-0x6982508145454ce325ddbe47a25d4ec3d2311933.omft.near")).toBe(false);
+    expect(isOpenDepositAsset(TOKENS, "nep141:nbtc.bridge.near")).toBe(false);
+    expect(isOpenDepositAsset(TOKENS, "nep245:v2_1.omni.hot.tg:10_2R1RXDBxCyJTeMEsdXydh7xsHmz")).toBe(false);
+  });
+
+  it("still lets every network be withdrawn to", () => {
+    expect(new Set(allWithdrawAssets(TOKENS).map((a) => a.network))).toEqual(new Set(["eth", "arb", "tron", "btc", "near"]));
   });
 });
 

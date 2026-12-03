@@ -21,6 +21,15 @@ export const NETWORKS: readonly Network[] = [
   { id: "near", name: "NEAR", logo: "/networks/near.svg" },
 ];
 
+/** Arbitrum, Optimism and Bitcoin paused: a USDT0 deposit on Optimism was lost as a wrong asset. */
+const OPEN_DEPOSIT_NETWORKS: ReadonlySet<NetworkId> = new Set<NetworkId>(["eth", "tron", "near"]);
+
+export const DEPOSIT_NETWORKS: readonly Network[] = NETWORKS.filter((network) => OPEN_DEPOSIT_NETWORKS.has(network.id));
+
+export function acceptsDeposits(network: NetworkId): boolean {
+  return OPEN_DEPOSIT_NETWORKS.has(network);
+}
+
 export const BASE_NETWORK = { id: "base", name: "Base", logo: "/networks/base.svg" } as const;
 
 /** Native USDC on Base, as NEAR Intents names it. Every deposit settles here. */
@@ -113,6 +122,11 @@ export function assetsForNetwork(tokens: readonly IntentsToken[], network: Netwo
     decimals: token.decimals,
     priceUsd: token.price,
   }));
+}
+
+/** Whether we offer this asset for deposits on an open network. */
+export function isOpenDepositAsset(tokens: readonly IntentsToken[], assetId: string): boolean {
+  return DEPOSIT_NETWORKS.some((network) => assetsForNetwork(tokens, network.id).some((asset) => asset.assetId === assetId));
 }
 
 /** The deposit symbols a network offers, as shown, without needing the token list. */
