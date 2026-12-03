@@ -60,7 +60,7 @@ const EIP7702_FACTORY_MARKERS = new Set(["0x770200000000000000000000000000000000
 const BASE_CHAIN_ID = 8453;
 
 /** Ceilings well above what Ruma's calls use, so an attacker cannot inflate a sponsored op's cost. */
-const GAS_CEILINGS: Record<string, bigint> = {
+export const GAS_CEILINGS: Readonly<Record<string, bigint>> = {
   callGasLimit: 3_000_000n,
   verificationGasLimit: 600_000n,
   preVerificationGas: 2_000_000n,
@@ -173,7 +173,13 @@ const quantity = (value: unknown): bigint | null => {
  * within ceilings. Without this, the callData check would mean nothing: a
  * sender running its own code could make `execute()` do anything.
  */
-export function userOperationShapeProblem(op: Record<string, unknown>, entryPoint: unknown, chainId?: number): string | null {
+export function userOperationShapeProblem(
+  op: Record<string, unknown>,
+  entryPoint: unknown,
+  chainId?: number,
+  /** Per-network overrides of GAS_CEILINGS. */
+  ceilings: Partial<Record<string, bigint>> = {},
+): string | null {
   if (typeof entryPoint !== "string" || entryPoint.toLowerCase() !== ENTRY_POINT_08.toLowerCase()) return "Entry point not allowed";
 
   const factory = op.factory;
@@ -193,7 +199,7 @@ export function userOperationShapeProblem(op: Record<string, unknown>, entryPoin
     if (!toSimple || !allowed) return "Delegation not allowed";
   }
 
-  for (const [field, ceiling] of Object.entries(GAS_CEILINGS)) {
+  for (const [field, ceiling] of Object.entries({ ...GAS_CEILINGS, ...ceilings }) as [string, bigint][]) {
     if (op[field] === undefined) continue;
     const value = quantity(op[field]);
     if (value === null || value > ceiling) return "Gas limits too high";

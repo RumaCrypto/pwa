@@ -156,6 +156,12 @@ describe("userOperationShapeProblem", () => {
     expect(userOperationShapeProblem(op({ eip7702Auth: auth }), EP08)).toBe("Delegation not allowed");
   });
 
+  it("takes per-network ceilings, keeping Base's by default", () => {
+    expect(userOperationShapeProblem(op({ preVerificationGas: "0x4c4b40" }), EP08)).toBe("Gas limits too high"); // 5M
+    expect(userOperationShapeProblem(op({ preVerificationGas: "0x4c4b40" }), EP08, 10, { preVerificationGas: 10_000_000n })).toBeNull();
+    expect(userOperationShapeProblem(op({ preVerificationGas: "0x989681" }), EP08, 10, { preVerificationGas: 10_000_000n })).toBe("Gas limits too high");
+  });
+
   it("refuses inflated gas limits and fees", () => {
     expect(userOperationShapeProblem(op({ callGasLimit: "0x989680" }), EP08)).toBe("Gas limits too high"); // 10M
     expect(userOperationShapeProblem(op({ maxFeePerGas: "0x3b9aca01" }), EP08)).toBe("Fees too high"); // > 1 gwei

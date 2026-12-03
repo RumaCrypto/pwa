@@ -425,6 +425,7 @@ describe("handleAaRpc", () => {
 describe("handleAaRpc on Arbitrum and Optimism", () => {
   const ARB_USDC = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" as Address;
   const OP_USDT0 = "0x01bFF41798a0BcF287b996046Ca68b395DbC1071" as Address;
+  const OP_USDT = "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58" as Address;
   const RECIPIENT = "0x2222222222222222222222222222222222222222" as Address;
   const transferData = encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [RECIPIENT, 1_000_000n] });
   const approveData = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PIMLICO_PAYMASTER, 5_000n] });
@@ -441,7 +442,8 @@ describe("handleAaRpc on Arbitrum and Optimism", () => {
     const freeOps = createMemoryFreeOps();
     const d: OwnWalletAaProxyDeps = {
       ownWallet: ownWalletGas(network),
-      policyId: "sp_real",
+      policyId: "sp_own",
+      balanceOf: vi.fn(async () => 10_000_000n),
       ownsWallet: vi.fn(async () => true),
       getCode: vi.fn(async () => DELEGATED_TO_SIMPLE_7702 as `0x${string}`),
       getNonce: vi.fn(async () => 7),
@@ -452,17 +454,25 @@ describe("handleAaRpc on Arbitrum and Optimism", () => {
   }
   const modeFor = (d: OwnWalletAaProxyDeps, callData?: string) =>
     handleAaRpc({ jsonrpc: "2.0", id: 40, method: "ruma_getGasMode", params: callData ? [USER_WALLET, callData] : [USER_WALLET] }, "u1", d);
-  const pm = (callData: string, context: unknown = {}, method = "pm_getPaymasterData") => ({
+  const pm = (callData: string, context: unknown = {}, method = "pm_getPaymasterData", gas: Record<string, string> = GAS) => ({
     jsonrpc: "2.0" as const,
     id: 41,
     method,
-    params: [userOp(callData as `0x${string}`), ENTRY_POINT, "0xa4b1", context],
+    params: [{ ...userOp(callData as `0x${string}`), ...gas }, ENTRY_POINT, "0xa4b1", context],
   });
-  const send = (callData: string, paymasterData = "0x02aa") => ({
+  const transferAmount = (token: Address, amount: bigint) =>
+    encodeFunctionData({
+      abi: SIMPLE_7702,
+      functionName: "execute",
+      args: [token, 0n, encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [RECIPIENT, amount] })],
+    });
+  // Optimism-like gas: 0.001 gwei, ~400k gas in all.
+  const GAS = { callGasLimit: "0x186a0", verificationGasLimit: "0x186a0", preVerificationGas: "0x186a0", maxFeePerGas: "0xf4240", maxPriorityFeePerGas: "0xf4240" };
+  const send = (callData: string, paymasterData = "0x02aa", gas: Record<string, string> = GAS) => ({
     jsonrpc: "2.0" as const,
     id: 42,
     method: "eth_sendUserOperation",
-    params: [{ ...userOp(callData as `0x${string}`), paymaster: PIMLICO_PAYMASTER, paymasterData }, ENTRY_POINT],
+    params: [{ ...userOp(callData as `0x${string}`), ...gas, paymaster: PIMLICO_PAYMASTER, paymasterData }, ENTRY_POINT],
   });
   const sentCtx = (d: OwnWalletAaProxyDeps) => (vi.mocked(d.forward).mock.calls.at(-1)![0].params as unknown[])[3];
 
@@ -512,7 +522,7 @@ describe("handleAaRpc on Arbitrum and Optimism", () => {
     const { d, freeOps } = ownDeps("op");
     expect(await modeFor(d, transferOf(OP_USDT0))).toEqual({ jsonrpc: "2.0", id: 40, result: { mode: "sponsored" } });
     await handleAaRpc(pm(transferOf(OP_USDT0)), "u1", d);
-    expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
+    expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_own" });
     expect(await handleAaRpc(send(transferOf(OP_USDT0), "0x00aa"), "u1", d)).toMatchObject({ result: "ok" });
     expect(await freeOps.used("u1")).toBe(0);
     expect(await freeOps.issued("u1")).toBe(0);
@@ -529,5 +539,57 @@ describe("handleAaRpc on Arbitrum and Optimism", () => {
     const auth = { address: SIMPLE_7702_IMPLEMENTATION, chainId: "0x2105", nonce: "0x7", r: "0x1", s: "0x1", yParity: "0x0" };
     const body = { jsonrpc: "2.0" as const, id: 44, method: "pm_getPaymasterStubData", params: [{ ...userOp(paidTransferOf(ARB_USDC)), eip7702Auth: auth }, ENTRY_POINT, "0xa4b1", {}] };
     expect(await handleAaRpc(body, "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: Delegation not allowed" } });
+  });
+
+  it("refuses to sponsor a zero-amount transfer", async () => {
+    const { d } = ownDeps("op");
+    const zero = transferAmount(OP_USDT0, 0n);
+    expect(await modeFor(d, zero)).toEqual({ jsonrpc: "2.0", id: 40, result: { mode: "erc20" } });
+    expect(await handleAaRpc(pm(zero), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(await handleAaRpc(send(zero, "0x00aa"), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("refuses to sponsor a transfer above the sender's balance", async () => {
+    const { d } = ownDeps("op", { balanceOf: vi.fn(async () => 999_999n) });
+    expect(await handleAaRpc(pm(transferOf(OP_USDT0)), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: balance too low" } });
+    expect(await handleAaRpc(send(transferOf(OP_USDT0), "0x00aa"), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(d.balanceOf).toHaveBeenCalledWith(OP_USDT0, USER_WALLET);
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("refuses to sponsor an operation that could cost more than the cap", async () => {
+    const { d } = ownDeps("op");
+    // ~0.0003 ETH: 300k gas × 1 gwei.
+    const dear = { ...GAS, maxFeePerGas: "0x3b9aca00" };
+    expect(await handleAaRpc(pm(transferOf(OP_USDT0), {}, "pm_getPaymasterData", dear), "u1", d)).toMatchObject({
+      error: { code: -32001, message: "Sponsorship refused: cost too high" },
+    });
+    expect(await handleAaRpc(send(transferOf(OP_USDT0), "0x00aa", dear), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("needs gas limits and fees before signing sponsored paymaster data", async () => {
+    const { d } = ownDeps("op");
+    expect(await handleAaRpc(pm(transferOf(OP_USDT0), {}, "pm_getPaymasterData", {}), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    // The stub comes before the estimate, so it has none yet.
+    expect(await handleAaRpc(pm(transferOf(OP_USDT0), {}, "pm_getPaymasterStubData", {}), "u1", d)).toMatchObject({ result: "ok" });
+  });
+
+  it("sponsors nothing off Base without an own-wallet policy", async () => {
+    const { d } = ownDeps("op", { policyId: null });
+    expect(await modeFor(d, transferOf(OP_USDT0))).toEqual({ jsonrpc: "2.0", id: 40, result: { mode: "erc20" } });
+    expect(await handleAaRpc(pm(transferOf(OP_USDT0)), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(await handleAaRpc(send(transferOf(OP_USDT0), "0x00aa"), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(d.forward).not.toHaveBeenCalled();
+    // Paid operations still go through.
+    expect(await handleAaRpc(pm(paidTransferOf(OP_USDT)), "u1", d)).toMatchObject({ result: "ok" });
+  });
+
+  it("accepts an erc20 operation with a large L1-data preVerificationGas, but not a sponsored one", async () => {
+    const { d } = ownDeps("op");
+    const l1Heavy = { ...GAS, preVerificationGas: "0x4c4b40" }; // 5M
+    expect(await handleAaRpc(send(paidTransferOf(OP_USDT), "0x02aa", l1Heavy), "u1", d)).toMatchObject({ result: "ok" });
+    expect(await handleAaRpc(send(transferOf(OP_USDT0), "0x00aa", l1Heavy), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: Gas limits too high" } });
   });
 });

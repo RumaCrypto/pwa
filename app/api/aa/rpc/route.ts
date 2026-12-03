@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { Address } from "viem";
+import { erc20Abi, type Address } from "viem";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
 import { getFreeOpsStore, readFreeSponsoredOps } from "@/lib/gas/pimlico/gas-mode";
@@ -40,7 +40,9 @@ export async function POST(request: NextRequest) {
 
   const apiKey = process.env.PIMLICO_API_KEY;
   const policyId = process.env.PIMLICO_SPONSORSHIP_POLICY_ID;
-  if (!apiKey || !policyId || !process.env.PRIVY_APP_SECRET || !process.env.NEXT_PUBLIC_PRIVY_APP_ID) {
+  // Off Base only its own policy, never Base's; unset sponsors nothing there.
+  const ownWalletPolicyId = process.env.PIMLICO_OWN_WALLET_POLICY_ID?.trim() || null;
+  if (!apiKey || (network === "base" && !policyId) || !process.env.PRIVY_APP_SECRET || !process.env.NEXT_PUBLIC_PRIVY_APP_ID) {
     return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
   }
 
@@ -66,7 +68,6 @@ export async function POST(request: NextRequest) {
   const pimlicoUrl = `https://api.pimlico.io/v2/${chainId}/rpc?apikey=${apiKey}`;
   const client = network === "base" ? baseClient : ownWalletClient(network);
   const common = {
-    policyId,
     ownsWallet: userOwnsEmbeddedWallet,
     getCode: (address: Address) => client.getCode({ address }),
     getNonce: (address: Address) => client.getTransactionCount({ address }),
@@ -84,13 +85,20 @@ export async function POST(request: NextRequest) {
     network === "base"
       ? {
           ...common,
+          policyId: policyId!,
           targets: allowedTargets(),
           diamond: diamondAddress(),
           freeOps: freeOps!,
           freeOpsLimit: readFreeSponsoredOps(),
           token: USDC_ADDRESS_BASE,
         }
-      : { ...common, ownWallet: ownWalletGas(network) };
+      : {
+          ...common,
+          ownWallet: ownWalletGas(network),
+          policyId: ownWalletPolicyId,
+          balanceOf: (token: Address, owner: Address) =>
+            ownWalletClient(network).readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
+        };
   const response = await handleAaRpc(body, caller.userId!, deps);
   // Refusals answer 200 with a JSON-RPC error; log them so a failed send can be traced.
   const failure = (response as { error?: { code?: unknown; message?: unknown } } | null)?.error;

@@ -1,13 +1,11 @@
 import { isAddress, isHex, type Address, type Hex } from "viem";
 import { gasModeFor, type FreeOpsStore } from "./gas-mode";
-import { ownWalletOperation, type OwnWalletGas } from "./own-wallet";
+import { OWN_WALLET_ERC20_CEILINGS, maxCostWei, ownWalletOperation, type OwnWalletGas } from "./own-wallet";
 import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isPayoutDetailsOnly, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
 
 interface AaProxyCommonDeps {
-  /** Ruma's Pimlico sponsorship policy; used for a user's free operations, whatever the client sends. */
-  policyId: string;
   /** Whether `address` is the caller's Privy embedded wallet. */
   ownsWallet(userId: string, address: string): Promise<boolean>;
   getCode(address: Address): Promise<Hex | undefined>;
@@ -19,10 +17,16 @@ interface AaProxyCommonDeps {
 /** Arbitrum or Optimism: own-wallet transfers only, no free operations. */
 export interface OwnWalletAaProxyDeps extends AaProxyCommonDeps {
   ownWallet: OwnWalletGas;
+  /** PIMLICO_OWN_WALLET_POLICY_ID, never Base's; null sponsors nothing. */
+  policyId: string | null;
+  /** The sender's on-chain balance of `token`. */
+  balanceOf(token: Address, owner: Address): Promise<bigint>;
 }
 
 /** Base. */
 export interface AaProxyDeps extends AaProxyCommonDeps {
+  /** Ruma's Pimlico sponsorship policy; used for a user's free operations, whatever the client sends. */
+  policyId: string;
   /** Contracts a sponsored call may target. */
   targets: Address[];
   /** p2p.me's diamond: its payout-details call is always sponsored (see isPayoutDetailsOnly). */
@@ -199,6 +203,27 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
   }
 }
 
+/**
+ * Why a sponsored own-wallet operation must not be sponsored: no policy, a
+ * zero or unbacked transfer, or a cost over the cap. The stub comes before
+ * the gas estimate, so only signed data and the send need the limits.
+ */
+async function sponsoredProblem(
+  method: string,
+  op: Record<string, unknown>,
+  operation: { token: Address; amount: bigint },
+  deps: OwnWalletAaProxyDeps,
+): Promise<string | null> {
+  if (deps.policyId === null) return "not sponsored on this network";
+  if (operation.amount === 0n) return "empty transfer";
+  const cost = maxCostWei(op);
+  if (cost === null ? method !== "pm_getPaymasterStubData" : cost > deps.ownWallet.sponsoredCostCapWei) {
+    return cost === null ? "gas limits missing" : "cost too high";
+  }
+  if ((await deps.balanceOf(operation.token, op.sender as Address)) < operation.amount) return "balance too low";
+  return null;
+}
+
 /** The token a client named in its paymaster context, undefined when it named none. */
 function contextToken(context: unknown): unknown {
   return context && typeof context === "object" ? (context as { token?: unknown }).token : undefined;
@@ -220,7 +245,8 @@ async function handleOwnWalletRpc(request: JsonRpcRequest, userId: string, deps:
     if (callData !== undefined && (typeof callData !== "string" || !isHex(callData))) return rpcError(request.id, -32602, "Invalid call data");
     if (!(await deps.ownsWallet(userId, sender))) return refused(request.id, "not your wallet");
     const operation = callData === undefined ? null : ownWalletOperation(callData, gas);
-    const mode = operation && "mode" in operation && operation.mode === "sponsored" ? "sponsored" : "erc20";
+    const sponsorable = deps.policyId !== null && operation !== null && "mode" in operation && operation.mode === "sponsored" && operation.amount > 0n;
+    const mode = sponsorable ? "sponsored" : "erc20";
     return { jsonrpc: "2.0" as const, id: request.id, result: { mode } };
   }
 
@@ -240,17 +266,23 @@ async function handleOwnWalletRpc(request: JsonRpcRequest, userId: string, deps:
       return rpcError(request.id, -32602, "Invalid user operation");
     }
     if (!(await deps.ownsWallet(userId, op.sender))) return refused(request.id, "not your wallet");
-    const shape = userOperationShapeProblem(op as Record<string, unknown>, request.params?.[1], gas.chainId);
-    if (shape) return refused(request.id, shape);
     const operation = ownWalletOperation(op.callData, gas);
     if ("problem" in operation) return refused(request.id, operation.problem);
+    const sponsored = operation.mode === "sponsored";
+    const ceilings = sponsored ? {} : OWN_WALLET_ERC20_CEILINGS;
+    const shape = userOperationShapeProblem(op as Record<string, unknown>, request.params?.[1], gas.chainId, ceilings);
+    if (shape) return refused(request.id, shape);
+    if (sponsored) {
+      const problem = await sponsoredProblem(request.method, op as Record<string, unknown>, operation, deps).catch(() => "Could not check the balance");
+      if (problem) return refused(request.id, problem);
+    }
     const delegation = await delegationProblem(op as Record<string, unknown>, deps).catch(() => "Could not check the wallet");
     if (delegation) return refused(request.id, delegation);
 
     if (request.method === "eth_sendUserOperation") {
       const paid = paymasterModeOf(op as Record<string, unknown>);
       if (paid === "unknown") return refused(request.id, "unsupported paymaster");
-      if (paid === "sponsored" && operation.mode !== "sponsored") return refused(request.id, "not sponsored");
+      if (paid === "sponsored" && !sponsored) return refused(request.id, "not sponsored");
     }
     if (PAYMASTER_METHODS.has(request.method)) {
       const params = [...(request.params ?? [])];
@@ -259,7 +291,7 @@ async function handleOwnWalletRpc(request: JsonRpcRequest, userId: string, deps:
       if (asked !== undefined && (typeof asked !== "string" || asked.toLowerCase() !== operation.token.toLowerCase())) {
         return refused(request.id, "gas token must be the token sent");
       }
-      params[CONTEXT_PARAM] = operation.mode === "sponsored" ? { sponsorshipPolicyId: deps.policyId } : { token: operation.token };
+      params[CONTEXT_PARAM] = sponsored ? { sponsorshipPolicyId: deps.policyId } : { token: operation.token };
       forwarded = { ...request, params };
     }
   }
