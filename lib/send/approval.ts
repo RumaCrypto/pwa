@@ -1,4 +1,4 @@
-import type { ExecuteBase, OrdersClient } from "@p2pdotme/sdk/orders";
+import type { ExecuteBase, FeeConfig, OrdersClient } from "@p2pdotme/sdk/orders";
 import type { CurrencyCode as SdkCurrencyCode } from "@p2pdotme/sdk/country";
 import type { Address, WalletClient } from "viem";
 import { USDC_DECIMALS } from "@/lib/usdc";
@@ -31,6 +31,54 @@ export interface EnsureAllowanceParams {
 
 /** The SDK bundles its own viem; same seam as the order-execution modules. */
 const toSdkWalletClient = (client: WalletClient) => client as unknown as ExecuteBase["walletClient"];
+
+/** The order types that pull USDC from the user, by the diamond's numeric code. */
+export type PullOrderType = 1 | 2;
+
+/**
+ * What the diamond will pull for a SELL (1) or PAY (2) order of `usdcAmount`:
+ * the amount itself plus, for an order at or below the currency's
+ * `smallOrderThreshold`, the small-order fixed fee (0.05 USDC in ARS). The
+ * pull happens in `setSellOrderUpiWithFiat`, which cancels the order instead
+ * of reverting when the allowance falls short.
+ */
+export function expectedPull(usdcAmount: bigint, orderType: PullOrderType, fees: FeeConfig | null): bigint {
+  if (!fees || usdcAmount > fees.smallOrderThreshold) return usdcAmount;
+  return usdcAmount + (orderType === 1 ? fees.smallOrderFixedFeeSell : fees.smallOrderFixedFeePay);
+}
+
+/**
+ * Approves (if needed) what a not-yet-placed order will pull, fee included.
+ * When the fee config cannot be read it falls back to the bare amount;
+ * `ensureAllowanceForPlacedOrder` tops it up before the pull.
+ */
+export async function ensureAllowanceBeforePlacing(
+  params: EnsureAllowanceParams & { orderType: PullOrderType },
+  deps: { profile: Pick<typeof p2pProfile, "getUsdcAllowance" | "getTxLimits"> } = { profile: p2pProfile },
+): Promise<void> {
+  const fees = await params.orders.getFeeConfig({ currency: params.currency });
+  const usdcAmount = expectedPull(params.usdcAmount, params.orderType, fees.isOk() ? fees.value : null);
+  await ensureUsdcAllowance({ ...params, usdcAmount }, deps);
+}
+
+/**
+ * Reads the placed order on-chain and makes sure the diamond can pull its
+ * `actualUsdcAmount` (amount + small-order fee) — the exact figure
+ * `setSellOrderUpiWithFiat` takes. Call it right before that call.
+ */
+export async function ensureAllowanceForPlacedOrder(
+  { orders, walletClient, orderId }: { orders: OrdersClient; walletClient: WalletClient; orderId: bigint },
+  deps: { profile: Pick<typeof p2pProfile, "getUsdcAllowance" | "getTxLimits"> } = { profile: p2pProfile },
+): Promise<void> {
+  const order = await orders.getOrder({ orderId });
+  if (order.isErr()) throw order.error;
+  const { user, currency, actualUsdcAmount } = order.value;
+  if (actualUsdcAmount <= 0n) throw new Error(`Order ${orderId} has no USDC amount to approve`);
+  await ensureUsdcAllowance(
+    { orders, walletClient, userAddress: user, currency: currency as SdkCurrencyCode, usdcAmount: actualUsdcAmount },
+    deps,
+  );
+}
 
 /** Approves the diamond (see `approvalAmount`) only when the current allowance cannot cover `usdcAmount`. */
 export async function ensureUsdcAllowance(

@@ -4,10 +4,10 @@ import { isAddress, type Address, type WalletClient } from "viem";
 import { base } from "viem/chains";
 
 import { USDC_ADDRESS_BASE, erc20TransferAbi } from "@/lib/usdc";
-import { ensureUsdcAllowance } from "./approval";
+import { ensureAllowanceBeforePlacing, ensureAllowanceForPlacedOrder } from "./approval";
 
 /** Numeric order-type codes the diamond contract expects. Sell is the only one this app places. */
-const SELL_ORDER_TYPE = 1;
+const SELL_ORDER_TYPE = 1 as const;
 
 /**
  * The SDK bundles its own pinned `viem` (2.47.6); pwa depends on a newer
@@ -37,8 +37,9 @@ export interface PlaceSellOrderResult {
 }
 
 /**
- * Approves the diamond if the current allowance falls short (up to the
- * user's sell limit, see `ensureUsdcAllowance`), then places the sell order. `recipientAddr` is the user's own
+ * Approves the diamond if the current allowance cannot cover the order plus
+ * its small-order fee (up to the user's sell limit, see
+ * `ensureAllowanceBeforePlacing`), then places the sell order. `recipientAddr` is the user's own
  * address — the contact's actual payout details aren't known on-chain yet;
  * they're attached later via `submitPayoutAddress` once a merchant accepts.
  */
@@ -50,7 +51,7 @@ export async function placeSellOrder({
   usdcAmount,
   fiatAmount,
 }: PlaceSellOrderParams): Promise<PlaceSellOrderResult> {
-  await ensureUsdcAllowance({ orders, walletClient, userAddress, currency, usdcAmount });
+  await ensureAllowanceBeforePlacing({ orders, walletClient, userAddress, currency, usdcAmount, orderType: SELL_ORDER_TYPE });
 
   const placeResult = await orders.placeOrder.execute({
     orderType: SELL_ORDER_TYPE,
@@ -77,15 +78,18 @@ export interface SubmitPayoutAddressParams {
   orderId: bigint;
   /** The accepted merchant's public key, from `Order.pubkey`. */
   merchantPublicKey: string;
-  /** Currrent order's fiat amount to pin the order to; `0n` (default) keeps the order as placed. */
-  updatedFiatAmount?: bigint;
   /** The contact's payout reference (Pix key, Nequi phone, bank account, ...). */
   paymentAddress: string;
 }
 
 /**
  * Publishes the contact's payout reference on the order, so the merchant
- * knows where to send the fiat. The SDK encrypts it for the accepted
+ * knows where to send the fiat. This is the call that pulls the USDC —
+ * `actualUsdcAmount`, which includes the small-order fee — and the diamond
+ * cancels the order instead of reverting when the allowance falls short, so
+ * the allowance is checked against the on-chain order first. The order is
+ * kept at its placed fiat amount (`updatedFiatAmount: 0n`): a non-zero value
+ * would make the diamond re-derive the pull. The SDK encrypts it for the accepted
  * merchant internally. The signing identity is resolved (and, on first use,
  * created) internally from the `relayIdentityStore` the orders client was
  * configured with.
@@ -95,14 +99,15 @@ export async function submitPayoutAddress({
   walletClient,
   orderId,
   merchantPublicKey,
-  updatedFiatAmount = 0n,
   paymentAddress,
 }: SubmitPayoutAddressParams): Promise<void> {
+  await ensureAllowanceForPlacedOrder({ orders, walletClient, orderId });
+
   const setUpiResult = await orders.setSellOrderUpiWithFiat.execute({
     orderId,
     paymentAddress,
     merchantPublicKey,
-    updatedFiatAmount,
+    updatedFiatAmount: 0n,
     walletClient: toSdkWalletClient(walletClient),
     waitForReceipt: true,
   });
