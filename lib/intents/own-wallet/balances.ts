@@ -43,8 +43,8 @@ export async function readOwnWalletBalances(
   return out;
 }
 
-function listing(balance: OwnWalletBalance, tokens: readonly IntentsToken[]): IntentsToken | undefined {
-  const { network, token } = balance;
+/** The Aurora entry for a supported token, matched the same way everywhere. */
+export function listedToken(network: OwnWalletNetwork, token: OwnWalletToken, tokens: readonly IntentsToken[]): IntentsToken | undefined {
   if (token.address === null) {
     // Native ETH carries no ERC-20 contract in Aurora's list.
     return tokens.find((t) => t.blockchain === network && t.symbol === "ETH" && !t.contractAddress?.startsWith("0x"));
@@ -55,7 +55,7 @@ function listing(balance: OwnWalletBalance, tokens: readonly IntentsToken[]): In
 
 export function classifyBalance(balance: OwnWalletBalance, tokens: readonly IntentsToken[], ethGasReserve: bigint): BalanceStatus {
   const { token } = balance;
-  const listed = listing(balance, tokens);
+  const listed = listedToken(balance.network, token, tokens);
   const spendable = token.address === null ? balance.amount - ethGasReserve : balance.amount;
   if (spendable <= 0n) return { kind: "dust" };
   // Stablecoins are worth $1 even when Aurora does not list them, so small ones are still dust.
