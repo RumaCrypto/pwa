@@ -77,6 +77,11 @@ export function isConversionSettled(phase: OwnWalletConversion["phase"]): boolea
   return phase === "transfer_failed" || (phase !== "signing" && isTerminal(phase));
 }
 
+/** Still "signing" with no tx hash past its deadline: nothing confirmed it left, and it no longer blocks a retry. */
+export function isLapsedSigning(c: Pick<OwnWalletConversion, "phase" | "transferTxHash" | "deadline">, now: Date): boolean {
+  return c.phase === "signing" && !c.transferTxHash && now.getTime() > c.deadline.getTime();
+}
+
 /**
  * The conversion of this token still in progress, if any. One that never got a
  * tx hash is abandoned past its deadline (closed tab, unknown error), so it

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeConversionFor, getConversion, listConversions, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
+import { activeConversionFor, getConversion, isLapsedSigning, listConversions, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -67,5 +67,16 @@ describe("own-wallet conversions", () => {
     const storage = { getItem: () => "[1,2]", setItem: () => {} };
     expect(listConversions(storage)).toEqual([]);
     expect(listConversions({ getItem: () => "{oops", setItem: () => {} })).toEqual([]);
+  });
+});
+
+describe("isLapsedSigning", () => {
+  const deadline = new Date("2026-12-02T12:30:00Z");
+  const after = new Date("2026-12-02T12:31:00Z");
+  it("is true only for a hashless signing record past its deadline", () => {
+    expect(isLapsedSigning({ phase: "signing", deadline }, after)).toBe(true);
+    expect(isLapsedSigning({ phase: "signing", deadline }, new Date("2026-12-02T12:00:00Z"))).toBe(false);
+    expect(isLapsedSigning({ phase: "signing", deadline, transferTxHash: "0xabc" }, after)).toBe(false);
+    expect(isLapsedSigning({ phase: "awaiting_deposit", deadline }, after)).toBe(false);
   });
 });
