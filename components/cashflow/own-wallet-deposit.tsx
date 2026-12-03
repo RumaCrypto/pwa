@@ -21,7 +21,15 @@ import { classifyBalance, ETH_GAS_RESERVE, type OwnWalletBalance } from "@/lib/i
 import { CONVERT_MODE, OWN_WALLET_TOKENS, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { arrivals, claimAutoAttempt } from "@/lib/intents/own-wallet/run-conversion";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
-import { conversionToTrack, ownBalancePath, trackPath, useConversion, useIntentsTokens, useOwnWalletErrorText } from "@/lib/intents/own-wallet/use-conversion";
+import {
+  conversionToTrack,
+  ownBalancePath,
+  trackPath,
+  useConversion,
+  useIntentsTokens,
+  useOwnWalletErrorText,
+  useSponsorship,
+} from "@/lib/intents/own-wallet/use-conversion";
 
 /**
  * "Tu dirección" on Arbitrum and Optimism: the user's own wallet, the same as
@@ -35,7 +43,8 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
 
   const { balances } = useOwnWalletBalances(owner, { poll: true });
-  const { tokens } = useIntentsTokens();
+  const { tokens, failed: tokensFailed } = useIntentsTokens();
+  const sponsorship = useSponsorship();
   const convert = useConversion();
   const errorText = useOwnWalletErrorText();
 
@@ -44,23 +53,34 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
   const acting = useRef(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<{ err: unknown; balance: OwnWalletBalance } | null>(null);
+  // Arrived, but Aurora's token list failed, so it can't be classified here.
+  const [arrived, setArrived] = useState<OwnWalletBalance | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (!balances || !tokens || acting.current) return;
+    // The baseline needs only balances, so a deposit during the token load still counts as new.
+    if (!balances || acting.current) return;
     if (!baseline.current) {
       baseline.current = balances;
       return;
     }
-    for (const balance of arrivals(baseline.current, balances, network.id)) {
-      const status = classifyBalance(balance, tokens, ETH_GAS_RESERVE);
+    const fresh = arrivals(baseline.current, balances, network.id);
+    if (fresh.length === 0) return;
+    if (tokensFailed) {
+      /* eslint-disable-next-line react-hooks/set-state-in-effect -- says it arrived though it can't be classified */
+      setArrived(fresh[0]);
+      return;
+    }
+    if (!tokens || !sponsorship) return;
+    for (const balance of fresh) {
+      const status = classifyBalance(balance, tokens, ETH_GAS_RESERVE, sponsorship);
       if (status.kind === "dust") continue;
       acting.current = true;
       if (status.kind === "convertible" && CONVERT_MODE === "auto" && claimAutoAttempt(balance)) {
         /* eslint-disable-next-line react-hooks/set-state-in-effect -- shows progress while the arrival converts */
         setStarting(true);
         setError(null);
-        convert(balance, status.assetId)
+        convert(balance, status)
           .then((conversion) => router.replace(trackPath(conversion)))
           .catch((err) => {
             const tracked = conversionToTrack(err, balance);
@@ -77,7 +97,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
       }
       return;
     }
-  }, [balances, tokens, network.id, convert, router]);
+  }, [balances, tokens, tokensFailed, sponsorship, network.id, convert, router]);
 
   const copy = async () => {
     if (!owner) return;
@@ -138,7 +158,11 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
 
           <p style={typography.body5} className="mt-4 flex items-center justify-center gap-2 text-text-tertiary" role="status">
             <span className="h-2 w-2 rounded-full bg-success motion-safe:animate-pulse" aria-hidden />
-            {starting ? t("intents.own.address.starting") : t("intents.own.address.waiting")}
+            {starting
+              ? t("intents.own.address.starting")
+              : arrived
+                ? t("intents.own.address.arrived", { symbol: arrived.token.symbol })
+                : t("intents.own.address.waiting")}
           </p>
 
           <Callout tone="warning" className="mt-4">

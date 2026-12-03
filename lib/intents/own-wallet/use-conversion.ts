@@ -13,11 +13,12 @@ import { ownWalletClient } from "@/lib/viem";
 import { IntentsApiError, fetchDepositStatus, fetchTokens, requestWithdrawQuote, submitDepositTx } from "../api";
 import { findNetwork, type IntentsToken } from "../networks";
 import { WithdrawError } from "../withdraw-errors";
-import { formatTokenAmount, type OwnWalletBalance } from "./balances";
+import { formatTokenAmount, type OwnWalletBalance, type Sponsorship } from "./balances";
+import { fetchSponsorship } from "./sponsorship";
 import { gasShortfall } from "./gas-hold-back";
 import { ownWalletChain, type OwnWalletNetwork, type OwnWalletToken } from "./config";
 import { activeConversionFor, conversionPhaseFor, getConversion, isConversionSettled, listConversions, updateConversion, type OwnWalletConversion } from "./conversions";
-import { ownWalletErrorKey, runConversion, startOnce } from "./run-conversion";
+import { oneAtATime, ownWalletErrorKey, runConversion, startOnce, type ShownEstimate } from "./run-conversion";
 
 type Hex = `0x${string}`;
 
@@ -47,6 +48,25 @@ export function useIntentsTokens(): { tokens: IntentsToken[] | null; failed: boo
   return state;
 }
 
+/** Which tokens' gas /api/aa/rpc sponsors on each network; null while it is asked. */
+export function useSponsorship(): Sponsorship | null {
+  const { getAccessToken } = usePrivy();
+  const [sponsorship, setSponsorship] = useState<Sponsorship | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getAccessToken()
+      .then((token) => fetchSponsorship(token))
+      .catch(() => fetchSponsorship(null))
+      .then((result) => !cancelled && setSponsorship(result));
+    return () => {
+      cancelled = true;
+    };
+  }, [getAccessToken]);
+
+  return sponsorship;
+}
+
 /** Sends `token` from the own wallet: an ERC-20 transfer, or native value for ETH. */
 export function ownWalletTransfer(walletClient: WalletClient, from: Address, network: OwnWalletNetwork, token: OwnWalletToken) {
   const chain = ownWalletChain(network);
@@ -56,21 +76,30 @@ export function ownWalletTransfer(walletClient: WalletClient, from: Address, net
       : walletClient.sendTransaction({ to, value: amount, account: from, chain });
 }
 
-/** The one path that converts a balance, shared by the address screen, "Convertir" and the home banner. */
-export function useConversion(): (balance: OwnWalletBalance, assetId: string) => Promise<OwnWalletConversion> {
+/**
+ * The one path that converts a balance, shared by the address screen,
+ * "Convertir" and the home banner. Sends wait their turn (see oneAtATime).
+ */
+export function useConversion(): (
+  balance: OwnWalletBalance,
+  convertible: { assetId: string; priceUsd: number },
+  shown?: ShownEstimate,
+) => Promise<OwnWalletConversion> {
   const { user, getAccessToken } = usePrivy();
   const getClient = useOwnWalletClient();
   const owner = user?.wallet?.address;
 
   return useCallback(
-    (balance: OwnWalletBalance, assetId: string) => {
+    (balance: OwnWalletBalance, { assetId, priceUsd }: { assetId: string; priceUsd: number }, shown?: ShownEstimate) => {
       if (!owner || !isAddress(owner)) return Promise.reject(new Error("No wallet connected"));
-      return startOnce(`${balance.network}:${balance.token.symbol}`, () =>
+      const run = () =>
         runConversion(balance, {
           storage: localStorage,
           now: () => new Date(),
           owner,
           assetId,
+          priceUsd,
+          shown,
           quote: async (request) => requestWithdrawQuote(request, await getAccessToken()),
           signer: async () => {
             const { walletClient, address, gasCharges } = await getClient(balance.network, balance.token.address);
@@ -87,8 +116,8 @@ export function useConversion(): (balance: OwnWalletBalance, assetId: string) =>
               networkCost: () => networkCostField(gasCharges),
             };
           },
-        }),
-      );
+        });
+      return startOnce(`${balance.network}:${balance.token.symbol}`, () => oneAtATime(run));
     },
     [owner, getAccessToken, getClient],
   );

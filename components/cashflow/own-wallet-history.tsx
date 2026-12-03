@@ -20,7 +20,7 @@ import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor, listConversions, type OwnWalletConversion } from "@/lib/intents/own-wallet/conversions";
 import { historyConversions } from "@/lib/intents/own-wallet/history";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
-import { ownBalancePath, trackPath, useIntentsTokens } from "@/lib/intents/own-wallet/use-conversion";
+import { ownBalancePath, trackPath, useIntentsTokens, useSponsorship } from "@/lib/intents/own-wallet/use-conversion";
 
 /** Own-wallet deposits: "En curso" (converting, to convert, to review) and "Completados". */
 export function OwnWalletHistory() {
@@ -36,6 +36,7 @@ function History() {
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
   const { balances } = useOwnWalletBalances(owner, { poll: false });
   const { tokens } = useIntentsTokens();
+  const sponsorship = useSponsorship();
   const [conversions, setConversions] = useState<OwnWalletConversion[] | null>(null);
 
   useEffect(() => {
@@ -47,8 +48,8 @@ function History() {
 
   const now = new Date();
   const { inProgress, completed } = historyConversions(conversions, now);
-  const pending = (balances && tokens ? balances : [])
-    .map((balance) => ({ balance, status: classifyBalance(balance, tokens!, ETH_GAS_RESERVE) }))
+  const pending = (balances && tokens && sponsorship ? balances : [])
+    .map((balance) => ({ balance, status: classifyBalance(balance, tokens!, ETH_GAS_RESERVE, sponsorship!) }))
     .filter(({ balance, status }) => {
       if (status.kind === "dust") return false;
       if (status.kind === "review") return true;

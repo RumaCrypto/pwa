@@ -20,3 +20,8 @@ export function holdBackGas(amount: bigint, shortfall: bigint): bigint {
 export function paysOwnGas(token: OwnWalletToken, pimlico: boolean = FLAGS.gasPimlico): boolean {
   return pimlico && token.address !== null && token.gasToken;
 }
+
+/** A token whose gas is sponsored: its transfer must be of the whole on-chain balance. */
+export function sendsWholeBalance(token: OwnWalletToken): boolean {
+  return token.address !== null && !token.gasToken;
+}

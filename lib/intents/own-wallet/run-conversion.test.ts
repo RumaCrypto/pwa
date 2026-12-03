@@ -7,8 +7,11 @@ import { ETH_GAS_RESERVE } from "./balances";
 import { OWN_WALLET_TOKENS } from "./config";
 import { conversionPhaseFor, getConversion, saveConversion, type OwnWalletConversion } from "./conversions";
 import {
+  ConversionPriceRefused,
   arrivals,
   claimAutoAttempt,
+  conversionFloor,
+  oneAtATime,
   ownWalletErrorKey,
   resetConversionState,
   runConversion,
@@ -48,6 +51,7 @@ function setup(overrides: Partial<RunConversionDeps> = {}) {
     now: () => NOW,
     owner: OWNER,
     assetId: "nep141:arb-usdt0",
+    priceUsd: 1,
     quote: vi.fn(async (request: WithdrawQuoteRequest) => quoteFor(request)),
     signer: vi.fn(async () => ({
       readBalance: async () => 20_000_000n,
@@ -133,6 +137,95 @@ describe("runConversion", () => {
     const execute = vi.fn().mockRejectedValue(new WithdrawError("rejected"));
     await expect(runConversion(BALANCE, { ...deps, execute })).rejects.toMatchObject({ code: "rejected" });
     expect(execute).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("conversion quote floor", () => {
+  const priced = (minAmountOut: string) => vi.fn(async (request: WithdrawQuoteRequest) => ({ ...quoteFor(request), minAmountOut }));
+
+  it("values stablecoins at $1 and ETH at Aurora's price, less slippage and the fee margin", () => {
+    expect(conversionFloor(20_000_000n, USDT0, 0.5)).toBe(18_800_000n);
+    expect(conversionFloor(10n ** 16n, ETH, 3000)).toBe(28_200_000n);
+    expect(conversionFloor(10n ** 16n, ETH, Number.NaN)).toBeNull();
+  });
+
+  it("refuses, without signing, a quote guaranteeing less than the floor", async () => {
+    const { deps, transfer } = setup({ quote: priced("18799999") });
+    await expect(runConversion(BALANCE, deps)).rejects.toEqual(new ConversionPriceRefused("floor"));
+    expect(transfer).not.toHaveBeenCalled();
+    expect(ownWalletErrorKey(new ConversionPriceRefused("floor"))).toBe("intents.own.errors.priceFloor");
+  });
+
+  it("prices ETH from the token list", async () => {
+    const eth = { network: "arb" as const, token: ETH, amount: ETH_GAS_RESERVE + 10n ** 16n };
+    const signer = async () => ({ ...(await setup().deps.signer()), readBalance: async () => eth.amount });
+    const low = setup({ quote: priced("19800000"), priceUsd: 3000, signer });
+    await expect(runConversion(eth, low.deps)).rejects.toMatchObject({ reason: "floor" });
+    const fair = setup({ quote: priced("29000000"), priceUsd: 3000, signer });
+    await expect(runConversion(eth, fair.deps)).resolves.toMatchObject({ phase: "awaiting_deposit" });
+  });
+
+  it("refuses a quote below the estimate the user saw (manual)", async () => {
+    const shown = { amount: 20_000_000n, estimate: { minAmountOut: "19900000" } };
+    const { deps, transfer } = setup({ shown });
+    await expect(runConversion(BALANCE, deps)).rejects.toEqual(new ConversionPriceRefused("moved"));
+    expect(transfer).not.toHaveBeenCalled();
+    expect(ownWalletErrorKey(new ConversionPriceRefused("moved"))).toBe("intents.own.errors.priceMoved");
+    // Within the 0.1% drift it goes through.
+    const ok = setup({ shown: { amount: 20_000_000n, estimate: { minAmountOut: "19810000" } } });
+    await expect(runConversion(BALANCE, ok.deps)).resolves.toMatchObject({ phase: "awaiting_deposit" });
+  });
+
+  it("scales the shown estimate down when gas is held back", async () => {
+    // The retry quotes 19.94 of the 20 shown: 19.85 scales to 19.79, which the second quote holds; unscaled it would not.
+    const shown = { amount: 20_000_000n, estimate: { minAmountOut: "19850000" } };
+    const quote = vi.fn(async (request: WithdrawQuoteRequest) => ({ ...quoteFor(request), minAmountOut: request.amount === "20000000" ? "19850000" : "19790000" }));
+    const execute = vi
+      .fn()
+      .mockRejectedValueOnce(new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(50_000n) }))
+      .mockResolvedValueOnce(conversion({ depositAddress: DEPOSIT }));
+    const { deps } = setup({ shown, quote, execute });
+    await expect(runConversion(BALANCE, deps)).resolves.toMatchObject({ depositAddress: DEPOSIT });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("sponsored tokens", () => {
+  it("convert the whole on-chain balance, not the one read earlier", async () => {
+    const usdt0 = OWN_WALLET_TOKENS.op.find((t) => t.symbol === "USDT0")!;
+    const signer = async () => ({ ...(await setup().deps.signer()), readBalance: async () => 25_000_000n });
+    const quote = vi.fn(async (request: WithdrawQuoteRequest) => ({ ...quoteFor(request), minAmountOut: "24750000" }));
+    const { deps } = setup({ signer, quote });
+    await runConversion({ network: "op", token: usdt0, amount: 20_000_000n }, deps);
+    expect(vi.mocked(deps.quote).mock.calls[0][0].amount).toBe("25000000");
+  });
+});
+
+describe("oneAtATime", () => {
+  it("starts a send only after the one before it settles, failed or not", async () => {
+    const order: string[] = [];
+    let finishFirst!: () => void;
+    const first = oneAtATime(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          order.push("first:start");
+          finishFirst = () => {
+            order.push("first:end");
+            reject(new Error("first failed"));
+          };
+        }),
+    );
+    const second = oneAtATime(async () => {
+      order.push("second:start");
+      return 2;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(order).toEqual(["first:start"]);
+    finishFirst();
+    await expect(first).rejects.toThrow("first failed");
+    await expect(second).resolves.toBe(2);
+    expect(order).toEqual(["first:start", "first:end", "second:start"]);
   });
 });
 

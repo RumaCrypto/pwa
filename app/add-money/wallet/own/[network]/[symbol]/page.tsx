@@ -16,13 +16,22 @@ import { FLAGS } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { requestWithdrawEstimate } from "@/lib/intents/api";
 import { findNetwork } from "@/lib/intents/networks";
-import { classifyBalance, ETH_GAS_RESERVE, formatTokenAmount, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { canPayGas, classifyBalance, ETH_GAS_RESERVE, formatTokenAmount, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
 import { buildConversionQuoteRequest } from "@/lib/intents/own-wallet/quote";
 import { paysOwnGas } from "@/lib/intents/own-wallet/gas-hold-back";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
-import { conversionToTrack, ownBalancePath, trackPath, useConversion, useIntentsTokens, useOwnWalletErrorText } from "@/lib/intents/own-wallet/use-conversion";
+import { ConversionPriceRefused, type ShownEstimate } from "@/lib/intents/own-wallet/run-conversion";
+import {
+  conversionToTrack,
+  ownBalancePath,
+  trackPath,
+  useConversion,
+  useIntentsTokens,
+  useOwnWalletErrorText,
+  useSponsorship,
+} from "@/lib/intents/own-wallet/use-conversion";
 
 export default function OwnBalancePage() {
   if (!FLAGS.ownWalletDeposits) notFound();
@@ -39,13 +48,14 @@ function OwnBalance({ network, token }: { network: OwnWalletNetwork; token: OwnW
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
   const { balances } = useOwnWalletBalances(owner, { poll: false });
   const { tokens, failed } = useIntentsTokens();
+  const sponsorship = useSponsorship();
   const params = { network: findNetwork(network).name, symbol: token.symbol };
 
   const balance = balances?.find((b) => b.network === network && b.token.symbol === token.symbol) ?? null;
-  const status = balance && tokens ? classifyBalance(balance, tokens, ETH_GAS_RESERVE) : null;
+  const status = balance && tokens && sponsorship ? classifyBalance(balance, tokens, ETH_GAS_RESERVE, sponsorship) : null;
 
-  if (status?.kind === "convertible" && balance && owner) return <Convert balance={balance} assetId={status.assetId} owner={owner} />;
-  if (status?.kind === "review" && balance) return <Review balance={balance} />;
+  if (status?.kind === "convertible" && balance && owner) return <Convert balance={balance} convertible={status} owner={owner} />;
+  if (status?.kind === "review" && balance && sponsorship) return <Review balance={balance} canSend={canPayGas(balance.network, balance.token, sponsorship)} />;
 
   const message =
     !owner ? t("cashflow.receive.noWallet")
@@ -61,7 +71,7 @@ function OwnBalance({ network, token }: { network: OwnWalletNetwork; token: OwnW
   );
 }
 
-function Convert({ balance, assetId, owner }: { balance: OwnWalletBalance; assetId: string; owner: Address }) {
+function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; convertible: { assetId: string; priceUsd: number }; owner: Address }) {
   const router = useRouter();
   const { t } = useI18n();
   const { getAccessToken } = usePrivy();
@@ -72,7 +82,10 @@ function Convert({ balance, assetId, owner }: { balance: OwnWalletBalance; asset
   const shown = formatTokenAmount(amount, balance.token.decimals);
   const params = { network: findNetwork(balance.network).name, symbol: balance.token.symbol, amount: shown };
 
-  const [estimate, setEstimate] = useState<string | null | "failed">(null);
+  const { assetId } = convertible;
+  // What the user reads; the live quote must still hold it.
+  const [estimate, setEstimate] = useState<ShownEstimate & { formatted: string } | null | "failed">(null);
+  const [estimateNonce, setEstimateNonce] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   // A ref, not state: a second tap in the same frame must already see it.
@@ -89,14 +102,14 @@ function Convert({ balance, assetId, owner }: { balance: OwnWalletBalance; asset
     const request = buildConversionQuoteRequest({ assetId, amount, owner, dry: true, now: new Date() });
     getAccessToken()
       .then((token) => requestWithdrawEstimate(request, token, controller.signal))
-      .then((result) => setEstimate(result.amountOutFormatted))
+      .then((result) => setEstimate({ amount, estimate: result, formatted: result.amountOutFormatted }))
       .catch((err) => {
         if (controller.signal.aborted) return;
         console.error("Failed to estimate the conversion", err);
         setEstimate("failed");
       });
     return () => controller.abort();
-  }, [assetId, amount, owner, getAccessToken]);
+  }, [assetId, amount, owner, getAccessToken, estimateNonce]);
 
   const handleConvert = async () => {
     if (locked.current) return;
@@ -104,19 +117,25 @@ function Convert({ balance, assetId, owner }: { balance: OwnWalletBalance; asset
     setBusy(true);
     setError(null);
     try {
-      const conversion = await convert(balance, assetId);
+      const conversion = await convert(balance, convertible, estimate && estimate !== "failed" ? estimate : undefined);
       router.replace(trackPath(conversion));
     } catch (err) {
       const tracked = conversionToTrack(err, balance);
       if (tracked) return router.replace(trackPath(tracked));
       console.error("Own-wallet conversion failed", err);
       setError(err ?? new Error("Unknown error"));
+      // The price moved: show the new estimate before the user confirms again.
+      if (err instanceof ConversionPriceRefused && err.reason === "moved") {
+        setEstimate(null);
+        setEstimateNonce((n) => n + 1);
+      }
       locked.current = false;
       setBusy(false);
     }
   };
 
-  const receive = estimate === null ? t("intents.own.convert.estimating") : estimate === "failed" ? t("intents.own.convert.estimateFailed") : `${estimate} USDC`;
+  const receive =
+    estimate === null ? t("intents.own.convert.estimating") : estimate === "failed" ? t("intents.own.convert.estimateFailed") : `${estimate.formatted} USDC`;
 
   return (
     <Screen
@@ -124,7 +143,7 @@ function Convert({ balance, assetId, owner }: { balance: OwnWalletBalance; asset
       backLabel={t("common.back")}
       footer={
         <>
-          <Button variant="black" onClick={handleConvert} disabled={busy}>
+          <Button variant="black" onClick={handleConvert} disabled={busy || estimate === null}>
             {busy ? t("intents.own.convert.converting") : t("intents.own.convert.confirm")}
           </Button>
           <Button variant="secondary" className="mt-3" onClick={() => router.replace("/home")} disabled={busy}>
@@ -158,7 +177,8 @@ function Convert({ balance, assetId, owner }: { balance: OwnWalletBalance; asset
   );
 }
 
-function Review({ balance }: { balance: OwnWalletBalance }) {
+/** `canSend` false: nothing pays this token's gas, so "Devolver" would fail too; support is the way. */
+function Review({ balance, canSend }: { balance: OwnWalletBalance; canSend: boolean }) {
   const router = useRouter();
   const { t } = useI18n();
   const params = {
@@ -172,14 +192,20 @@ function Review({ balance }: { balance: OwnWalletBalance }) {
       title={t("intents.own.review.title")}
       backLabel={t("common.back")}
       footer={
-        <>
-          <Button variant="black" onClick={() => router.push(`${ownBalancePath(balance.network, balance.token.symbol)}/return`)}>
-            {t("intents.own.review.return")}
-          </Button>
-          <Button variant="secondary" className="mt-3" onClick={() => router.push("/help")}>
+        canSend ? (
+          <>
+            <Button variant="black" onClick={() => router.push(`${ownBalancePath(balance.network, balance.token.symbol)}/return`)}>
+              {t("intents.own.review.return")}
+            </Button>
+            <Button variant="secondary" className="mt-3" onClick={() => router.push("/help")}>
+              {t("intents.own.review.support")}
+            </Button>
+          </>
+        ) : (
+          <Button variant="black" onClick={() => router.push("/help")}>
             {t("intents.own.review.support")}
           </Button>
-        </>
+        )
       }
     >
       <div className="mt-6 mb-6 flex flex-col items-center text-center">
@@ -193,7 +219,7 @@ function Review({ balance }: { balance: OwnWalletBalance }) {
           {t("intents.own.review.where", params)}
         </p>
       </div>
-      <Callout tone="warning">{t("intents.own.review.body", params)}</Callout>
+      <Callout tone="warning">{t(canSend ? "intents.own.review.body" : "intents.own.review.noGas", params)}</Callout>
     </Screen>
   );
 }

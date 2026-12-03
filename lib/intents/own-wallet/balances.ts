@@ -15,6 +15,15 @@ export interface OwnWalletBalance {
   amount: bigint;
 }
 
+/** Per network, the ERC-20s whose transfers /api/aa/rpc sponsors (see `ruma_getSponsoredTokens`). */
+export type Sponsorship = Record<OwnWalletNetwork, readonly Address[]>;
+
+/** ETH and Pimlico's gas tokens pay their own gas; any other ERC-20 only if it is sponsored there. */
+export function canPayGas(network: OwnWalletNetwork, token: OwnWalletToken, sponsorship: Sponsorship): boolean {
+  if (token.address === null || token.gasToken) return true;
+  return sponsorship[network].some((a) => a.toLowerCase() === token.address!.toLowerCase());
+}
+
 export type BalanceStatus = { kind: "convertible"; assetId: string; priceUsd: number } | { kind: "review" } | { kind: "dust" };
 
 /** One multicall for the ERC-20s plus getBalance for ETH; zero balances are dropped. */
@@ -66,7 +75,12 @@ export function formatTokenAmount(amount: bigint, decimals: number, maxFraction 
   return cut ? `${whole}.${cut}` : whole;
 }
 
-export function classifyBalance(balance: OwnWalletBalance, tokens: readonly IntentsToken[], ethGasReserve: bigint): BalanceStatus {
+export function classifyBalance(
+  balance: OwnWalletBalance,
+  tokens: readonly IntentsToken[],
+  ethGasReserve: bigint,
+  sponsorship: Sponsorship,
+): BalanceStatus {
   const { token } = balance;
   const listed = listedToken(balance.network, token, tokens);
   const spendable = token.address === null ? balance.amount - ethGasReserve : balance.amount;
@@ -74,6 +88,6 @@ export function classifyBalance(balance: OwnWalletBalance, tokens: readonly Inte
   // Stablecoins are worth $1 even when Aurora does not list them, so small ones are still dust.
   const price = listed?.price ?? (token.address === null ? undefined : 1);
   if (price !== undefined && Number(formatUnits(spendable, token.decimals)) * price < MIN_CONVERT_USD) return { kind: "dust" };
-  if (!listed) return { kind: "review" };
+  if (!listed || !canPayGas(balance.network, token, sponsorship)) return { kind: "review" };
   return { kind: "convertible", assetId: listed.assetId, priceUsd: listed.price };
 }

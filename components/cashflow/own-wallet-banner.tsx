@@ -25,6 +25,7 @@ import {
   trackPath,
   useConversion,
   useIntentsTokens,
+  useSponsorship,
 } from "@/lib/intents/own-wallet/use-conversion";
 
 const keyOf = (b: OwnWalletBalance) => `${b.network}:${b.token.symbol}`;
@@ -43,6 +44,7 @@ function Banner() {
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
   const { balances } = useOwnWalletBalances(owner, { poll: false });
   const { tokens } = useIntentsTokens();
+  const sponsorship = useSponsorship();
   const convert = useConversion();
 
   // Open conversions are checked with Aurora first, so a stale one does not block its token.
@@ -62,9 +64,9 @@ function Banner() {
   }, [getAccessToken]);
 
   const items =
-    balances && tokens && settled
+    balances && tokens && sponsorship && settled
       ? balances
-          .map((balance) => ({ balance, status: classifyBalance(balance, tokens, ETH_GAS_RESERVE) }))
+          .map((balance) => ({ balance, status: classifyBalance(balance, tokens, ETH_GAS_RESERVE, sponsorship) }))
           .filter(({ balance, status }) => {
             if (status.kind === "dust") return false;
             if (status.kind === "review") return true;
@@ -76,9 +78,9 @@ function Banner() {
       : [];
 
   useEffect(() => {
-    if (CONVERT_MODE !== "auto" || !balances || !tokens || !settled) return;
+    if (CONVERT_MODE !== "auto" || !balances || !tokens || !sponsorship || !settled) return;
     for (const balance of balances) {
-      const status = classifyBalance(balance, tokens, ETH_GAS_RESERVE);
+      const status = classifyBalance(balance, tokens, ETH_GAS_RESERVE, sponsorship);
       if (status.kind !== "convertible") continue;
       if (activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date())) continue;
       if (!claimAutoAttempt(balance)) continue;
@@ -90,7 +92,7 @@ function Banner() {
         navigated.current = true;
         router.push(path);
       };
-      convert(balance, status.assetId)
+      convert(balance, status)
         .then((conversion) => open(trackPath(conversion)))
         .catch((err) => {
           const tracked = conversionToTrack(err, balance);
@@ -105,7 +107,7 @@ function Banner() {
           })
         );
     }
-  }, [balances, tokens, settled, convert, router]);
+  }, [balances, tokens, sponsorship, settled, convert, router]);
 
   if (items.length === 0) return null;
 

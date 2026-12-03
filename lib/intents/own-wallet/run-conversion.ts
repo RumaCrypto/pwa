@@ -4,14 +4,51 @@ import type { DepositStorage } from "../deposits";
 import { IntentsApiError } from "../api";
 import { errorKey, withdrawErrorKey } from "../errors";
 import { isMissingGas, isUserRejection } from "../withdraw-execution";
-import type { WithdrawQuote, WithdrawQuoteRequest } from "../quote";
+import { WITHDRAW_SLIPPAGE_BPS, quoteStillHolds, type WithdrawEstimate, type WithdrawQuote, type WithdrawQuoteRequest } from "../quote";
 import { WithdrawError } from "../withdraw-errors";
 import { spendableAmount, type OwnWalletBalance } from "./balances";
-import type { OwnWalletNetwork } from "./config";
+import type { OwnWalletNetwork, OwnWalletToken } from "./config";
 import { activeConversionFor, updateConversion, type OwnWalletConversion } from "./conversions";
 import { executeConversion, type ConversionDeps } from "./execute";
-import { gasShortfall, holdBackGas } from "./gas-hold-back";
+import { gasShortfall, holdBackGas, sendsWholeBalance } from "./gas-hold-back";
 import { buildConversionQuoteRequest } from "./quote";
+
+/** Room for Aurora's and the solvers' fees, on top of slippage, before a quote is refused. */
+export const CONVERSION_FEE_MARGIN_BPS = 500n;
+
+/** The quote pays too little: under the floor, or under the estimate the user saw. Nothing was signed. */
+export class ConversionPriceRefused extends Error {
+  constructor(readonly reason: "floor" | "moved") {
+    super(`Conversion quote refused: ${reason}`);
+    this.name = "ConversionPriceRefused";
+  }
+}
+
+/** The estimate the user read before confirming, and the amount it was for. */
+export interface ShownEstimate {
+  amount: bigint;
+  estimate: Pick<WithdrawEstimate, "minAmountOut">;
+}
+
+/** Least USDC (6 decimals) a quote for `amountIn` may guarantee: its value less slippage and the fee margin. Stablecoins count at $1. */
+export function conversionFloor(amountIn: bigint, token: OwnWalletToken, priceUsd: number): bigint | null {
+  const price = token.address === null ? priceUsd : 1;
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const value = (amountIn * BigInt(Math.round(price * 1e6))) / 10n ** BigInt(token.decimals);
+  return (value * (10_000n - BigInt(WITHDRAW_SLIPPAGE_BPS) - CONVERSION_FEE_MARGIN_BPS)) / 10_000n;
+}
+
+/** Why a quote must not be signed, or null. `shown` is scaled to the amount quoted (the gas hold-back can lower it). */
+export function quoteRefusal(quote: WithdrawQuote, token: OwnWalletToken, priceUsd: number, shown?: ShownEstimate): "floor" | "moved" | null {
+  const amountIn = BigInt(quote.amountIn);
+  const floor = conversionFloor(amountIn, token, priceUsd);
+  if (floor === null || BigInt(quote.minAmountOut) < floor) return "floor";
+  if (shown && shown.amount > 0n) {
+    const minAmountOut = (BigInt(shown.estimate.minAmountOut) * amountIn) / shown.amount;
+    if (!quoteStillHolds({ ...quote, minAmountOut: minAmountOut.toString() }, quote)) return "moved";
+  }
+  return null;
+}
 
 export interface RunConversionDeps {
   storage: DepositStorage;
@@ -19,6 +56,10 @@ export interface RunConversionDeps {
   owner: Address;
   /** Aurora's id for the token, from `classifyBalance`. */
   assetId: string;
+  /** Aurora's USD price for the token, from `classifyBalance`. */
+  priceUsd: number;
+  /** Manual mode: what the user read; the quote must still hold it. */
+  shown?: ShownEstimate;
   quote: (request: WithdrawQuoteRequest) => Promise<WithdrawQuote>;
   /** The wallet's half of `ConversionDeps`, plus the serialized network cost it charged. */
   signer: () => Promise<Omit<ConversionDeps, "storage" | "now"> & { networkCost: () => string | undefined }>;
@@ -29,7 +70,7 @@ export interface RunConversionDeps {
  * Quotes and sends a balance to Aurora. An active conversion of the token is
  * returned as is (also when `executeConversion` says "busy"). When the token
  * pays its own gas and the full balance leaves none for it, retries once with
- * that gas (plus 20%) kept back.
+ * that gas (plus 20%) kept back. A quote under the floor is never signed.
  */
 export async function runConversion(balance: OwnWalletBalance, deps: RunConversionDeps): Promise<OwnWalletConversion> {
   const active = () => activeConversionFor(deps.storage, balance.network, balance.token.symbol, deps.now());
@@ -38,11 +79,14 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
 
   const execute = deps.execute ?? executeConversion;
   const signer = await deps.signer();
-  let amount = spendableAmount(balance);
+  // A sponsored token must send exactly its on-chain balance (the proxy checks).
+  let amount = sendsWholeBalance(balance.token) ? await signer.readBalance() : spendableAmount(balance);
   for (let attempt = 0; ; attempt++) {
     if (amount <= 0n) throw new WithdrawError("balance");
     const request = buildConversionQuoteRequest({ assetId: deps.assetId, amount, owner: deps.owner, dry: false, now: deps.now() });
     const quote = await deps.quote(request);
+    const refusal = quoteRefusal(quote, balance.token, deps.priceUsd, deps.shown);
+    if (refusal) throw new ConversionPriceRefused(refusal);
     let conversion: OwnWalletConversion;
     try {
       conversion = await execute({ balance, quote, request }, { ...signer, storage: deps.storage, now: deps.now });
@@ -67,6 +111,21 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
     }
     return conversion;
   }
+}
+
+let walletQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs wallet sends one at a time app-wide: parallel ones would race on the
+ * account nonce and on the shared provider's chain switch.
+ */
+export function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
+  const next = walletQueue.then(run);
+  walletQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
 }
 
 const inFlight = new Map<string, Promise<OwnWalletConversion>>();
@@ -96,6 +155,7 @@ export function wasAutoAttempted(balance: OwnWalletBalance): boolean {
 
 /** Test-only reset of the module state above. */
 export function resetConversionState(): void {
+  walletQueue = Promise.resolve();
   inFlight.clear();
   autoTried.clear();
 }
@@ -114,6 +174,7 @@ export function arrivals(baseline: readonly OwnWalletBalance[], current: readonl
  * and USDC, so those get their own. Null when the caller picks the copy.
  */
 export function ownWalletErrorKey(err: unknown): TranslationKey | null {
+  if (err instanceof ConversionPriceRefused) return err.reason === "moved" ? "intents.own.errors.priceMoved" : "intents.own.errors.priceFloor";
   if (err instanceof WithdrawError) {
     if (err.code === "gas") return "intents.own.errors.gas";
     if (err.code === "balance") return "intents.own.errors.balance";

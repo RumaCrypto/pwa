@@ -26,6 +26,7 @@ import { formatTokenAmount, readOwnWalletBalances, spendableAmount } from "@/lib
 import { paysOwnGas } from "@/lib/intents/own-wallet/gas-hold-back";
 import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
 import { runReturn, type ReturnRefusal } from "@/lib/intents/own-wallet/return";
+import { oneAtATime } from "@/lib/intents/own-wallet/run-conversion";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
 import { ownWalletTransfer, useIntentsTokens, useOwnWalletErrorText } from "@/lib/intents/own-wallet/use-conversion";
 import { ownWalletClient } from "@/lib/viem";
@@ -72,8 +73,8 @@ function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalle
     setError(null);
     try {
       let charges: () => GasCharge[] = () => [];
-      // runReturn validates the address before the wallet is touched.
-      const outcome = await runReturn({
+      // runReturn validates the address before the wallet is touched; it waits for any conversion sending.
+      const outcome = await oneAtATime(() => runReturn({
         input,
         network,
         token,
@@ -89,7 +90,7 @@ function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalle
             readBalance: async () => (await readOwnWalletBalances(client, network, address)).find((b) => b.token.symbol === token.symbol),
           };
         },
-      });
+      }));
       if (!outcome.ok) {
         setRefusal(outcome.reason);
         locked.current = false;
