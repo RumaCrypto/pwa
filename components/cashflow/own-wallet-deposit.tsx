@@ -144,6 +144,10 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
           <Callout tone="warning" className="mt-4">
             {t("intents.own.address.warning")}
           </Callout>
+
+          <button type="button" style={typography.body4} className="mt-4 w-full text-center text-primary" onClick={() => router.push("/add-money/wallet/own/history")}>
+            {t("intents.own.history.link")}
+          </button>
         </>
       )}
     </Screen>

@@ -1,0 +1,125 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { usePrivy } from "@privy-io/react-auth";
+import { isAddress, type Address } from "viem";
+
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { ListRow } from "@/components/ui/list-row";
+import { NetworkLogo } from "@/components/ui/network-logos";
+import { typography } from "@/constants/typography";
+
+import { FLAGS } from "@/lib/flags";
+import { relativeDay } from "@/lib/datetime";
+import { useI18n } from "@/lib/i18n/i18n-context";
+import { findNetwork } from "@/lib/intents/networks";
+import { classifyBalance, ETH_GAS_RESERVE, formatTokenAmount, spendableAmount } from "@/lib/intents/own-wallet/balances";
+import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
+import { activeConversionFor, listConversions, type OwnWalletConversion } from "@/lib/intents/own-wallet/conversions";
+import { historyConversions } from "@/lib/intents/own-wallet/history";
+import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
+import { ownBalancePath, trackPath, useIntentsTokens } from "@/lib/intents/own-wallet/use-conversion";
+
+/** Own-wallet deposits: "En curso" (converting, to convert, to review) and "Completados". */
+export function OwnWalletHistory() {
+  // FLAGS is fixed at build time, so this never changes the hook order.
+  if (!FLAGS.ownWalletDeposits) return null;
+  return <History />;
+}
+
+function History() {
+  const router = useRouter();
+  const { t, language } = useI18n();
+  const { user } = usePrivy();
+  const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
+  const { balances } = useOwnWalletBalances(owner, { poll: false });
+  const { tokens } = useIntentsTokens();
+  const [conversions, setConversions] = useState<OwnWalletConversion[] | null>(null);
+
+  useEffect(() => {
+    /* eslint-disable-next-line react-hooks/set-state-in-effect -- conversions live in localStorage, only there after mount */
+    setConversions(listConversions(localStorage));
+  }, []);
+
+  if (!conversions) return null;
+
+  const now = new Date();
+  const { inProgress, completed } = historyConversions(conversions, now);
+  const pending = (balances && tokens ? balances : [])
+    .map((balance) => ({ balance, status: classifyBalance(balance, tokens!, ETH_GAS_RESERVE) }))
+    .filter(({ balance, status }) => {
+      if (status.kind === "dust") return false;
+      if (status.kind === "review") return true;
+      return CONVERT_MODE === "manual" && !activeConversionFor(localStorage, balance.network, balance.token.symbol, now);
+    });
+
+  const logo = (c: OwnWalletConversion["network"]) => <NetworkLogo network={findNetwork(c)} />;
+
+  const conversionRow = (c: OwnWalletConversion) => {
+    const done = c.phase === "completed";
+    const open = !done && c.phase !== "transfer_failed" && c.phase !== "refunded" && c.phase !== "failed";
+    const title = done
+      ? `${c.amountFormatted} ${c.symbol} → ${c.receivedFormatted ?? c.amountOutFormatted} USDC`
+      : `${c.amountFormatted} ${c.symbol}`;
+    return (
+      <ListRow
+        key={c.depositAddress}
+        leading={logo(c.network)}
+        title={title}
+        subtitle={relativeDay(c.createdAt, language, now)}
+        trailing={
+          <Badge variant={open ? "dark" : done ? "light" : "outline"}>
+            {open ? t("intents.own.history.converting") : done ? t("intents.own.history.done") : t("intents.own.history.notCompleted")}
+          </Badge>
+        }
+        onClick={() => router.push(trackPath(c))}
+      />
+    );
+  };
+
+  if (inProgress.length + pending.length + completed.length === 0) {
+    return (
+      <p style={typography.body3} className="text-text-secondary">
+        {t("intents.own.history.empty")}
+      </p>
+    );
+  }
+
+  return (
+    <>
+      {inProgress.length + pending.length > 0 && (
+        <>
+          <h2 style={typography.heading4} className="mb-2">
+            {t("intents.own.history.inProgress")}
+          </h2>
+          <Card divided className="mb-5">
+            {inProgress.map(conversionRow)}
+            {pending.map(({ balance, status }) => {
+              const review = status.kind === "review";
+              return (
+                <ListRow
+                  key={`${balance.network}:${balance.token.symbol}`}
+                  leading={logo(balance.network)}
+                  title={`${formatTokenAmount(spendableAmount(balance), balance.token.decimals)} ${balance.token.symbol}`}
+                  subtitle={findNetwork(balance.network).name}
+                  trailing={<Badge variant="outline">{review ? t("intents.own.history.toReview") : t("intents.own.history.toConvert")}</Badge>}
+                  onClick={() => router.push(ownBalancePath(balance.network, balance.token.symbol))}
+                />
+              );
+            })}
+          </Card>
+        </>
+      )}
+      {completed.length > 0 && (
+        <>
+          <h2 style={typography.heading4} className="mb-2">
+            {t("intents.own.history.completed")}
+          </h2>
+          <Card divided>{completed.map(conversionRow)}</Card>
+        </>
+      )}
+    </>
+  );
+}
