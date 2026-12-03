@@ -1,0 +1,99 @@
+import { isUncoveredGas } from "@/lib/gas/gas-error";
+import type { Address } from "viem";
+import type { DepositStorage } from "../deposits";
+import { SIGN_MARGIN_MS, type WithdrawQuote, type WithdrawQuoteRequest } from "../quote";
+import { failedBeforeBroadcast, isMissingGas, isUserRejection } from "../withdraw-execution";
+import { WithdrawError } from "../withdraw-errors";
+import { activeConversionFor, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
+import type { OwnWalletBalance } from "./balances";
+
+type Hex = `0x${string}`;
+
+export interface ConversionDeps {
+  storage: DepositStorage;
+  now: () => Date;
+  /** The token's balance, read on-chain right before signing. */
+  readBalance: () => Promise<bigint>;
+  /** Sends the token (native value for ETH) to Aurora's deposit address; resolves to the tx hash. */
+  transfer: (to: Address, amount: bigint) => Promise<Hex>;
+  waitForReceipt: (params: { hash: Hex }) => Promise<{ status: "success" | "reverted" }>;
+  submitTx: (hash: string, depositAddress: string) => Promise<void>;
+}
+
+/**
+ * Sends an own-wallet balance to Aurora. Same order as `executeWithdrawal`:
+ * every check runs before the signature and the record is saved before it, so
+ * the tracker can find out from Aurora whether the funds left. Only failures
+ * known to happen before broadcast are "not sent"; anything else is "unconfirmed".
+ */
+export async function executeConversion(
+  input: { balance: OwnWalletBalance; quote: WithdrawQuote; request: WithdrawQuoteRequest },
+  deps: ConversionDeps,
+): Promise<OwnWalletConversion> {
+  const { balance, quote, request } = input;
+  const now = deps.now();
+  const amount = BigInt(quote.amountIn);
+
+  if (request.amount !== quote.amountIn) throw new WithdrawError("mismatch");
+  if (Date.parse(quote.deadline) - now.getTime() < SIGN_MARGIN_MS) throw new WithdrawError("expired");
+  if (activeConversionFor(deps.storage, balance.network, balance.token.symbol)) throw new WithdrawError("busy");
+  if ((await deps.readBalance()) < amount) throw new WithdrawError("balance");
+
+  const address = quote.depositAddress;
+  saveConversion(deps.storage, {
+    depositAddress: address,
+    network: balance.network,
+    symbol: balance.token.symbol,
+    amountFormatted: quote.amountInFormatted,
+    amountOutFormatted: quote.amountOutFormatted,
+    createdAt: now,
+    phase: "signing",
+  });
+
+  let hash: Hex;
+  try {
+    hash = await deps.transfer(address as Address, amount);
+  } catch (err) {
+    if (isUncoveredGas(err)) {
+      updateConversion(deps.storage, address, { phase: "transfer_failed" });
+      throw new WithdrawError("reverted", undefined, { cause: err });
+    }
+    if (isUserRejection(err) || failedBeforeBroadcast(err)) {
+      updateConversion(deps.storage, address, { phase: "transfer_failed" });
+      throw new WithdrawError(isUserRejection(err) ? "rejected" : isMissingGas(err) ? "gas" : "reverted");
+    }
+    console.error("Conversion transfer failed in an unknown state", err);
+    throw new WithdrawError("unconfirmed");
+  }
+
+  // From here the funds may have left: anything but a confirmed revert is "unconfirmed".
+  let status: "success" | "reverted";
+  try {
+    updateConversion(deps.storage, address, { transferTxHash: hash });
+    ({ status } = await deps.waitForReceipt({ hash }));
+  } catch (err) {
+    console.error("No receipt for the conversion transfer", err);
+    throw new WithdrawError("unconfirmed");
+  }
+  if (status !== "success") {
+    try {
+      updateConversion(deps.storage, address, { phase: "transfer_failed" });
+    } catch (err) {
+      console.error("Could not record the reverted conversion transfer", err);
+      throw new WithdrawError("unconfirmed");
+    }
+    throw new WithdrawError("reverted", hash);
+  }
+
+  let conversion: OwnWalletConversion | undefined;
+  try {
+    conversion = updateConversion(deps.storage, address, { phase: "awaiting_deposit" });
+  } catch (err) {
+    console.error("Could not record the conversion transfer", err);
+  }
+  if (!conversion) throw new WithdrawError("unconfirmed");
+
+  // Only speeds Aurora up; must not fail or delay a conversion whose funds already left.
+  void deps.submitTx(hash, address).catch((err) => console.error("Could not tell Aurora about the conversion", err));
+  return conversion;
+}

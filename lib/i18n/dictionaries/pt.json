@@ -803,6 +803,7 @@
   "withdrawFlow.errors.rejected": "Você cancelou a assinatura. Nada foi enviado.",
   "withdrawFlow.errors.reverted": "A rede rejeitou a transferência, então seus USDC não saíram do seu saldo. Tente novamente em instantes.",
   "withdrawFlow.errors.gas": "Sua carteira não tem ETH na Base para pagar a taxa de rede, então nada foi enviado. Envie um pouco de ETH na Base para seu endereço Ruma (alguns centavos bastam) e tente novamente.",
+  "withdrawFlow.errors.busy": "Já há uma conversão em andamento para este saldo.",
   "withdrawFlow.errors.gasCopy": "Copiar seu endereço Ruma",
   "withdrawFlow.viewOnBasescan": "Ver no BaseScan",
   "withdrawFlow.track.transfer": "Seu envio na Base",

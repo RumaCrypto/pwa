@@ -9,6 +9,7 @@ export type WithdrawErrorCode =
   | "gas" // no ETH on Base for the network fee; nothing sent
   | "rejected" // the user declined the signature; nothing sent
   | "reverted" // the transfer failed on-chain or before broadcast; nothing sent
+  | "busy" // a conversion of this balance is already in progress; nothing signed
   | "unconfirmed"; // broadcast may have happened; the track screen finds out
 
 export class WithdrawError extends Error {
