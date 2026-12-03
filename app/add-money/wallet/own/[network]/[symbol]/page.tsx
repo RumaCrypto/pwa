@@ -1,0 +1,197 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { notFound, useParams, useRouter } from "next/navigation";
+import { usePrivy } from "@privy-io/react-auth";
+import { isAddress, type Address } from "viem";
+
+import { Screen } from "@/components/ui/screen";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { DetailRow } from "@/components/ui/detail-row";
+import { typography } from "@/constants/typography";
+
+import { FLAGS } from "@/lib/flags";
+import { useI18n } from "@/lib/i18n/i18n-context";
+import { requestWithdrawEstimate } from "@/lib/intents/api";
+import { findNetwork } from "@/lib/intents/networks";
+import { classifyBalance, ETH_GAS_RESERVE, formatTokenAmount, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
+import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
+import { buildConversionQuoteRequest } from "@/lib/intents/own-wallet/quote";
+import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
+import { conversionToTrack, ownBalancePath, trackPath, useConversion, useIntentsTokens, useOwnWalletErrorText } from "@/lib/intents/own-wallet/use-conversion";
+
+export default function OwnBalancePage() {
+  if (!FLAGS.ownWalletDeposits) notFound();
+  const params = useParams<{ network: string; symbol: string }>();
+  const route = ownWalletToken(params.network, params.symbol);
+  if (!route) notFound();
+  return <OwnBalance network={route.network} token={route.token} />;
+}
+
+/** "Convertir" for a convertible balance, "Por revisar" for one Aurora cannot take. */
+function OwnBalance({ network, token }: { network: OwnWalletNetwork; token: OwnWalletToken }) {
+  const { t } = useI18n();
+  const { user } = usePrivy();
+  const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
+  const { balances } = useOwnWalletBalances(owner, { poll: false });
+  const { tokens, failed } = useIntentsTokens();
+  const params = { network: findNetwork(network).name, symbol: token.symbol };
+
+  const balance = balances?.find((b) => b.network === network && b.token.symbol === token.symbol) ?? null;
+  const status = balance && tokens ? classifyBalance(balance, tokens, ETH_GAS_RESERVE) : null;
+
+  if (status?.kind === "convertible" && balance && owner) return <Convert balance={balance} assetId={status.assetId} owner={owner} />;
+  if (status?.kind === "review" && balance) return <Review balance={balance} />;
+
+  const message =
+    !owner ? t("cashflow.receive.noWallet")
+    : failed ? t("intents.own.tokensFailed")
+    : balances && (!balance || status?.kind === "dust") ? t("intents.own.convert.empty", params)
+    : t("common.loading");
+  return (
+    <Screen title={t("intents.own.convert.title")} backLabel={t("common.back")}>
+      <p style={typography.body3} className="text-text-secondary">
+        {message}
+      </p>
+    </Screen>
+  );
+}
+
+function Convert({ balance, assetId, owner }: { balance: OwnWalletBalance; assetId: string; owner: Address }) {
+  const router = useRouter();
+  const { t } = useI18n();
+  const { getAccessToken } = usePrivy();
+  const convert = useConversion();
+  const errorText = useOwnWalletErrorText();
+
+  const amount = spendableAmount(balance);
+  const shown = formatTokenAmount(amount, balance.token.decimals);
+  const params = { network: findNetwork(balance.network).name, symbol: balance.token.symbol, amount: shown };
+
+  const [estimate, setEstimate] = useState<string | null | "failed">(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  // A ref, not state: a second tap in the same frame must already see it.
+  const locked = useRef(false);
+
+  // A conversion already under way is tracked, not offered again.
+  useEffect(() => {
+    const active = activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date());
+    if (active) router.replace(trackPath(active));
+  }, [balance.network, balance.token.symbol, router]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const request = buildConversionQuoteRequest({ assetId, amount, owner, dry: true, now: new Date() });
+    getAccessToken()
+      .then((token) => requestWithdrawEstimate(request, token, controller.signal))
+      .then((result) => setEstimate(result.amountOutFormatted))
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        console.error("Failed to estimate the conversion", err);
+        setEstimate("failed");
+      });
+    return () => controller.abort();
+  }, [assetId, amount, owner, getAccessToken]);
+
+  const handleConvert = async () => {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const conversion = await convert(balance, assetId);
+      router.replace(trackPath(conversion));
+    } catch (err) {
+      const tracked = conversionToTrack(err, balance);
+      if (tracked) return router.replace(trackPath(tracked));
+      console.error("Own-wallet conversion failed", err);
+      setError(err ?? new Error("Unknown error"));
+      locked.current = false;
+      setBusy(false);
+    }
+  };
+
+  const receive = estimate === null ? t("intents.own.convert.estimating") : estimate === "failed" ? t("intents.own.convert.estimateFailed") : `${estimate} USDC`;
+
+  return (
+    <Screen
+      title={t("intents.own.convert.title")}
+      backLabel={t("common.back")}
+      footer={
+        <>
+          <Button variant="black" onClick={handleConvert} disabled={busy}>
+            {busy ? t("intents.own.convert.converting") : t("intents.own.convert.confirm")}
+          </Button>
+          <Button variant="secondary" className="mt-3" onClick={() => router.replace("/home")} disabled={busy}>
+            {t("intents.own.convert.notNow")}
+          </Button>
+          {error != null && (
+            <p style={typography.body5} className="mt-3 text-center text-danger">
+              {errorText(error, balance.network)}
+            </p>
+          )}
+        </>
+      }
+    >
+      <h2 style={typography.display3} className="mb-3">
+        {t("intents.own.convert.heading", params)}
+      </h2>
+      <p style={typography.body3} className="text-text-tertiary">
+        {t("intents.own.convert.body", params)}
+      </p>
+
+      <Card className="mt-6 px-5 py-3">
+        <DetailRow label={t("intents.own.convert.have")} value={t("intents.own.amountOn", params)} />
+        <DetailRow label={t("intents.own.convert.receive")} value={receive} emphasis />
+      </Card>
+
+      <p style={typography.body5} className="mt-3 text-text-secondary">
+        {t("intents.own.convert.later")}
+      </p>
+    </Screen>
+  );
+}
+
+function Review({ balance }: { balance: OwnWalletBalance }) {
+  const router = useRouter();
+  const { t } = useI18n();
+  const params = {
+    network: findNetwork(balance.network).name,
+    symbol: balance.token.symbol,
+    amount: formatTokenAmount(spendableAmount(balance), balance.token.decimals),
+  };
+
+  return (
+    <Screen
+      title={t("intents.own.review.title")}
+      backLabel={t("common.back")}
+      footer={
+        <>
+          <Button variant="black" onClick={() => router.push(`${ownBalancePath(balance.network, balance.token.symbol)}/return`)}>
+            {t("intents.own.review.return")}
+          </Button>
+          <Button variant="secondary" className="mt-3" onClick={() => router.push("/help")}>
+            {t("intents.own.review.support")}
+          </Button>
+        </>
+      }
+    >
+      <div className="mt-6 mb-6 flex flex-col items-center text-center">
+        <span style={typography.display3} className="flex h-18 w-18 items-center justify-center rounded-full bg-warning-background text-warning">
+          !
+        </span>
+        <p style={typography.display3} className="mt-4">
+          {params.amount} {params.symbol}
+        </p>
+        <p style={typography.body3} className="mt-1 text-text-tertiary">
+          {t("intents.own.review.where", params)}
+        </p>
+      </div>
+      <Callout tone="warning">{t("intents.own.review.body", params)}</Callout>
+    </Screen>
+  );
+}

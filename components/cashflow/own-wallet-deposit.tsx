@@ -1,0 +1,151 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { usePrivy } from "@privy-io/react-auth";
+import { Copy } from "lucide-react";
+import { isAddress, type Address } from "viem";
+
+import { Screen } from "@/components/ui/screen";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { Badge } from "@/components/ui/badge";
+import { QrCode } from "@/components/ui/qr-code";
+import { AddressChunks } from "@/components/cashflow/address-chunks";
+import { typography } from "@/constants/typography";
+
+import { useI18n } from "@/lib/i18n/i18n-context";
+import type { Network } from "@/lib/intents/networks";
+import { classifyBalance, ETH_GAS_RESERVE, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { CONVERT_MODE, OWN_WALLET_TOKENS, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
+import { arrivals, claimAutoAttempt } from "@/lib/intents/own-wallet/run-conversion";
+import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
+import { conversionToTrack, ownBalancePath, trackPath, useConversion, useIntentsTokens, useOwnWalletErrorText } from "@/lib/intents/own-wallet/use-conversion";
+
+/**
+ * "Tu dirección" on Arbitrum and Optimism: the user's own wallet, the same as
+ * on Base. Watches it while open; a deposit that arrives opens "Convertir"
+ * (manual), starts the conversion (auto) or opens "Por revisar".
+ */
+export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWalletNetwork } }) {
+  const router = useRouter();
+  const { t } = useI18n();
+  const { user } = usePrivy();
+  const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
+
+  const { balances } = useOwnWalletBalances(owner, { poll: true });
+  const { tokens } = useIntentsTokens();
+  const convert = useConversion();
+  const errorText = useOwnWalletErrorText();
+
+  // What was there when the screen opened: only what arrives after it is acted on.
+  const baseline = useRef<OwnWalletBalance[] | null>(null);
+  const acting = useRef(false);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!balances || !tokens || acting.current) return;
+    if (!baseline.current) {
+      baseline.current = balances;
+      return;
+    }
+    for (const balance of arrivals(baseline.current, balances, network.id)) {
+      const status = classifyBalance(balance, tokens, ETH_GAS_RESERVE);
+      if (status.kind === "dust") continue;
+      acting.current = true;
+      if (status.kind === "convertible" && CONVERT_MODE === "auto" && claimAutoAttempt(balance)) {
+        /* eslint-disable-next-line react-hooks/set-state-in-effect -- shows progress while the arrival converts */
+        setStarting(true);
+        setError(null);
+        convert(balance, status.assetId)
+          .then((conversion) => router.replace(trackPath(conversion)))
+          .catch((err) => {
+            const tracked = conversionToTrack(err, balance);
+            if (tracked) return router.replace(trackPath(tracked));
+            console.error("Own-wallet conversion failed", err);
+            setError(err ?? new Error("Unknown error"));
+            setStarting(false);
+            // The failed amount is now the baseline; a later arrival is handled again.
+            baseline.current = balances;
+            acting.current = false;
+          });
+      } else {
+        router.push(ownBalancePath(network.id, balance.token.symbol));
+      }
+      return;
+    }
+  }, [balances, tokens, network.id, convert, router]);
+
+  const copy = async () => {
+    if (!owner) return;
+    await navigator.clipboard.writeText(owner);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const params = { network: network.name };
+
+  return (
+    <Screen
+      title={t("intents.own.address.title", params)}
+      backLabel={t("common.back")}
+      footer={
+        owner ? (
+          <>
+            <Button variant="black" onClick={copy}>
+              <Copy size={18} />
+              {copied ? t("cashflow.receive.copied") : t("cashflow.receive.copy")}
+            </Button>
+            {error != null && (
+              <p style={typography.body5} className="mt-3 text-center text-danger">
+                {errorText(error, network.id)}
+              </p>
+            )}
+          </>
+        ) : undefined
+      }
+    >
+      {!owner ? (
+        <p style={typography.body3} className="text-text-secondary">
+          {t("cashflow.receive.noWallet")}
+        </p>
+      ) : (
+        <>
+          <Callout>
+            {t("intents.own.address.intro", params)}{" "}
+            {CONVERT_MODE === "auto" ? t("intents.own.address.modeAuto") : t("intents.own.address.modeManual")}
+          </Callout>
+
+          <div className="mt-5 flex justify-center">
+            <QrCode value={owner} size={180} label={t("intents.own.address.label", params)} />
+          </div>
+
+          <Card className="mt-4 px-5 py-5">
+            <p style={typography.body3} className="mb-2 text-text-tertiary">
+              {t("intents.own.address.label", params)}
+            </p>
+            <AddressChunks address={owner} />
+          </Card>
+
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            {OWN_WALLET_TOKENS[network.id].map((token) => (
+              <Badge key={token.symbol}>{token.symbol}</Badge>
+            ))}
+          </div>
+
+          <p style={typography.body5} className="mt-4 flex items-center justify-center gap-2 text-text-tertiary" role="status">
+            <span className="h-2 w-2 rounded-full bg-success motion-safe:animate-pulse" aria-hidden />
+            {starting ? t("intents.own.address.starting") : t("intents.own.address.waiting")}
+          </p>
+
+          <Callout tone="warning" className="mt-4">
+            {t("intents.own.address.warning")}
+          </Callout>
+        </>
+      )}
+    </Screen>
+  );
+}

@@ -1,0 +1,134 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { usePrivy } from "@privy-io/react-auth";
+import { isAddress, type Address } from "viem";
+
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { ListRow } from "@/components/ui/list-row";
+import { NetworkLogo } from "@/components/ui/network-logos";
+
+import { FLAGS } from "@/lib/flags";
+import { useI18n } from "@/lib/i18n/i18n-context";
+import { findNetwork } from "@/lib/intents/networks";
+import { classifyBalance, ETH_GAS_RESERVE, formatTokenAmount, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
+import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
+import { claimAutoAttempt, wasAutoAttempted } from "@/lib/intents/own-wallet/run-conversion";
+import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
+import {
+  conversionToTrack,
+  ownBalancePath,
+  refreshOpenConversions,
+  trackPath,
+  useConversion,
+  useIntentsTokens,
+} from "@/lib/intents/own-wallet/use-conversion";
+
+const keyOf = (b: OwnWalletBalance) => `${b.network}:${b.token.symbol}`;
+
+/** On home: a row per own-wallet balance to convert (manual) or review; in auto, opening the app converts. */
+export function OwnWalletBanner() {
+  // FLAGS is fixed at build time, so this never changes the hook order.
+  if (!FLAGS.ownWalletDeposits) return null;
+  return <Banner />;
+}
+
+function Banner() {
+  const router = useRouter();
+  const { t } = useI18n();
+  const { user, getAccessToken } = usePrivy();
+  const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
+  const { balances } = useOwnWalletBalances(owner, { poll: false });
+  const { tokens } = useIntentsTokens();
+  const convert = useConversion();
+
+  // Open conversions are checked with Aurora first, so a stale one does not block its token.
+  const [settled, setSettled] = useState(false);
+  // Auto conversions being started from here, hidden until they resolve.
+  const [starting, setStarting] = useState<ReadonlySet<string>>(new Set());
+  const navigated = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    refreshOpenConversions(getAccessToken)
+      .catch((err) => console.error("Failed to refresh conversions", err))
+      .finally(() => !cancelled && setSettled(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [getAccessToken]);
+
+  const items =
+    balances && tokens && settled
+      ? balances
+          .map((balance) => ({ balance, status: classifyBalance(balance, tokens, ETH_GAS_RESERVE) }))
+          .filter(({ balance, status }) => {
+            if (status.kind === "dust") return false;
+            if (status.kind === "review") return true;
+            if (starting.has(keyOf(balance))) return false;
+            if (activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date())) return false;
+            // Auto shows a convertible balance only after its attempt failed, so the user can retry.
+            return CONVERT_MODE === "manual" || wasAutoAttempted(balance);
+          })
+      : [];
+
+  useEffect(() => {
+    if (CONVERT_MODE !== "auto" || !balances || !tokens || !settled) return;
+    for (const balance of balances) {
+      const status = classifyBalance(balance, tokens, ETH_GAS_RESERVE);
+      if (status.kind !== "convertible") continue;
+      if (activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date())) continue;
+      if (!claimAutoAttempt(balance)) continue;
+      const key = keyOf(balance);
+      /* eslint-disable-next-line react-hooks/set-state-in-effect -- hides the row while its conversion starts */
+      setStarting((s) => new Set(s).add(key));
+      const open = (path: string) => {
+        if (navigated.current) return;
+        navigated.current = true;
+        router.push(path);
+      };
+      convert(balance, status.assetId)
+        .then((conversion) => open(trackPath(conversion)))
+        .catch((err) => {
+          const tracked = conversionToTrack(err, balance);
+          if (tracked) return open(trackPath(tracked));
+          console.error("Own-wallet auto conversion failed", err);
+        })
+        .finally(() =>
+          setStarting((s) => {
+            const next = new Set(s);
+            next.delete(key);
+            return next;
+          })
+        );
+    }
+  }, [balances, tokens, settled, convert, router]);
+
+  if (items.length === 0) return null;
+
+  return (
+    <Card divided className="mt-4">
+      {items.map(({ balance, status }) => {
+        const params = {
+          network: findNetwork(balance.network).name,
+          symbol: balance.token.symbol,
+          amount: formatTokenAmount(spendableAmount(balance), balance.token.decimals),
+        };
+        const review = status.kind === "review";
+        return (
+          <ListRow
+            key={keyOf(balance)}
+            leading={<NetworkLogo network={findNetwork(balance.network)} />}
+            title={t("intents.own.amountOn", params)}
+            subtitle={review ? t("intents.own.banner.review") : t("intents.own.banner.convertible")}
+            trailing={<Badge variant={review ? "outline" : "dark"}>{review ? t("intents.own.banner.view") : t("intents.own.banner.convert")}</Badge>}
+            onClick={() => router.push(ownBalancePath(balance.network, balance.token.symbol))}
+          />
+        );
+      })}
+    </Card>
+  );
+}

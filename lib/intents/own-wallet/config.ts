@@ -48,3 +48,10 @@ export const OWN_WALLET_TOKENS: Record<OwnWalletNetwork, readonly OwnWalletToken
 export function ownWalletChain(network: OwnWalletNetwork): Chain {
   return network === "arb" ? arbitrum : optimism;
 }
+
+/** The network and token a route names, or null when it names none we watch. */
+export function ownWalletToken(network: string, symbol: string): { network: OwnWalletNetwork; token: OwnWalletToken } | null {
+  if (network !== "arb" && network !== "op") return null;
+  const token = OWN_WALLET_TOKENS[network].find((t) => t.symbol === symbol);
+  return token ? { network, token } : null;
+}

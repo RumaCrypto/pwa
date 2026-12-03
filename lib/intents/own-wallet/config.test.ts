@@ -1,6 +1,6 @@
 import { isAddress } from "viem";
 import { describe, expect, it } from "vitest";
-import { OWN_WALLET_NETWORKS, OWN_WALLET_TOKENS, convertModeFrom, isOwnWalletNetwork } from "./config";
+import { OWN_WALLET_NETWORKS, OWN_WALLET_TOKENS, convertModeFrom, isOwnWalletNetwork, ownWalletToken } from "./config";
 
 describe("convertModeFrom", () => {
   it("defaults to manual", () => {
@@ -33,5 +33,14 @@ describe("OWN_WALLET_TOKENS", () => {
     const natives = tokens.filter((t) => t.address === null);
     expect(natives).toHaveLength(1);
     expect(natives[0].symbol).toBe("ETH");
+  });
+});
+
+describe("ownWalletToken", () => {
+  it("finds a watched token by route segments, and nothing else", () => {
+    expect(ownWalletToken("op", "USDT0")).toMatchObject({ network: "op", token: { symbol: "USDT0" } });
+    expect(ownWalletToken("arb", "USDT")).toBeNull();
+    expect(ownWalletToken("base", "USDC")).toBeNull();
+    expect(ownWalletToken("op", "usdc")).toBeNull();
   });
 });

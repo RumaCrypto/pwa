@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RadioCard } from "@/components/ui/radio-card";
 import { PersistentDeposit } from "@/components/cashflow/persistent-deposit";
+import { OwnWalletDeposit } from "@/components/cashflow/own-wallet-deposit";
 import { typography } from "@/constants/typography";
 
 import { FLAGS } from "@/lib/flags";
@@ -21,6 +22,7 @@ import { depositFromQuote, saveDeposit } from "@/lib/intents/deposits";
 import { fetchTokens, requestDepositQuote } from "@/lib/intents/api";
 import { errorKey } from "@/lib/intents/errors";
 import { usesPersistentAddress } from "@/lib/intents/persistent";
+import { isOwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 
 const REFUND_MODE = refundModeFrom(process.env.NEXT_PUBLIC_INTENTS_REFUND_MODE);
 
@@ -32,6 +34,8 @@ export default function NetworkAssetPage() {
   // Paused networks 404 even from old links.
   if (!isNetworkId(networkParam) || !acceptsDeposits(networkParam)) notFound();
   const network = findNetwork(networkParam);
+  // Arbitrum and Optimism deposit to the user's own wallet; the flag is fixed at build time.
+  if (FLAGS.ownWalletDeposits && isOwnWalletNetwork(network.id)) return <OwnWalletDeposit network={{ ...network, id: network.id }} />;
   // Tron gets one permanent address per user; the other networks quote a one-time address per deposit.
   if (usesPersistentAddress(network.id)) return <PersistentDeposit network={network} />;
   return <AssetAndAmount network={network} />;

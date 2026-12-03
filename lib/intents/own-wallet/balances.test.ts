@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseEther } from "viem";
 import type { Address } from "viem";
 import type { IntentsToken } from "../networks";
-import { classifyBalance, readOwnWalletBalances, type OwnWalletBalance } from "./balances";
+import { ETH_GAS_RESERVE, classifyBalance, formatTokenAmount, readOwnWalletBalances, spendableAmount, type OwnWalletBalance } from "./balances";
 import { OWN_WALLET_TOKENS } from "./config";
 
 const owner = "0x1111111111111111111111111111111111111111" as Address;
@@ -71,5 +71,21 @@ describe("classifyBalance", () => {
   it("subtracts the gas reserve from ETH before valuing", () => {
     expect(classifyBalance(bal("arb", "ETH", parseEther("0.0004")), aurora, reserve)).toEqual({ kind: "dust" });
     expect(classifyBalance(bal("arb", "ETH", parseEther("0.01")), aurora, reserve)).toMatchObject({ kind: "convertible", assetId: "eth-arb" });
+  });
+});
+
+describe("spendableAmount", () => {
+  it("keeps the gas reserve back on ETH only, never below zero", () => {
+    expect(spendableAmount({ network: "arb", token: tok("arb", "USDC"), amount: 5n })).toBe(5n);
+    expect(spendableAmount({ network: "arb", token: tok("arb", "ETH"), amount: ETH_GAS_RESERVE + 7n })).toBe(7n);
+    expect(spendableAmount({ network: "arb", token: tok("arb", "ETH"), amount: 1n })).toBe(0n);
+  });
+});
+
+describe("formatTokenAmount", () => {
+  it("trims trailing zeros and cuts long fractions", () => {
+    expect(formatTokenAmount(50_000_000n, 6)).toBe("50");
+    expect(formatTokenAmount(49_820_000n, 6)).toBe("49.82");
+    expect(formatTokenAmount(parseEther("0.123456789"), 18)).toBe("0.123456");
   });
 });

@@ -53,6 +53,19 @@ export function listedToken(network: OwnWalletNetwork, token: OwnWalletToken, to
   return tokens.find((t) => t.blockchain === network && t.contractAddress?.toLowerCase() === contract);
 }
 
+/** What can leave the wallet: ETH keeps the gas reserve back. */
+export function spendableAmount(balance: OwnWalletBalance, ethGasReserve: bigint = ETH_GAS_RESERVE): bigint {
+  const spendable = balance.token.address === null ? balance.amount - ethGasReserve : balance.amount;
+  return spendable > 0n ? spendable : 0n;
+}
+
+/** For display: at most `maxFraction` decimals, rounded down, no trailing zeros. */
+export function formatTokenAmount(amount: bigint, decimals: number, maxFraction = 6): string {
+  const [whole, fraction = ""] = formatUnits(amount, decimals).split(".");
+  const cut = fraction.slice(0, maxFraction).replace(/0+$/, "");
+  return cut ? `${whole}.${cut}` : whole;
+}
+
 export function classifyBalance(balance: OwnWalletBalance, tokens: readonly IntentsToken[], ethGasReserve: bigint): BalanceStatus {
   const { token } = balance;
   const listed = listedToken(balance.network, token, tokens);

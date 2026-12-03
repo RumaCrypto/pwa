@@ -1,5 +1,5 @@
 import type { DepositStorage } from "../deposits";
-import { isTerminal, type DepositPhase } from "../status";
+import { isTerminal, phaseFor, type DepositPhase, type IntentStatus } from "../status";
 import type { OwnWalletNetwork } from "./config";
 
 const CONVERSIONS_KEY = "ruma-own-wallet-conversions";
@@ -17,7 +17,8 @@ export interface OwnWalletConversion {
   phase: "signing" | "transfer_failed" | DepositPhase;
   transferTxHash?: string;
   receivedFormatted?: string;
-  networkCostUsd?: string;
+  /** Serialized `NetworkCost` of the transfer, for the done screen. */
+  networkCost?: string;
   completedAt?: Date;
 }
 
@@ -94,4 +95,14 @@ export function activeConversionFor(
       !isConversionSettled(c.phase) &&
       (c.transferTxHash || now.getTime() <= c.deadline.getTime()),
   );
+}
+
+/**
+ * Aurora says PENDING_DEPOSIT before it sees a transfer, so a record still
+ * "signing" stays so until Aurora sees the deposit; "transfer_failed" is final.
+ */
+export function conversionPhaseFor(stored: OwnWalletConversion["phase"], status: IntentStatus): OwnWalletConversion["phase"] {
+  if (stored === "transfer_failed") return "transfer_failed";
+  if (stored === "signing" && status === "PENDING_DEPOSIT") return "signing";
+  return phaseFor(status);
 }
