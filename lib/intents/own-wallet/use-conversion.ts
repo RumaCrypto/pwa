@@ -5,15 +5,16 @@ import { usePrivy } from "@privy-io/react-auth";
 import { erc20Abi, isAddress, type Address, type WalletClient } from "viem";
 
 import { useOwnWalletClient } from "@/hooks/use-own-wallet-client";
-import { gasErrorMessage } from "@/lib/gas/gas-error";
+import { isUncoveredGas } from "@/lib/gas/gas-error";
 import { networkCostField } from "@/lib/gas/operating-costs";
 import { useI18n } from "@/lib/i18n/i18n-context";
-import { useMoney } from "@/lib/money/money-context";
+import type { TranslationKey } from "@/lib/i18n/translations";
 import { ownWalletClient } from "@/lib/viem";
-import { fetchDepositStatus, fetchTokens, requestWithdrawQuote, submitDepositTx } from "../api";
+import { IntentsApiError, fetchDepositStatus, fetchTokens, requestWithdrawQuote, submitDepositTx } from "../api";
 import { findNetwork, type IntentsToken } from "../networks";
 import { WithdrawError } from "../withdraw-errors";
-import type { OwnWalletBalance } from "./balances";
+import { formatTokenAmount, type OwnWalletBalance } from "./balances";
+import { gasShortfall } from "./gas-hold-back";
 import { ownWalletChain, type OwnWalletNetwork, type OwnWalletToken } from "./config";
 import { activeConversionFor, conversionPhaseFor, getConversion, isConversionSettled, listConversions, updateConversion, type OwnWalletConversion } from "./conversions";
 import { ownWalletErrorKey, runConversion, startOnce } from "./run-conversion";
@@ -167,19 +168,29 @@ export function conversionToTrack(err: unknown, balance: OwnWalletBalance): OwnW
   return activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date());
 }
 
-/** Copy for a failed conversion or return on `network`. */
-export function useOwnWalletErrorText(): (err: unknown, network: OwnWalletNetwork) => string {
+/**
+ * Copy for a failed conversion or return of `token` on `network`. Unknown
+ * errors get `fallback`; Aurora's own 4xx answers are shown as it says.
+ */
+export function useOwnWalletErrorText(): (
+  err: unknown,
+  network: OwnWalletNetwork,
+  token: OwnWalletToken,
+  fallback?: TranslationKey,
+) => string {
   const { t } = useI18n();
-  const { format } = useMoney();
   return useCallback(
-    (err: unknown, network: OwnWalletNetwork) => {
+    (err: unknown, network: OwnWalletNetwork, token: OwnWalletToken, fallback: TranslationKey = "intents.errors.generic") => {
+      const params = { network: findNetwork(network).name, symbol: token.symbol };
       if (err instanceof WithdrawError && err.code === "unconfirmed") return t("intents.own.track.unconfirmed");
-      const gas = gasErrorMessage(err, t, format, { kind: "usdc" });
-      if (gas) return gas;
+      const short = gasShortfall(err);
+      if (short !== null) return t("intents.own.errors.notEnoughGas", { ...params, amount: formatTokenAmount(short, token.decimals) });
+      if (isUncoveredGas(err)) return t("gas.notCovered");
       const key = ownWalletErrorKey(err);
-      if (key) return t(key, { network: findNetwork(network).name });
-      return err instanceof Error ? err.message : String(err);
+      if (key) return t(key, params);
+      if (err instanceof IntentsApiError) return err.message;
+      return t(fallback);
     },
-    [t, format],
+    [t],
   );
 }

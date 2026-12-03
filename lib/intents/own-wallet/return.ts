@@ -1,8 +1,10 @@
 import { getAddress, type Address } from "viem";
 import { isValidNetworkAddress } from "../addresses";
 import type { IntentsToken } from "../networks";
-import { ETH_GAS_RESERVE, type OwnWalletBalance } from "./balances";
-import { OWN_WALLET_TOKENS, type OwnWalletNetwork } from "./config";
+import { WithdrawError } from "../withdraw-errors";
+import { ETH_GAS_RESERVE, spendableAmount, type OwnWalletBalance } from "./balances";
+import { OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
+import { gasShortfall, holdBackGas } from "./gas-hold-back";
 
 type Hex = `0x${string}`;
 
@@ -42,4 +44,41 @@ export async function executeReturn(balance: OwnWalletBalance, to: Address, deps
   const { status } = await deps.waitForReceipt({ hash });
   if (status !== "success") throw new Error(`Return transfer reverted: ${hash}`);
   return { hash };
+}
+
+export interface RunReturnDeps {
+  input: string;
+  network: OwnWalletNetwork;
+  token: OwnWalletToken;
+  owner: Address;
+  tokens: readonly IntentsToken[];
+  /** The wallet: its transfer, and the token's balance read on-chain right before signing. */
+  signer: () => Promise<ReturnDeps & { readBalance: () => Promise<OwnWalletBalance | undefined> }>;
+}
+
+export type ReturnOutcome = { ok: false; reason: ReturnRefusal } | { ok: true; hash: Hex; to: Address; amount: bigint };
+
+/**
+ * Validates the destination, then sends the token's whole fresh balance there.
+ * A token paying its own gas cannot send all of it: retries once holding that gas back.
+ */
+export async function runReturn(deps: RunReturnDeps): Promise<ReturnOutcome> {
+  const check = checkReturnAddress(deps.input, deps.network, deps.owner, deps.tokens);
+  if (!check.ok) return check;
+
+  const signer = await deps.signer();
+  const fresh = await signer.readBalance();
+  if (!fresh || spendableAmount(fresh) <= 0n) throw new WithdrawError("balance");
+
+  try {
+    const { hash } = await executeReturn(fresh, check.to, signer);
+    return { ok: true, hash, to: check.to, amount: spendableAmount(fresh) };
+  } catch (err) {
+    const short = gasShortfall(err);
+    if (short === null) throw err;
+    const held = { ...fresh, amount: holdBackGas(fresh.amount, short) };
+    if (spendableAmount(held) <= 0n) throw err;
+    const { hash } = await executeReturn(held, check.to, signer);
+    return { ok: true, hash, to: check.to, amount: spendableAmount(held) };
+  }
 }

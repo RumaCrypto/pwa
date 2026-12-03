@@ -193,5 +193,8 @@ describe("ownWalletErrorKey", () => {
     expect(ownWalletErrorKey(new WithdrawError("reverted", undefined, { cause: new SponsorshipRefused("no") }))).toBe("intents.own.errors.reverted");
     expect(ownWalletErrorKey(new WithdrawError("rejected"))).toBe("withdrawFlow.errors.rejected");
     expect(ownWalletErrorKey(new IntentsApiError("slow down", 429))).toBe("intents.errors.rateLimit");
+    expect(ownWalletErrorKey(new Error("x", { cause: { name: "UserRejectedRequestError" } }))).toBe("withdrawFlow.errors.rejected");
+    expect(ownWalletErrorKey(new Error("x", { cause: { name: "InsufficientFundsError" } }))).toBe("intents.own.errors.gas");
+    expect(ownWalletErrorKey(new Error("unknown"))).toBeNull();
   });
 });

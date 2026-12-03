@@ -20,6 +20,7 @@ import { classifyBalance, ETH_GAS_RESERVE, formatTokenAmount, spendableAmount, t
 import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
 import { buildConversionQuoteRequest } from "@/lib/intents/own-wallet/quote";
+import { paysOwnGas } from "@/lib/intents/own-wallet/gas-hold-back";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
 import { conversionToTrack, ownBalancePath, trackPath, useConversion, useIntentsTokens, useOwnWalletErrorText } from "@/lib/intents/own-wallet/use-conversion";
 
@@ -131,7 +132,7 @@ function Convert({ balance, assetId, owner }: { balance: OwnWalletBalance; asset
           </Button>
           {error != null && (
             <p style={typography.body5} className="mt-3 text-center text-danger">
-              {errorText(error, balance.network)}
+              {errorText(error, balance.network, balance.token)}
             </p>
           )}
         </>
@@ -150,6 +151,7 @@ function Convert({ balance, assetId, owner }: { balance: OwnWalletBalance; asset
       </Card>
 
       <p style={typography.body5} className="mt-3 text-text-secondary">
+        {paysOwnGas(balance.token) && `${t("intents.own.gasNote", params)} `}
         {t("intents.own.convert.later")}
       </p>
     </Screen>

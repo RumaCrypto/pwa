@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { NotEnoughUsdcForGas } from "@/lib/gas/pimlico/sender";
+import { OWN_WALLET_TOKENS } from "./config";
+import { gasShortfall, holdBackGas, paysOwnGas } from "./gas-hold-back";
+
+const token = (network: "arb" | "op", symbol: string) => OWN_WALLET_TOKENS[network].find((t) => t.symbol === symbol)!;
+
+describe("gas hold-back", () => {
+  it("finds the shortfall anywhere in the cause chain", () => {
+    expect(gasShortfall(new Error("a", { cause: new Error("b", { cause: new NotEnoughUsdcForGas(5n) }) }))).toBe(5n);
+    expect(gasShortfall(new Error("other"))).toBeNull();
+  });
+
+  it("holds back the shortfall plus 20%", () => {
+    expect(holdBackGas(1_000_000n, 100_000n)).toBe(880_000n);
+  });
+
+  it("only gas-paying ERC-20s, with Pimlico on, pay their own gas", () => {
+    expect(paysOwnGas(token("op", "USDT"), true)).toBe(true);
+    expect(paysOwnGas(token("op", "USDT0"), true)).toBe(false);
+    expect(paysOwnGas(token("arb", "ETH"), true)).toBe(false);
+    expect(paysOwnGas(token("op", "USDT"), false)).toBe(false);
+  });
+});

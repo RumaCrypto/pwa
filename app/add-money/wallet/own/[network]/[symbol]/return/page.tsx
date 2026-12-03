@@ -16,20 +16,18 @@ import { typography } from "@/constants/typography";
 
 import { useOwnWalletClient } from "@/hooks/use-own-wallet-client";
 import { FLAGS } from "@/lib/flags";
-import { findInCauses, gasErrorMessage } from "@/lib/gas/gas-error";
 import { networkCostFrom, type NetworkCost } from "@/lib/gas/operating-costs";
-import { NotEnoughUsdcForGas } from "@/lib/gas/pimlico/sender";
+import type { GasCharge } from "@/lib/gas/pimlico/sender";
 import { truncateAddress } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/i18n-context";
-import { useMoney } from "@/lib/money/money-context";
 import { explorerTxUrl } from "@/lib/intents/explorers";
 import { findNetwork } from "@/lib/intents/networks";
-import { isMissingGas, isUserRejection } from "@/lib/intents/withdraw-execution";
-import { formatTokenAmount, readOwnWalletBalances, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { formatTokenAmount, readOwnWalletBalances, spendableAmount } from "@/lib/intents/own-wallet/balances";
+import { paysOwnGas } from "@/lib/intents/own-wallet/gas-hold-back";
 import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
-import { checkReturnAddress, executeReturn, type ReturnRefusal } from "@/lib/intents/own-wallet/return";
+import { runReturn, type ReturnRefusal } from "@/lib/intents/own-wallet/return";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
-import { ownWalletTransfer, useIntentsTokens } from "@/lib/intents/own-wallet/use-conversion";
+import { ownWalletTransfer, useIntentsTokens, useOwnWalletErrorText } from "@/lib/intents/own-wallet/use-conversion";
 import { ownWalletClient } from "@/lib/viem";
 
 export default function ReturnPage() {
@@ -46,12 +44,12 @@ type Sent = { hash: string; amount: bigint; to: Address; cost: NetworkCost };
 function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalletToken }) {
   const router = useRouter();
   const { t } = useI18n();
-  const { format } = useMoney();
   const { user } = usePrivy();
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
   const { balances } = useOwnWalletBalances(owner, { poll: false });
   const { tokens, failed: tokensFailed } = useIntentsTokens();
   const getClient = useOwnWalletClient();
+  const ownErrorText = useOwnWalletErrorText();
 
   const [input, setInput] = useState("");
   const [refusal, setRefusal] = useState<ReturnRefusal | null>(null);
@@ -69,38 +67,36 @@ function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalle
 
   const handleSend = async () => {
     if (locked.current || !owner || !balance) return;
-    // Always validated here: executeReturn sends wherever it is told.
-    const check = checkReturnAddress(input, network, owner, tokens ?? []);
-    if (!check.ok) {
-      setRefusal(check.reason);
-      return;
-    }
     locked.current = true;
     setBusy(true);
     setError(null);
     try {
-      const { walletClient, address, gasCharges } = await getClient(network, token.address);
-      const client = ownWalletClient(network);
-      // The balance right before signing, not the one the screen opened with.
-      const fresh = (await readOwnWalletBalances(client, network, address)).find((b) => b.token.symbol === token.symbol);
-      if (!fresh) throw new Error("The balance is gone");
-      const deps = {
-        transfer: ownWalletTransfer(walletClient, address, network, token),
-        waitForReceipt: ({ hash }: { hash: `0x${string}` }) => client.waitForTransactionReceipt({ hash }),
-      };
-      let sending: OwnWalletBalance = fresh;
-      let hash: string;
-      try {
-        ({ hash } = await executeReturn(sending, check.to, deps));
-      } catch (err) {
-        // A token paying its own gas cannot send all of it: keep that gas back once.
-        const short = findInCauses(err, (e): e is NotEnoughUsdcForGas => e instanceof NotEnoughUsdcForGas);
-        if (!short) throw err;
-        sending = { ...fresh, amount: fresh.amount - (short.neededUsdc * 6n) / 5n };
-        if (sending.amount <= 0n) throw err;
-        ({ hash } = await executeReturn(sending, check.to, deps));
+      let charges: () => GasCharge[] = () => [];
+      // runReturn validates the address before the wallet is touched.
+      const outcome = await runReturn({
+        input,
+        network,
+        token,
+        owner,
+        tokens: tokens ?? [],
+        signer: async () => {
+          const { walletClient, address, gasCharges } = await getClient(network, token.address);
+          charges = gasCharges;
+          const client = ownWalletClient(network);
+          return {
+            transfer: ownWalletTransfer(walletClient, address, network, token),
+            waitForReceipt: ({ hash }) => client.waitForTransactionReceipt({ hash }),
+            readBalance: async () => (await readOwnWalletBalances(client, network, address)).find((b) => b.token.symbol === token.symbol),
+          };
+        },
+      });
+      if (!outcome.ok) {
+        setRefusal(outcome.reason);
+        locked.current = false;
+        setBusy(false);
+        return;
       }
-      setSent({ hash, amount: spendableAmount(sending), to: check.to, cost: networkCostFrom(gasCharges()) });
+      setSent({ hash: outcome.hash, amount: outcome.amount, to: outcome.to, cost: networkCostFrom(charges()) });
     } catch (err) {
       console.error("Own-wallet return failed", err);
       setError(err ?? new Error("Unknown error"));
@@ -109,15 +105,9 @@ function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalle
     }
   };
 
-  const errorText =
-    error == null
-      ? null
-      : (gasErrorMessage(error, t, format, { kind: "usdc" }) ??
-        (isUserRejection(error)
-          ? t("withdrawFlow.errors.rejected")
-          : isMissingGas(error)
-            ? t("intents.own.errors.gas", params)
-            : t("intents.own.return.failed")));
+  const errorText = error == null ? null : ownErrorText(error, network, token, "intents.own.return.failed");
+  // A token paying its own gas keeps some back, so the exact amount is only known once sent.
+  const upTo = paysOwnGas(token);
   const refusalText = refusal ? t(`intents.own.return.errors.${refusal}`, params) : null;
   const ready = Boolean(owner && balance && amount > 0n && (tokens || tokensFailed));
 
@@ -128,7 +118,7 @@ function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalle
       footer={
         <>
           <Button variant="black" onClick={handleSend} disabled={!ready || busy}>
-            {busy ? t("intents.own.return.sending") : t("intents.own.return.confirm", params)}
+            {busy ? t("intents.own.return.sending") : t(upTo ? "intents.own.return.confirmUpTo" : "intents.own.return.confirm", params)}
           </Button>
           {errorText && (
             <p style={typography.body5} className="mt-3 text-center text-danger">
@@ -171,11 +161,16 @@ function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalle
         </p>
       ) : (
         <Card className="mt-5 px-5 py-3">
-          <DetailRow label={t("intents.own.return.send")} value={balance ? t("intents.own.return.all", params) : "…"} />
+          <DetailRow label={t("intents.own.return.send")} value={balance ? t(upTo ? "intents.own.return.upTo" : "intents.own.return.all", params) : "…"} />
           <DetailRow label={t("intents.own.return.network")} value={networkName} />
         </Card>
       )}
 
+      {upTo && (
+        <p style={typography.body5} className="mt-3 text-text-secondary">
+          {t("intents.own.gasNote", params)}
+        </p>
+      )}
       <p style={typography.body5} className="mt-3 text-text-secondary">
         {t("intents.own.return.check", params)}
       </p>

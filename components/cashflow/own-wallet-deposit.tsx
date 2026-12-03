@@ -43,7 +43,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
   const baseline = useRef<OwnWalletBalance[] | null>(null);
   const acting = useRef(false);
   const [starting, setStarting] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [error, setError] = useState<{ err: unknown; balance: OwnWalletBalance } | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -66,7 +66,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
             const tracked = conversionToTrack(err, balance);
             if (tracked) return router.replace(trackPath(tracked));
             console.error("Own-wallet conversion failed", err);
-            setError(err ?? new Error("Unknown error"));
+            setError({ err: err ?? new Error("Unknown error"), balance });
             setStarting(false);
             // The failed amount is now the baseline; a later arrival is handled again.
             baseline.current = balances;
@@ -99,9 +99,9 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
               <Copy size={18} />
               {copied ? t("cashflow.receive.copied") : t("cashflow.receive.copy")}
             </Button>
-            {error != null && (
+            {error && (
               <p style={typography.body5} className="mt-3 text-center text-danger">
-                {errorText(error, network.id)}
+                {errorText(error.err, network.id, error.balance.token)}
               </p>
             )}
           </>

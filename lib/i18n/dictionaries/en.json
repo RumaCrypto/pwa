@@ -1024,5 +1024,9 @@
   "intents.own.banner.view": "View",
   "intents.own.errors.gas": "Your wallet has no ETH on {network} to pay the network cost, so nothing was sent.",
   "intents.own.errors.balance": "Your balance changed, so nothing was sent. Try again.",
-  "intents.own.errors.reverted": "The network rejected the transfer, so your funds are still in your wallet. Try again in a moment."
+  "intents.own.errors.reverted": "The network rejected the transfer, so your funds are still in your wallet. Try again in a moment.",
+  "intents.own.errors.notEnoughGas": "You don't have enough {symbol} on {network} for the network cost. Leave at least {amount} {symbol}.",
+  "intents.own.gasNote": "A small part of your {symbol} stays in your wallet to pay the network cost.",
+  "intents.own.return.upTo": "Up to {amount} {symbol}",
+  "intents.own.return.confirmUpTo": "Send up to {amount} {symbol}"
 }

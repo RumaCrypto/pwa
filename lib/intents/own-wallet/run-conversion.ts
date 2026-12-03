@@ -1,15 +1,16 @@
 import type { Address } from "viem";
-import { findInCauses } from "@/lib/gas/gas-error";
-import { NotEnoughUsdcForGas } from "@/lib/gas/pimlico/sender";
 import type { TranslationKey } from "@/lib/i18n/translations";
 import type { DepositStorage } from "../deposits";
+import { IntentsApiError } from "../api";
 import { errorKey, withdrawErrorKey } from "../errors";
+import { isMissingGas, isUserRejection } from "../withdraw-execution";
 import type { WithdrawQuote, WithdrawQuoteRequest } from "../quote";
 import { WithdrawError } from "../withdraw-errors";
 import { spendableAmount, type OwnWalletBalance } from "./balances";
 import type { OwnWalletNetwork } from "./config";
 import { activeConversionFor, updateConversion, type OwnWalletConversion } from "./conversions";
 import { executeConversion, type ConversionDeps } from "./execute";
+import { gasShortfall, holdBackGas } from "./gas-hold-back";
 import { buildConversionQuoteRequest } from "./quote";
 
 export interface RunConversionDeps {
@@ -46,9 +47,9 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
     try {
       conversion = await execute({ balance, quote, request }, { ...signer, storage: deps.storage, now: deps.now });
     } catch (err) {
-      const short = findInCauses(err, (e): e is NotEnoughUsdcForGas => e instanceof NotEnoughUsdcForGas);
-      if (short && attempt === 0) {
-        amount -= (short.neededUsdc * 6n) / 5n;
+      const short = gasShortfall(err);
+      if (short !== null && attempt === 0) {
+        amount = holdBackGas(amount, short);
         continue;
       }
       if (err instanceof WithdrawError && err.code === "busy") {
@@ -108,7 +109,10 @@ export function arrivals(baseline: readonly OwnWalletBalance[], current: readonl
   });
 }
 
-/** Copy for a failed conversion or return; the Base withdrawal copy names Base and USDC, so those get their own. */
+/**
+ * Copy for a failed conversion or return; the Base withdrawal copy names Base
+ * and USDC, so those get their own. Null when the caller picks the copy.
+ */
 export function ownWalletErrorKey(err: unknown): TranslationKey | null {
   if (err instanceof WithdrawError) {
     if (err.code === "gas") return "intents.own.errors.gas";
@@ -116,5 +120,8 @@ export function ownWalletErrorKey(err: unknown): TranslationKey | null {
     if (err.code === "reverted") return "intents.own.errors.reverted";
     return withdrawErrorKey(err);
   }
-  return errorKey(err);
+  if (err instanceof IntentsApiError) return errorKey(err);
+  if (isUserRejection(err)) return "withdrawFlow.errors.rejected";
+  if (isMissingGas(err)) return "intents.own.errors.gas";
+  return null;
 }

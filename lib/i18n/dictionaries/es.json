@@ -1024,5 +1024,9 @@
   "intents.own.banner.view": "Ver",
   "intents.own.errors.gas": "Tu wallet no tiene ETH en {network} para pagar el costo de red, así que no se envió nada.",
   "intents.own.errors.balance": "Tu saldo cambió, así que no se envió nada. Inténtalo de nuevo.",
-  "intents.own.errors.reverted": "La red rechazó la transferencia, así que tus fondos siguen en tu wallet. Inténtalo de nuevo en un momento."
+  "intents.own.errors.reverted": "La red rechazó la transferencia, así que tus fondos siguen en tu wallet. Inténtalo de nuevo en un momento.",
+  "intents.own.errors.notEnoughGas": "No tienes suficiente {symbol} en {network} para el costo de red. Deja al menos {amount} {symbol}.",
+  "intents.own.gasNote": "Una pequeña parte de tus {symbol} queda en tu wallet para pagar el costo de red.",
+  "intents.own.return.upTo": "Hasta {amount} {symbol}",
+  "intents.own.return.confirmUpTo": "Enviar hasta {amount} {symbol}"
 }

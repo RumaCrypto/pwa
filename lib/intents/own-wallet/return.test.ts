@@ -4,7 +4,8 @@ import type { Address } from "viem";
 import type { IntentsToken } from "../networks";
 import { ETH_GAS_RESERVE, type OwnWalletBalance } from "./balances";
 import { OWN_WALLET_TOKENS } from "./config";
-import { checkReturnAddress, executeReturn } from "./return";
+import { checkReturnAddress, executeReturn, runReturn, type RunReturnDeps } from "./return";
+import { NotEnoughUsdcForGas } from "@/lib/gas/pimlico/sender";
 
 const owner = getAddress("0x1111111111111111111111111111111111111111");
 const eoa = "0x2222222222222222222222222222222222222222";
@@ -73,5 +74,81 @@ describe("executeReturn", () => {
     await expect(
       executeReturn(usdc, to, { transfer: async () => "0xabc", waitForReceipt: async () => ({ status: "reverted" }) }),
     ).rejects.toThrow();
+  });
+});
+
+describe("runReturn", () => {
+  const usdc = OWN_WALLET_TOKENS.arb[0];
+  const HASH = `0x${"cd".repeat(32)}` as const;
+  const fresh: OwnWalletBalance = { network: "arb", token: usdc, amount: 10_000_000n };
+
+  function setup(overrides: Partial<RunReturnDeps> = {}, transfer = vi.fn(async () => HASH)) {
+    const deps: RunReturnDeps = {
+      input: eoa,
+      network: "arb",
+      token: usdc,
+      owner,
+      tokens: [],
+      signer: vi.fn(async () => ({
+        transfer,
+        waitForReceipt: async () => ({ status: "success" as const }),
+        readBalance: async () => fresh,
+      })),
+      ...overrides,
+    };
+    return { deps, transfer };
+  }
+  const short = () => new Error("wrapped", { cause: new NotEnoughUsdcForGas(100_000n) });
+
+  it("sends the whole fresh balance to the validated address", async () => {
+    const { deps, transfer } = setup();
+    await expect(runReturn(deps)).resolves.toEqual({ ok: true, hash: HASH, to: getAddress(eoa), amount: 10_000_000n });
+    expect(transfer).toHaveBeenCalledWith(getAddress(eoa), 10_000_000n);
+  });
+
+  it("never reaches the wallet with an invalid destination", async () => {
+    for (const input of ["", "0x123", owner, usdcArb]) {
+      const { deps, transfer } = setup({ input });
+      await expect(runReturn(deps)).resolves.toMatchObject({ ok: false });
+      expect(deps.signer).not.toHaveBeenCalled();
+      expect(transfer).not.toHaveBeenCalled();
+    }
+  });
+
+  it("retries once holding back the gas the token pays", async () => {
+    const transfer = vi.fn().mockRejectedValueOnce(short()).mockResolvedValueOnce(HASH);
+    const { deps } = setup({}, transfer);
+    await expect(runReturn(deps)).resolves.toMatchObject({ ok: true, amount: 10_000_000n - 120_000n });
+    expect(transfer).toHaveBeenCalledTimes(2);
+    expect(transfer).toHaveBeenLastCalledWith(getAddress(eoa), 10_000_000n - 120_000n);
+  });
+
+  it("gives up after the one retry", async () => {
+    const err = short();
+    const transfer = vi.fn().mockRejectedValue(err);
+    const { deps } = setup({}, transfer);
+    await expect(runReturn(deps)).rejects.toBe(err);
+    expect(transfer).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry other failures", async () => {
+    const transfer = vi.fn().mockRejectedValue(new Error("user rejected"));
+    const { deps } = setup({}, transfer);
+    await expect(runReturn(deps)).rejects.toThrow("user rejected");
+    expect(transfer).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses when nothing would be left to send", async () => {
+    const empty = setup({
+      signer: async () => ({ transfer: vi.fn(), waitForReceipt: vi.fn(), readBalance: async () => undefined }),
+    });
+    await expect(runReturn(empty.deps)).rejects.toMatchObject({ code: "balance" });
+
+    // The gas to hold back eats the whole balance: the shortfall is reported, not a zero send.
+    const err = new Error("wrapped", { cause: new NotEnoughUsdcForGas(9_000_000n) });
+    const transfer = vi.fn().mockRejectedValue(err);
+    const { deps } = setup({}, transfer);
+    await expect(runReturn(deps)).rejects.toBe(err);
+    expect(transfer).toHaveBeenCalledTimes(1);
   });
 });
