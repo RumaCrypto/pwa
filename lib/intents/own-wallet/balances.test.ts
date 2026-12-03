@@ -58,6 +58,13 @@ describe("classifyBalance", () => {
   it("needs review when Aurora does not list it on that network", () => {
     expect(classifyBalance(bal("op", "USDT", 80_000_000n), aurora, reserve)).toEqual({ kind: "review" });
   });
+  it("is dust, not review, for a tiny unlisted stablecoin balance", () => {
+    expect(classifyBalance(bal("op", "USDT", 300_000n), aurora, reserve)).toEqual({ kind: "dust" });
+  });
+  it("treats unlisted ETH as dust under the reserve and review above it", () => {
+    expect(classifyBalance(bal("op", "ETH", parseEther("0.0004")), aurora, reserve)).toEqual({ kind: "dust" });
+    expect(classifyBalance(bal("op", "ETH", parseEther("0.01")), aurora, reserve)).toEqual({ kind: "review" });
+  });
   it("is dust below the minimum", () => {
     expect(classifyBalance(bal("op", "USDC", 300_000n), aurora, reserve)).toEqual({ kind: "dust" });
   });

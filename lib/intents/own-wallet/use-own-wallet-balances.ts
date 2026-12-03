@@ -26,6 +26,8 @@ export function useOwnWalletBalances(
     if (!owner) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Last good read per network, so a failing poll keeps that network's balances.
+    const last = new Map<string, OwnWalletBalance[]>();
 
     async function tick() {
       // One network failing must not hide the other's balances.
@@ -38,8 +40,10 @@ export function useOwnWalletBalances(
         ),
       );
       if (stopped) return;
-      const ok = results.filter((r): r is OwnWalletBalance[] => r !== null);
-      if (ok.length > 0) setState({ owner, balances: ok.flat() });
+      results.forEach((r, i) => {
+        if (r) last.set(OWN_WALLET_NETWORKS[i], r);
+      });
+      if (last.size > 0) setState({ owner, balances: [...last.values()].flat() });
       if (opts.poll) timer = setTimeout(tick, POLL_MS);
     }
 

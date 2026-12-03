@@ -54,11 +54,13 @@ function listing(balance: OwnWalletBalance, tokens: readonly IntentsToken[]): In
 }
 
 export function classifyBalance(balance: OwnWalletBalance, tokens: readonly IntentsToken[], ethGasReserve: bigint): BalanceStatus {
+  const { token } = balance;
   const listed = listing(balance, tokens);
-  if (!listed) return { kind: "review" };
-  const spendable = balance.token.address === null ? balance.amount - ethGasReserve : balance.amount;
+  const spendable = token.address === null ? balance.amount - ethGasReserve : balance.amount;
   if (spendable <= 0n) return { kind: "dust" };
-  const usd = Number(formatUnits(spendable, balance.token.decimals)) * listed.price;
-  if (usd < MIN_CONVERT_USD) return { kind: "dust" };
+  // Stablecoins are worth $1 even when Aurora does not list them, so small ones are still dust.
+  const price = listed?.price ?? (token.address === null ? undefined : 1);
+  if (price !== undefined && Number(formatUnits(spendable, token.decimals)) * price < MIN_CONVERT_USD) return { kind: "dust" };
+  if (!listed) return { kind: "review" };
   return { kind: "convertible", assetId: listed.assetId, priceUsd: listed.price };
 }
