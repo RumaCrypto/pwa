@@ -1,5 +1,6 @@
 "use client";
 
+import { networkCostField } from "@/lib/gas/operating-costs";
 import { useEffect, useRef, useState } from "react";
 import { notFound, useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
@@ -20,6 +21,8 @@ import { FLAGS } from "@/lib/flags";
 import { baseClient } from "@/lib/viem";
 import { USDC_ADDRESS_BASE, USDC_DECIMALS, erc20BalanceOfAbi, erc20TransferAbi } from "@/lib/usdc";
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { gasErrorMessage } from "@/lib/gas/gas-error";
+import { useMoney } from "@/lib/money/money-context";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 import { findNetwork } from "@/lib/intents/networks";
 import { buildWithdrawQuoteRequest, conversionCostUsd, quoteStillHolds, type WithdrawEstimate } from "@/lib/intents/quote";
@@ -28,12 +31,21 @@ import { requestWithdrawQuote, submitDepositTx } from "@/lib/intents/api";
 import { errorKey, withdrawErrorKey } from "@/lib/intents/errors";
 import { WithdrawError } from "@/lib/intents/withdraw-errors";
 import { clearDraft, readDraft, type WithdrawDraft } from "@/lib/intents/withdraw-draft";
-import { findActiveWithdrawal, isOwnIntentAddress, type IntentWithdrawal } from "@/lib/intents/withdrawals";
+import { findActiveWithdrawal, isOwnIntentAddress, updateWithdrawal, type IntentWithdrawal } from "@/lib/intents/withdrawals";
 import { coversGas, executeWithdrawal } from "@/lib/intents/withdraw-execution";
 import { baseTxUrl } from "@/lib/intents/explorers";
+import { gasPrecheck } from "@/lib/gas/client";
 
-/** Whether `from` holds enough ETH on Base to pay gas for a USDC transfer of `value` to `to`. */
-async function hasGasFor(from: Address, to: Address, value: bigint): Promise<boolean> {
+/**
+ * Whether `from` holds enough ETH on Base to pay gas for a USDC transfer of
+ * `value` to `to`. With Pimlico gas on, the wallet client pays the gas
+ * itself, so the answer is always yes here.
+ */
+function hasGasFor(from: Address, to: Address, value: bigint): Promise<boolean> {
+  return gasPrecheck(FLAGS.gasPimlico, () => readHasGasFor(from, to, value));
+}
+
+async function readHasGasFor(from: Address, to: Address, value: bigint): Promise<boolean> {
   try {
     const [gas, fees, eth] = await Promise.all([
       baseClient.estimateContractGas({
@@ -61,6 +73,7 @@ export default function WithdrawReviewPage() {
 function WithdrawReview() {
   const router = useRouter();
   const { t } = useI18n();
+  const { format } = useMoney();
   const { user, getAccessToken } = usePrivy();
   const getWalletClient = useP2pWalletClient();
   const owner = user?.wallet?.address;
@@ -150,7 +163,7 @@ function WithdrawReview() {
         return;
       }
 
-      const { walletClient, address } = await getWalletClient();
+      const { walletClient, address, gasCharges } = await getWalletClient();
       withdrawal = await executeWithdrawal(
         { request, quote, asset: draft.asset, confirmedAmount: amount, fee: WITHDRAW_FEE },
         {
@@ -175,6 +188,7 @@ function WithdrawReview() {
       );
       // Money has left: from here nothing may be reported as a failure to retry.
       keepLocked = true;
+      updateWithdrawal(localStorage, withdrawal.depositAddress, { networkCost: networkCostField(gasCharges) });
     } catch (err) {
       // Money may have left: the track screen finds out from Aurora.
       if (err instanceof WithdrawError && err.code === "unconfirmed") {
@@ -210,7 +224,7 @@ function WithdrawReview() {
   const key = error == null ? null : (withdrawErrorKey(error) ?? errorKey(error));
   const errorText = ownRecipient
     ? t("withdrawFlow.errors.recipient")
-    : error == null ? null : key ? t(key) : error instanceof Error ? error.message : String(error);
+    : error == null ? null : gasErrorMessage(error, t, format, { kind: "usdc" }) ?? (key ? t(key) : error instanceof Error ? error.message : String(error));
   const minimum = formatUnits(BigInt(shown.minAmountOut), draft.asset.decimals);
   const noGas = error instanceof WithdrawError && error.code === "gas";
   const failedTx = error instanceof WithdrawError && error.txHash ? baseTxUrl(error.txHash) : null;

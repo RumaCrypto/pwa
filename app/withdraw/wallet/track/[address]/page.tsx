@@ -1,5 +1,7 @@
 "use client";
 
+import { OperatingCosts } from "@/components/ui/operating-costs";
+import { parseNetworkCost } from "@/lib/gas/operating-costs";
 import { useCallback, useEffect, useState } from "react";
 import { notFound, useParams, useRouter } from "next/navigation";
 import { Check, Circle, ExternalLink, Loader2 } from "lucide-react";
@@ -212,6 +214,8 @@ function WithdrawalDone({ withdrawal, onDone }: { withdrawal: IntentWithdrawal; 
         </p>
         <AddressChunks address={withdrawal.recipient} />
       </Card>
+
+      <OperatingCosts serviceFee={null} network={parseNetworkCost(withdrawal.networkCost)} display={{ kind: "usdc" }} />
     </Screen>
   );
 }

@@ -1,0 +1,189 @@
+import { isAddress, isHex, type Address, type Hex } from "viem";
+import { gasModeFor, type FreeOpsStore } from "./gas-mode";
+import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isPayoutDetailsOnly, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
+
+export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
+
+export interface AaProxyDeps {
+  /** Contracts a sponsored call may target. */
+  targets: Address[];
+  /** p2p.me's diamond: its payout-details call is always sponsored (see isPayoutDetailsOnly). */
+  diamond: Address | null;
+  /** Ruma's Pimlico sponsorship policy; used for a user's free operations, whatever the client sends. */
+  policyId: string;
+  /** How many sponsored operations each user has had. */
+  freeOps: FreeOpsStore;
+  /** Operations sponsored per user before gas is paid in USDC (PIMLICO_FREE_OPS). */
+  freeOpsLimit: number;
+  /** The ERC-20 (USDC) a user pays gas in once the free operations are used. */
+  token: Address;
+  /** Whether `address` is the caller's Privy embedded wallet. */
+  ownsWallet(userId: string, address: string): Promise<boolean>;
+  getCode(address: Address): Promise<Hex | undefined>;
+  getNonce(address: Address): Promise<number>;
+  /** Sends the request to Pimlico and returns its JSON-RPC response as it is. */
+  forward(body: JsonRpcRequest): Promise<unknown>;
+}
+
+const PAYMASTER_METHODS = new Set(["pm_getPaymasterStubData", "pm_getPaymasterData"]);
+/** ERC-7677: the paymaster context is the fourth param. */
+const CONTEXT_PARAM = 3;
+
+/**
+ * Forwarding `eth_sendUserOperation` failed in a way that says nothing about
+ * whether Pimlico took it (a 5xx, a reset, a timeout). Deliberately not a
+ * code the client reads as "refused", so it never sends the transaction twice.
+ */
+export const OUTCOME_UNKNOWN_CODE = -32098;
+
+const rpcError = (id: JsonRpcRequest["id"] | null, code: number, message: string) => ({ jsonrpc: "2.0" as const, id, error: { code, message } });
+const refused = (id: JsonRpcRequest["id"], reason: string) => rpcError(id, -32001, `Sponsorship refused: ${reason}`);
+
+function parseRequest(body: unknown): JsonRpcRequest | null {
+  const b = body as Partial<JsonRpcRequest> | null;
+  if (!b || typeof b !== "object" || b.jsonrpc !== "2.0" || typeof b.method !== "string") return null;
+  if (typeof b.id !== "number" && typeof b.id !== "string") return null;
+  if (b.params !== undefined && !Array.isArray(b.params)) return null;
+  return b as JsonRpcRequest;
+}
+
+/**
+ * Paymaster error codes that say nothing about whether this user may be
+ * sponsored: invalid params (-32602), Pimlico failing (-32603), a rate limit
+ * (-32005) and ERC-7769's simulation errors. Any other error on a sponsored
+ * request is read as a policy refusal. The real Pimlico policy-refusal code
+ * is confirmed in the mainnet test.
+ */
+const NOT_A_POLICY_REFUSAL: ReadonlySet<number> = new Set([-32602, -32603, -32005, -32500, -32501, -32502, -32503, -32504, -32505, -32506, -32507, -32521]);
+
+type RpcAnswer = { result?: unknown; error?: unknown } | null;
+/** The JSON-RPC error of an answer, or null when it has none. */
+function errorOf(answer: unknown): { code?: unknown } | null {
+  const error = (answer as RpcAnswer)?.error;
+  return error && typeof error === "object" ? error : null;
+}
+
+async function quietly(what: string, update: () => Promise<void>) {
+  try {
+    await update();
+  } catch (error) {
+    console.error(`[aa-proxy] ${what} failed:`, error instanceof Error ? error.message : "unknown");
+  }
+}
+
+/**
+ * Updates the user's counts from Pimlico's answer to a sponsored paymaster
+ * request: signed data counts toward the issuance cap, and a policy refusal
+ * means this user cannot be sponsored, so the rest go to USDC. Never throws:
+ * the answer must still reach the client.
+ */
+async function settlePaymaster(method: string, answer: unknown, userId: string, freeOps: FreeOpsStore) {
+  const error = errorOf(answer);
+  if (error) {
+    if (typeof error.code === "number" && NOT_A_POLICY_REFUSAL.has(error.code)) return;
+    await quietly("exhausting free operations", () => freeOps.exhaust(userId));
+  } else if (method === "pm_getPaymasterData" && (answer as RpcAnswer)?.result !== undefined) {
+    await quietly("counting issued paymaster data", () => freeOps.recordIssued(userId));
+  }
+}
+
+async function gasModeOf(userId: string, freeOps: FreeOpsStore, limit: number) {
+  const [used, issued] = await Promise.all([freeOps.used(userId), freeOps.issued(userId)]);
+  return gasModeFor(used, issued, limit);
+}
+
+/**
+ * Checks one bundler/paymaster request from the client and forwards it to
+ * Pimlico. A request that carries a user operation is sponsored only when its
+ * sender is one of the caller's wallets and every call it makes goes to an
+ * allowed contract. Always answers with a JSON-RPC object; never throws.
+ */
+export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDeps): Promise<unknown> {
+  const request = parseRequest(body);
+  if (!request) return rpcError(null, -32600, "Invalid request");
+  if (!ALLOWED_AA_METHODS.has(request.method)) return rpcError(request.id, -32601, "Method not allowed");
+
+  if (request.method === "ruma_getGasMode") {
+    const sender = request.params?.[0];
+    if (typeof sender !== "string" || !isAddress(sender)) return rpcError(request.id, -32602, "Invalid address");
+    // Optional: the operation's callData, so an always-sponsored operation can say so.
+    const callData = request.params?.[1];
+    if (callData !== undefined && (typeof callData !== "string" || !isHex(callData))) return rpcError(request.id, -32602, "Invalid call data");
+    if (!(await deps.ownsWallet(userId, sender))) return refused(request.id, "not your wallet");
+    const mode = callData !== undefined && isPayoutDetailsOnly(callData, deps.diamond) ? "sponsored" : await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit);
+    return { jsonrpc: "2.0" as const, id: request.id, result: { mode } };
+  }
+
+  if (request.method === "pimlico_getTokenQuotes") {
+    const tokens = (request.params?.[0] as { tokens?: unknown } | undefined)?.tokens;
+    const entryPoint = request.params?.[1];
+    const onlyUsdc = Array.isArray(tokens) && tokens.length === 1 && typeof tokens[0] === "string" && tokens[0].toLowerCase() === deps.token.toLowerCase();
+    if (!onlyUsdc || typeof entryPoint !== "string" || entryPoint.toLowerCase() !== ENTRY_POINT_08.toLowerCase()) {
+      return rpcError(request.id, -32602, "Invalid token quote request");
+    }
+  }
+
+  let forwarded = request;
+  let sponsored = false;
+  let sendIsSponsored = false;
+  let exempt = false;
+  if (SPONSORED_METHODS.has(request.method)) {
+    const op = request.params?.[0] as { sender?: unknown; callData?: unknown } | undefined;
+    if (!op || typeof op.sender !== "string" || !isAddress(op.sender) || typeof op.callData !== "string" || !isHex(op.callData)) {
+      return rpcError(request.id, -32602, "Invalid user operation");
+    }
+    if (!(await deps.ownsWallet(userId, op.sender))) return refused(request.id, "not your wallet");
+    // The calls only mean something if the sender runs the Simple7702 account.
+    const shape = userOperationShapeProblem(op as Record<string, unknown>, request.params?.[1]);
+    if (shape) return refused(request.id, shape);
+    const problem = sponsorshipProblem(op.callData, deps.targets);
+    if (problem) return refused(request.id, problem);
+    const delegation = await delegationProblem(op as Record<string, unknown>, deps).catch(() => "Could not check the wallet");
+    if (delegation) return refused(request.id, delegation);
+
+    // Decided here, never by the client: free operations are sponsored, later ones paid in USDC.
+    // Payout details are always sponsored and never count as a free operation.
+    exempt = isPayoutDetailsOnly(op.callData, deps.diamond);
+    sponsored = exempt || (await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit)) === "sponsored";
+    if (request.method === "eth_sendUserOperation") {
+      // Paymaster data fetched while free could otherwise be sent after the allowance is gone.
+      const paid = paymasterModeOf(op as Record<string, unknown>);
+      if (paid === "unknown") return refused(request.id, "unsupported paymaster");
+      if (paid === "sponsored" && !sponsored) return refused(request.id, "free operations used up");
+      sendIsSponsored = paid === "sponsored";
+    }
+    if (PAYMASTER_METHODS.has(request.method)) {
+      const params = [...(request.params ?? [])];
+      params[CONTEXT_PARAM] = sponsored ? { sponsorshipPolicyId: deps.policyId } : { token: deps.token };
+      forwarded = { ...request, params };
+    }
+  }
+
+  // A sponsored send takes its free operation first, atomically, so concurrent sends cannot share the last one.
+  const reserves = sendIsSponsored && !exempt;
+  if (reserves) {
+    let count: number;
+    try {
+      count = await deps.freeOps.reserve(userId);
+    } catch (error) {
+      console.error("[aa-proxy] reserving a free operation failed:", error instanceof Error ? error.message : "unknown");
+      return refused(request.id, "could not check free operations");
+    }
+    if (count > deps.freeOpsLimit) {
+      await quietly("releasing a free operation", () => deps.freeOps.release(userId));
+      return refused(request.id, "free operations used up");
+    }
+  }
+
+  try {
+    const answer = await deps.forward(forwarded);
+    // Refused, so nothing went out. A result, or no answer at all, keeps the reservation.
+    if (reserves && errorOf(answer)) await quietly("releasing a free operation", () => deps.freeOps.release(userId));
+    if (sponsored && !exempt && PAYMASTER_METHODS.has(request.method)) await settlePaymaster(request.method, answer, userId, deps.freeOps);
+    return answer;
+  } catch (error) {
+    console.error("[aa-proxy] forwarding to Pimlico failed:", error instanceof Error ? error.message : "unknown");
+    if (request.method === "eth_sendUserOperation") return rpcError(request.id, OUTCOME_UNKNOWN_CODE, "Bundler outcome unknown");
+    return rpcError(request.id, -32603, "Bundler unavailable");
+  }
+}

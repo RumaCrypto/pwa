@@ -100,7 +100,7 @@ export function redisCredentials(
 }
 
 /** Redis when Upstash is connected (exact across Vercel instances), memory otherwise. */
-async function buildLimiter(rateLimit: NonNullable<GuardConfig["rateLimit"]>): Promise<Limiter> {
+export async function buildLimiter(rateLimit: NonNullable<GuardConfig["rateLimit"]>): Promise<Limiter> {
   const credentials = redisCredentials();
   if (credentials) {
     const { Ratelimit } = await import("@upstash/ratelimit");

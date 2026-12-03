@@ -13,6 +13,7 @@ import { Callout } from "@/components/ui/callout";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
 import { useDeposit } from "@/lib/deposit/deposit-context";
@@ -73,12 +74,12 @@ export default function AddMoneyBankReviewScreen() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address } = await getWalletClient();
-      const order = await placeOrder({ quote, walletClient, userAddress: address });
+      const { walletClient, address, gasCharges } = await getWalletClient();
+      const order = await placeOrder({ quote, walletClient, userAddress: address, gasCharges });
       reset();
       router.replace(`/add-money/bank/${order.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(gasErrorMessage(err, t, format, { kind: "local", currency: quote.local.currency, rate: quote.rate }) ?? (err instanceof Error ? err.message : String(err)));
       setSubmitting(false);
     }
   };
@@ -99,7 +100,10 @@ export default function AddMoneyBankReviewScreen() {
             </p>
           )}
           <p style={typography.body5} className="mt-3 text-center text-text-secondary">
-            {t("depositFlow.review.legal")}
+            {t("depositFlow.review.legal")}{" "}
+            <a href="https://www.p2p.lol/tnc" target="_blank" rel="noopener noreferrer" className="font-bold">
+              {t("common.terms")}
+            </a>
           </p>
         </>
       }

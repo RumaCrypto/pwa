@@ -676,6 +676,7 @@
   "cashflow.continue": "Continuar",
   "cashflow.available": "Disponible",
   "cashflow.cost": "Costo",
+  "cashflow.rumaFee": "Comisión Ruma",
   "cashflow.arrives": "Llega",
   "cashflow.arrivesToday": "Hoy",
   "cashflow.free": "Gratis",
@@ -932,5 +933,17 @@
   "price.why": "¿Por qué cambia el precio?",
   "price.whyBody": "Cada vez que agregas o sacas dinero, alguien del otro lado hace lo contrario. Cuando muchas personas quieren dólares digitales y pocas los venden, o al revés, escasean de un lado y el precio se mueve. Suele equilibrarse en unas horas, así que si no tienes prisa puedes esperar un mejor momento.",
   "price.unavailable": "No podemos mostrar el precio ahora. Intenta de nuevo en un momento.",
-  "price.needsCountry": "Define tu país de residencia en Ajustes para ver el precio en tu moneda."
+  "price.needsCountry": "Define tu país de residencia en Ajustes para ver el precio en tu moneda.",
+  "operatingCosts.title": "Costos operativos",
+  "operatingCosts.serviceFee": "Comisión del servicio",
+  "operatingCosts.network": "Costo de red",
+  "operatingCosts.total": "Total costos",
+  "operatingCosts.free": "Gratis",
+  "operatingCosts.included": "Incluido",
+  "operatingCosts.note.free": "Tu primera operación va por nuestra cuenta",
+  "operatingCosts.note.paid": "Costo de red de esta transacción, pagado en USDC.",
+  "operatingCosts.note.included": "Incluido en esta transacción.",
+  "operatingCosts.rate": "Convertido a la tasa de tu orden: 1 USDC = {rate}",
+  "gas.notEnoughUsdc": "No tienes suficiente USDC para el costo de red. Deja al menos {amount}.",
+  "gas.notCovered": "No pudimos cubrir el costo de red. Intenta de nuevo en unos minutos."
 }

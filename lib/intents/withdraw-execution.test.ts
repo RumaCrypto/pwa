@@ -5,6 +5,7 @@ import { WithdrawError } from "./withdraw-errors";
 import type { WithdrawQuote, WithdrawQuoteRequest } from "./quote";
 import type { WithdrawAsset } from "./networks";
 import type { WithdrawFee } from "./fee";
+import { NotEnoughUsdcForGas, SponsorshipRefused } from "@/lib/gas/pimlico/sender";
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -128,6 +129,26 @@ describe("executeWithdrawal", () => {
     const deps = setup({ transfer: vi.fn(async () => Promise.reject(failed)) });
     await expect(executeWithdrawal(input(), deps)).rejects.toMatchObject({ code: "reverted" });
     expect(getWithdrawal(deps.storage, DEPOSIT)?.phase).toBe("transfer_failed");
+  });
+
+  it.each([
+    ["NotEnoughUsdcForGas", () => new NotEnoughUsdcForGas(500_000n)],
+    ["SponsorshipRefused", () => new Error("The network cost could not be covered", { cause: new SponsorshipRefused("no") })],
+  ])("marks it not sent, keeping the cause, when the network cost could not be paid (%s)", async (_name, gasError) => {
+    const original = gasError();
+    // viem wraps what the transport threw: UnknownRpcError inside the writeContract wrapper.
+    const wrapped = Object.assign(new Error("wrapped"), {
+      name: "ContractFunctionExecutionError",
+      cause: Object.assign(new Error("unknown rpc"), { name: "UnknownRpcError", cause: original }),
+    });
+    const deps = setup({ transfer: vi.fn(async () => Promise.reject(wrapped)) });
+    const err = await executeWithdrawal(input(), deps).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(WithdrawError);
+    expect((err as WithdrawError).code).not.toBe("unconfirmed");
+    expect(getWithdrawal(deps.storage, DEPOSIT)?.phase).toBe("transfer_failed");
+    let cause: unknown = err;
+    while (cause instanceof Error && cause !== original) cause = cause.cause;
+    expect(cause).toBe(original);
   });
 
   it("keeps it awaiting the transfer when it cannot tell whether it was broadcast", async () => {

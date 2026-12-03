@@ -16,3 +16,15 @@ export function ownsWallet(linkedAccounts: readonly unknown[], address: string):
     );
   });
 }
+
+/**
+ * Whether `address` is the user's Privy embedded wallet, not an external one
+ * they linked. Gas sponsorship is limited to it: otherwise one account could
+ * link many wallets and multiply its per-wallet sponsorship allowance.
+ */
+export function ownsEmbeddedWallet(linkedAccounts: readonly unknown[], address: string): boolean {
+  const embedded = linkedAccounts.filter(
+    (account) => typeof account === "object" && account !== null && (account as { wallet_client_type?: unknown }).wallet_client_type === "privy",
+  );
+  return ownsWallet(embedded, address);
+}

@@ -9,10 +9,18 @@ export interface Flags {
   card: boolean;
   /** Aurora Intents needs an API key from Intents Studio; without one, deposits from other networks would fail at the quote. */
   multichainDeposits: boolean;
+  /**
+   * Pimlico gas (EIP-7702 user operations through /api/aa/rpc) for transactions
+   * the wallet cannot pay for: sponsored for the first few, then paid in USDC.
+   * Needs PIMLICO_API_KEY and PIMLICO_SPONSORSHIP_POLICY_ID on the server, and
+   * Upstash Redis in production for the free-operation counter.
+   */
+  gasPimlico: boolean;
 }
 
 export const FLAGS: Flags = {
   cashPoints: process.env.NEXT_PUBLIC_FEATURE_CASH_POINTS === "true",
   card: process.env.NEXT_PUBLIC_FEATURE_CARD === "true",
   multichainDeposits: process.env.NEXT_PUBLIC_FEATURE_MULTICHAIN_DEPOSITS === "true",
+  gasPimlico: process.env.NEXT_PUBLIC_FEATURE_PIMLICO === "true",
 };

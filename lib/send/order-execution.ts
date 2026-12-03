@@ -4,7 +4,7 @@ import { isAddress, type Address, type WalletClient } from "viem";
 import { base } from "viem/chains";
 
 import { USDC_ADDRESS_BASE, erc20TransferAbi } from "@/lib/usdc";
-import { p2pProfile } from "./p2p-profile";
+import { ensureUsdcAllowance } from "./approval";
 
 /** Numeric order-type codes the diamond contract expects. Sell is the only one this app places. */
 const SELL_ORDER_TYPE = 1;
@@ -37,8 +37,8 @@ export interface PlaceSellOrderResult {
 }
 
 /**
- * Approves the diamond for `usdcAmount` if the current allowance falls
- * short, then places the sell order. `recipientAddr` is the user's own
+ * Approves the diamond if the current allowance falls short (up to the
+ * user's sell limit, see `ensureUsdcAllowance`), then places the sell order. `recipientAddr` is the user's own
  * address — the contact's actual payout details aren't known on-chain yet;
  * they're attached later via `submitPayoutAddress` once a merchant accepts.
  */
@@ -50,17 +50,7 @@ export async function placeSellOrder({
   usdcAmount,
   fiatAmount,
 }: PlaceSellOrderParams): Promise<PlaceSellOrderResult> {
-  const allowanceResult = await p2pProfile.getUsdcAllowance({ owner: userAddress });
-  if (allowanceResult.isErr()) throw allowanceResult.error;
-
-  if (allowanceResult.value < usdcAmount) {
-    const approveResult = await orders.approveUsdc.execute({
-      amount: usdcAmount,
-      walletClient: toSdkWalletClient(walletClient),
-      waitForReceipt: true,
-    });
-    if (approveResult.isErr()) throw approveResult.error;
-  }
+  await ensureUsdcAllowance({ orders, walletClient, userAddress, currency, usdcAmount });
 
   const placeResult = await orders.placeOrder.execute({
     orderType: SELL_ORDER_TYPE,

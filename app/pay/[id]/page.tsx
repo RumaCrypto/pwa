@@ -1,5 +1,7 @@
 "use client";
 
+import { OperatingCosts } from "@/components/ui/operating-costs";
+import { parseNetworkCost } from "@/lib/gas/operating-costs";
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Check } from "lucide-react";
@@ -15,6 +17,7 @@ import { QrScanner } from "@/components/ui/qr-scanner";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { countryName } from "@/lib/contacts/contacts";
 import { useMoney } from "@/lib/money/money-context";
 import { usePay } from "@/lib/pay/pay-context";
@@ -150,6 +153,7 @@ export default function PayTrackingScreen() {
  */
 function ScanStep({ order, onScanned }: { order: Order; onScanned: (order: Order) => void }) {
   const { t } = useI18n();
+  const { format } = useMoney();
   const { submitScannedAddress } = usePay();
   const getWalletClient = useP2pWalletClient();
 
@@ -183,15 +187,16 @@ function ScanStep({ order, onScanned }: { order: Order; onScanned: (order: Order
 
     try {
       setStage("sending");
-      const { walletClient } = await getWalletClient();
+      const { walletClient, gasCharges } = await getWalletClient();
       const updated = await submitScannedAddress({
+        gasCharges,
         orderId: order.id,
         paymentAddress: result.value.paymentAddress,
         walletClient,
       });
       onScanned(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(gasErrorMessage(err, t, format, { kind: "local", currency: order.quote.local.currency, rate: order.quote.rate }) ?? (err instanceof Error ? err.message : String(err)));
       setStage("scanning");
     }
   };
@@ -255,13 +260,18 @@ function PaymentReceipt({ order }: { order: Order }) {
 
       <Card className="mt-8 px-5 py-3">
         <DetailRow label={t("payFlow.done.paid")} value={format(order.quote.total)} />
-        <DetailRow label={t("payFlow.done.cost")} value={format(order.quote.fee)} />
         <DetailRow label={t("payFlow.track.paymentNumber")} value={order.id} />
         <DetailRow
           label={t("payFlow.done.receipt")}
           value={<span className="break-all font-mono text-xs">{order.placeTxHash}</span>}
         />
       </Card>
+
+      <OperatingCosts
+        serviceFee={order.quote.fee}
+        network={parseNetworkCost(order.networkCost)}
+        display={{ kind: "local", currency: order.quote.local.currency, rate: order.quote.rate }}
+      />
 
       <p style={typography.body5} className="mt-4 text-center text-text-secondary">
         {t("payFlow.done.receiptNote")}

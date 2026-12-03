@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ownsWallet } from "./wallets";
+import { ownsEmbeddedWallet, ownsWallet } from "./wallets";
 
 const accounts = [
   { type: "email", address: "a@b.c" },
@@ -24,5 +24,18 @@ describe("ownsWallet", () => {
     expect(ownsWallet(accounts, "0xccc")).toBe(false);
     expect(ownsWallet([], "0xaaa")).toBe(false);
     expect(ownsWallet([null, "x"], "0xaaa")).toBe(false);
+  });
+});
+
+describe("ownsEmbeddedWallet", () => {
+  const embedded = { type: "wallet", chain_type: "ethereum", wallet_client_type: "privy", address: "0xAbC0000000000000000000000000000000000001" };
+  const external = { type: "wallet", chain_type: "ethereum", wallet_client_type: "metamask", address: "0xAbC0000000000000000000000000000000000002" };
+
+  it("matches the user's Privy embedded wallet, regardless of case", () => {
+    expect(ownsEmbeddedWallet([embedded, external], "0xabc0000000000000000000000000000000000001")).toBe(true);
+  });
+
+  it("does not count an external wallet the user linked", () => {
+    expect(ownsEmbeddedWallet([embedded, external], external.address)).toBe(false);
   });
 });

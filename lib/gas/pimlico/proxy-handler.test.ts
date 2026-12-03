@@ -1,0 +1,422 @@
+import { describe, expect, it, vi } from "vitest";
+import { encodeFunctionData, numberToHex, parseAbi, type Address } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { createMemoryFreeOps, EXHAUSTED_FREE_OPS } from "./gas-mode";
+import { DELEGATED_TO_SIMPLE_7702, PIMLICO_PAYMASTER, SIMPLE_7702_IMPLEMENTATION } from "./policy";
+import { handleAaRpc, type AaProxyDeps } from "./proxy-handler";
+
+const USER_WALLET = "0x65a1501669943F82A8FFf66AE419CBfF03934ba5" as Address;
+const DIAMOND = "0x4cad6eC90e65baBec9335cAd728DDC610c316368" as Address;
+const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address;
+const WETH = "0x4200000000000000000000000000000000000006" as Address;
+const ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108";
+
+const SIMPLE_7702 = parseAbi([
+  "function execute(address target, uint256 value, bytes data)",
+  "function executeBatch((address target, uint256 value, bytes data)[] calls)",
+]);
+const execute = (to: Address) => encodeFunctionData({ abi: SIMPLE_7702, functionName: "execute", args: [to, 0n, "0x"] });
+const batch = (...targets: Address[]) =>
+  encodeFunctionData({ abi: SIMPLE_7702, functionName: "executeBatch", args: [targets.map((target) => ({ target, value: 0n, data: "0x" as const }))] });
+/** Encoded independently of policy.ts, from the signature, as a cross-check of its selector. */
+const setUpiData = encodeFunctionData({
+  abi: parseAbi(["function setSellOrderUpiWithFiat(uint256 _orderId, string _userEncUpi, uint256 _updatedFiatAmount)"]),
+  functionName: "setSellOrderUpiWithFiat",
+  args: [42n, "encrypted-upi", 0n],
+});
+const setUpi = encodeFunctionData({ abi: SIMPLE_7702, functionName: "execute", args: [DIAMOND, 0n, setUpiData] });
+const setUpiWithApproval = encodeFunctionData({
+  abi: SIMPLE_7702,
+  functionName: "executeBatch",
+  args: [[{ target: USDC, value: 0n, data: "0x" }, { target: DIAMOND, value: 0n, data: setUpiData }]],
+});
+const userOp = (callData = execute(USDC)) => ({ sender: USER_WALLET, callData, nonce: "0x0" });
+
+function deps(overrides: Partial<AaProxyDeps> = {}): AaProxyDeps {
+  return {
+    targets: [DIAMOND, USDC],
+    diamond: DIAMOND,
+    policyId: "sp_real",
+    freeOps: createMemoryFreeOps(),
+    freeOpsLimit: 2,
+    token: USDC,
+    ownsWallet: vi.fn(async () => true),
+    getCode: vi.fn(async () => DELEGATED_TO_SIMPLE_7702 as `0x${string}`),
+    getNonce: vi.fn(async () => 7),
+    forward: vi.fn(async (body) => ({ jsonrpc: "2.0", id: body.id, result: "ok" })),
+    ...overrides,
+  };
+}
+
+describe("handleAaRpc", () => {
+  it("forwards a plain bundler call as it is", async () => {
+    const d = deps();
+    const body = { jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] };
+    expect(await handleAaRpc(body, "u1", d)).toEqual({ jsonrpc: "2.0", id: 1, result: "ok" });
+    expect(d.forward).toHaveBeenCalledWith(body);
+  });
+
+  it("refuses methods that would turn the proxy into a general RPC", async () => {
+    const d = deps();
+    expect(await handleAaRpc({ jsonrpc: "2.0", id: 2, method: "eth_sendRawTransaction", params: ["0x"] }, "u1", d)).toMatchObject({
+      id: 2,
+      error: { code: -32601 },
+    });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("always sponsors with Ruma's policy, whatever the client sends", async () => {
+    const d = deps();
+    await handleAaRpc(
+      { jsonrpc: "2.0", id: 3, method: "pm_getPaymasterData", params: [userOp(), ENTRY_POINT, "0x2105", { sponsorshipPolicyId: "sp_attacker" }] },
+      "u1",
+      d,
+    );
+    expect(d.forward).toHaveBeenCalledWith(expect.objectContaining({ params: [userOp(), ENTRY_POINT, "0x2105", { sponsorshipPolicyId: "sp_real" }] }));
+  });
+
+  it("refuses to sponsor a wallet that is not the caller's", async () => {
+    const d = deps({ ownsWallet: vi.fn(async () => false) });
+    expect(await handleAaRpc({ jsonrpc: "2.0", id: 4, method: "pm_getPaymasterStubData", params: [userOp(), ENTRY_POINT, "0x2105", {}] }, "u1", d)).toMatchObject({
+      error: { code: -32001, message: "Sponsorship refused: not your wallet" },
+    });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("refuses a batch that calls any contract outside the list", async () => {
+    const d = deps();
+    expect(await handleAaRpc({ jsonrpc: "2.0", id: 5, method: "eth_sendUserOperation", params: [userOp(batch(USDC, WETH)), ENTRY_POINT] }, "u1", d)).toMatchObject({
+      error: { code: -32001, message: "Sponsorship refused: Contract not allowed" },
+    });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("answers a malformed request with an invalid-request error", async () => {
+    expect(await handleAaRpc(null, "u1", deps())).toMatchObject({ error: { code: -32600 } });
+  });
+
+  describe("who runs the sender's code", () => {
+    // Anvil's first test key: never holds real funds.
+    const signer = privateKeyToAccount("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
+    const send = (op: Record<string, unknown>, d = deps()) =>
+      handleAaRpc({ jsonrpc: "2.0", id: 9, method: "eth_sendUserOperation", params: [op, ENTRY_POINT] }, "u1", d);
+    const delegation = async (nonce = 7, contractAddress: Address = SIMPLE_7702_IMPLEMENTATION) => {
+      const a = await signer.signAuthorization({ contractAddress, chainId: 8453, nonce });
+      return { address: contractAddress, chainId: numberToHex(8453), nonce: numberToHex(nonce), r: a.r, s: a.s, yParity: numberToHex(a.yParity ?? 0) };
+    };
+
+    it("refuses a sender whose code is not the Simple7702 account", async () => {
+      const d = deps({ getCode: vi.fn(async () => "0xef01001234567890123456789012345678901234567890" as `0x${string}`) });
+      expect(await send(userOp(), d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: Wallet does not run the sponsored account" } });
+      expect(d.forward).not.toHaveBeenCalled();
+    });
+
+    it("accepts a delegation the sender signed for its current nonce", async () => {
+      const d = deps({ getCode: vi.fn(async () => undefined) });
+      await send({ sender: signer.address, callData: execute(USDC), eip7702Auth: await delegation() }, d);
+      expect(d.forward).toHaveBeenCalled();
+    });
+
+    it("refuses a delegation someone else signed", async () => {
+      const d = deps({ getCode: vi.fn(async () => undefined) });
+      expect(await send({ sender: USER_WALLET, callData: execute(USDC), eip7702Auth: await delegation() }, d)).toMatchObject({
+        error: { message: "Sponsorship refused: Delegation not signed by the sender" },
+      });
+    });
+
+    it("refuses a delegation for a stale nonce", async () => {
+      const d = deps({ getCode: vi.fn(async () => undefined) });
+      expect(await send({ sender: signer.address, callData: execute(USDC), eip7702Auth: await delegation(6) }, d)).toMatchObject({
+        error: { message: "Sponsorship refused: Stale delegation" },
+      });
+    });
+
+    it("refuses a delegation to the attacker's own contract", async () => {
+      const d = deps();
+      expect(await send({ sender: signer.address, callData: execute(USDC), eip7702Auth: await delegation(7, WETH) }, d)).toMatchObject({
+        error: { message: "Sponsorship refused: Delegation not allowed" },
+      });
+    });
+
+    it("refuses an operation for another entry point", async () => {
+      const d = deps();
+      expect(
+        await handleAaRpc({ jsonrpc: "2.0", id: 10, method: "eth_sendUserOperation", params: [userOp(), "0x0000000071727De22E5E9d8BAf0edAc6f37da032"] }, "u1", d),
+      ).toMatchObject({ error: { message: "Sponsorship refused: Entry point not allowed" } });
+    });
+
+    it("never reports a failed send as a refusal, since the operation may have gone out", async () => {
+      const d = deps({ forward: vi.fn(async () => Promise.reject(new Error("502 Bad Gateway"))) });
+      expect(await send(userOp(), d)).toMatchObject({ error: { code: -32098, message: "Bundler outcome unknown" } });
+    });
+  });
+
+  describe("gas mode", () => {
+    const pm = (params: unknown[], method = "pm_getPaymasterData") => ({ jsonrpc: "2.0" as const, id: 20, method, params });
+    const sentCtx = (d: AaProxyDeps) => (vi.mocked(d.forward).mock.calls.at(-1)![0].params as unknown[])[3];
+    const sendWith = (paymasterData?: string, paymaster: Address = PIMLICO_PAYMASTER) => ({
+      jsonrpc: "2.0" as const,
+      id: 21,
+      method: "eth_sendUserOperation",
+      params: [paymasterData ? { ...userOp(), paymaster, paymasterData } : userOp(), ENTRY_POINT],
+    });
+    const sendOp = sendWith("0x00aa");
+    const mode = (d: AaProxyDeps) => handleAaRpc({ jsonrpc: "2.0", id: 22, method: "ruma_getGasMode", params: [USER_WALLET] }, "u1", d);
+
+    it("answers ruma_getGasMode with sponsored, then erc20 after two sent operations", async () => {
+      const d = deps();
+      expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "sponsored" } });
+      await handleAaRpc(sendOp, "u1", d);
+      await handleAaRpc(sendOp, "u1", d);
+      expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "erc20" } });
+      expect(d.forward).toHaveBeenCalledTimes(2);
+    });
+
+    it("charges USDC from the first operation when no free operations are configured", async () => {
+      const d = deps({ freeOpsLimit: 0 });
+      expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "erc20" } });
+      const refusedSend = await handleAaRpc(sendOp, "u1", d);
+      expect((refusedSend as { error?: { message?: string } }).error?.message).toMatch(/free operations used up/);
+      expect(d.forward).not.toHaveBeenCalled();
+    });
+
+    it("sponsors as many operations as configured", async () => {
+      const d = deps({ freeOpsLimit: 3 });
+      for (let i = 0; i < 3; i += 1) await handleAaRpc(sendOp, "u1", d);
+      expect(d.forward).toHaveBeenCalledTimes(3);
+      expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "erc20" } });
+    });
+
+    it("checks the wallet and the address for ruma_getGasMode", async () => {
+      const d = deps({ ownsWallet: vi.fn(async () => false) });
+      expect(await mode(d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: not your wallet" } });
+      expect(await handleAaRpc({ jsonrpc: "2.0", id: 1, method: "ruma_getGasMode", params: ["nope"] }, "u1", deps())).toMatchObject({ error: { code: -32602 } });
+    });
+
+    it("injects the sponsorship policy in sponsored mode and the USDC token in erc20 mode", async () => {
+      const d = deps();
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
+      await d.freeOps.exhaust("u1");
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(sentCtx(d)).toEqual({ token: USDC });
+    });
+
+    it("overwrites a token context the client sent while the user is in sponsored mode", async () => {
+      const d = deps();
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", { token: WETH }]), "u1", d);
+      expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
+    });
+
+    it("overwrites a policy context the client sent while the user is in erc20 mode", async () => {
+      const d = deps();
+      await d.freeOps.exhaust("u1");
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", { sponsorshipPolicyId: "sp_attacker", token: WETH }]), "u1", d);
+      expect(sentCtx(d)).toEqual({ token: USDC });
+    });
+
+    it("does not count paymaster requests, only a sent operation", async () => {
+      const d = deps();
+      for (let i = 0; i < 3; i++) await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await d.freeOps.used("u1")).toBe(0);
+      await handleAaRpc(sendOp, "u1", d);
+      expect(await d.freeOps.used("u1")).toBe(1);
+    });
+
+    it("releases the free operation of a send Pimlico refused", async () => {
+      const refusedSend = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32500, message: "no" } })) });
+      await handleAaRpc(sendOp, "u1", refusedSend);
+      expect(await refusedSend.freeOps.used("u1")).toBe(0);
+    });
+
+    it("keeps the free operation of a send whose outcome is unknown, since it may have gone out", async () => {
+      const thrown = deps({ forward: vi.fn(async () => Promise.reject(new Error("502"))) });
+      await handleAaRpc(sendOp, "u1", thrown);
+      expect(await thrown.freeOps.used("u1")).toBe(1);
+    });
+
+    it("reserves the free operation before forwarding the send", async () => {
+      const d = deps();
+      let seen: number | undefined;
+      vi.mocked(d.forward).mockImplementation(async (b) => {
+        seen = await d.freeOps.used("u1");
+        return { jsonrpc: "2.0", id: b.id, result: "ok" };
+      });
+      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ result: "ok" });
+      expect(seen).toBe(1);
+    });
+
+    it("lets only one of two concurrent sends use the last free operation", async () => {
+      const d = deps();
+      await d.freeOps.reserve("u1");
+      const answers = await Promise.all([handleAaRpc(sendOp, "u1", d), handleAaRpc(sendOp, "u1", d)]);
+      expect(answers.filter((a) => (a as { error?: { message?: string } }).error?.message === "Sponsorship refused: free operations used up")).toHaveLength(1);
+      expect(d.forward).toHaveBeenCalledTimes(1);
+      expect(await d.freeOps.used("u1")).toBe(2);
+    });
+
+    it("charges USDC once six sponsored paymaster data answers were issued, except for payout details", async () => {
+      const d = deps();
+      for (let i = 0; i < 6; i++) await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await d.freeOps.issued("u1")).toBe(6);
+      expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "erc20" } });
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(sentCtx(d)).toEqual({ token: USDC });
+      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ error: { message: "Sponsorship refused: free operations used up" } });
+      await handleAaRpc(pm([userOp(setUpi), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
+    });
+
+    it("counts neither stub data, nor erc20 data, nor a refused answer as issued", async () => {
+      const d = deps();
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}], "pm_getPaymasterStubData"), "u1", d);
+      vi.mocked(d.forward).mockResolvedValueOnce({ jsonrpc: "2.0", id: 20, error: { code: -32603, message: "internal" } });
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      await handleAaRpc(pm([userOp(setUpi), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      await d.freeOps.exhaust("u1");
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await d.freeOps.issued("u1")).toBe(0);
+    });
+
+    it("does not count a sent operation in erc20 mode", async () => {
+      const d = deps();
+      await d.freeOps.exhaust("u1");
+      await handleAaRpc(sendWith("0x02aa"), "u1", d);
+      expect(d.forward).toHaveBeenCalled();
+      expect(await d.freeOps.used("u1")).toBe(EXHAUSTED_FREE_OPS);
+    });
+
+    it("refuses a prefetched sponsored operation once the free operations are used", async () => {
+      const d = deps();
+      await d.freeOps.exhaust("u1");
+      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: free operations used up" } });
+      expect(d.forward).not.toHaveBeenCalled();
+    });
+
+    it("does not record a send that pays in USDC", async () => {
+      const d = deps();
+      await handleAaRpc(sendWith("0x02aa"), "u1", d);
+      expect(d.forward).toHaveBeenCalled();
+      expect(await d.freeOps.used("u1")).toBe(0);
+    });
+
+    it("does not record a send without a paymaster", async () => {
+      const d = deps();
+      await handleAaRpc(sendWith(), "u1", d);
+      expect(d.forward).toHaveBeenCalled();
+      expect(await d.freeOps.used("u1")).toBe(0);
+    });
+
+    it("refuses a send through an unknown paymaster", async () => {
+      const d = deps();
+      expect(await handleAaRpc(sendWith("0x00aa", WETH), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: unsupported paymaster" } });
+      expect(await handleAaRpc(sendWith("0x08aa"), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: unsupported paymaster" } });
+      expect(d.forward).not.toHaveBeenCalled();
+    });
+
+    it("exhausts the free allowance when Pimlico refuses a sponsored request", async () => {
+      const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32000, message: "policy" } })) });
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await d.freeOps.used("u1")).toBe(EXHAUSTED_FREE_OPS);
+    });
+
+    it.each([-32005, -32500, -32507, -32521])("does not exhaust on a transient or simulation error (%d)", async (code) => {
+      const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code, message: "transient" } })) });
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await d.freeOps.used("u1")).toBe(0);
+    });
+
+    it("does not exhaust on an invalid-params (-32602) answer", async () => {
+      const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32602, message: "bad params" } })) });
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await d.freeOps.used("u1")).toBe(0);
+    });
+
+    it("does not exhaust on an internal error (-32603) answer, nor on a thrown forward", async () => {
+      const internal = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32603, message: "internal" } })) });
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", internal);
+      const thrown = deps({ forward: vi.fn(async () => Promise.reject(new Error("timeout"))) });
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", thrown);
+      expect(await internal.freeOps.used("u1")).toBe(0);
+      expect(await thrown.freeOps.used("u1")).toBe(0);
+    });
+
+    describe("payout details (setSellOrderUpiWithFiat)", () => {
+      const payout = (callData = setUpi) => ({ ...userOp(callData), paymaster: PIMLICO_PAYMASTER, paymasterData: "0x00aa" });
+      const modeFor = (d: AaProxyDeps, callData: string) =>
+        handleAaRpc({ jsonrpc: "2.0", id: 23, method: "ruma_getGasMode", params: [USER_WALLET, callData] }, "u1", d);
+
+      it("sponsors a setUpi-only operation after the free operations are used, and does not record it", async () => {
+        const d = deps();
+        await d.freeOps.exhaust("u1");
+        await handleAaRpc(pm([userOp(setUpi), ENTRY_POINT, "0x2105", {}]), "u1", d);
+        expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
+        expect(await handleAaRpc({ jsonrpc: "2.0", id: 24, method: "eth_sendUserOperation", params: [payout(), ENTRY_POINT] }, "u1", d)).toMatchObject({ result: "ok" });
+        expect(await d.freeOps.used("u1")).toBe(EXHAUSTED_FREE_OPS);
+      });
+
+      it("does not use up a free operation", async () => {
+        const d = deps();
+        await handleAaRpc({ jsonrpc: "2.0", id: 24, method: "eth_sendUserOperation", params: [payout(), ENTRY_POINT] }, "u1", d);
+        expect(await d.freeOps.used("u1")).toBe(0);
+      });
+
+      it("never exhausts the free operations on a refused setUpi request", async () => {
+        const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32000, message: "policy" } })) });
+        await handleAaRpc(pm([userOp(setUpi), ENTRY_POINT, "0x2105", {}]), "u1", d);
+        expect(await d.freeOps.used("u1")).toBe(0);
+      });
+
+      it("does not exempt a batch of setUpi plus another call", async () => {
+        const d = deps();
+        await d.freeOps.exhaust("u1");
+        await handleAaRpc(pm([userOp(setUpiWithApproval), ENTRY_POINT, "0x2105", {}]), "u1", d);
+        expect(sentCtx(d)).toEqual({ token: USDC });
+        expect(await handleAaRpc({ jsonrpc: "2.0", id: 24, method: "eth_sendUserOperation", params: [payout(setUpiWithApproval), ENTRY_POINT] }, "u1", d)).toMatchObject({
+          error: { code: -32001, message: "Sponsorship refused: free operations used up" },
+        });
+      });
+
+      it("does not exempt setUpi sent to another contract", async () => {
+        const d = deps();
+        await d.freeOps.exhaust("u1");
+        const elsewhere = encodeFunctionData({ abi: SIMPLE_7702, functionName: "execute", args: [USDC, 0n, setUpiData] });
+        await handleAaRpc(pm([userOp(elsewhere), ENTRY_POINT, "0x2105", {}]), "u1", d);
+        expect(sentCtx(d)).toEqual({ token: USDC });
+      });
+
+      it("answers sponsored through ruma_getGasMode for a setUpi operation, erc20 for others", async () => {
+        const d = deps();
+        await d.freeOps.exhaust("u1");
+        expect(await modeFor(d, setUpi)).toEqual({ jsonrpc: "2.0", id: 23, result: { mode: "sponsored" } });
+        expect(await modeFor(d, setUpiWithApproval)).toEqual({ jsonrpc: "2.0", id: 23, result: { mode: "erc20" } });
+        expect(await modeFor(d, "nope")).toMatchObject({ error: { code: -32602 } });
+      });
+    });
+
+    describe("pimlico_getTokenQuotes", () => {
+      const quote = (tokens: Address[], entryPoint: unknown = ENTRY_POINT) => ({
+        jsonrpc: "2.0" as const,
+        id: 30,
+        method: "pimlico_getTokenQuotes",
+        params: [{ tokens }, entryPoint, "0x2105"],
+      });
+
+      it("forwards a quote for USDC as it is", async () => {
+        const d = deps();
+        const body = quote([USDC.toLowerCase() as Address]);
+        await handleAaRpc(body, "u1", d);
+        expect(d.forward).toHaveBeenCalledWith(body);
+      });
+
+      it("rejects a token quote for any token but USDC", async () => {
+        const d = deps();
+        expect(await handleAaRpc(quote([WETH]), "u1", d)).toMatchObject({ error: { code: -32602 } });
+        expect(await handleAaRpc(quote([USDC, WETH]), "u1", d)).toMatchObject({ error: { code: -32602 } });
+        expect(await handleAaRpc(quote([USDC], "0x0000000071727De22E5E9d8BAf0edAc6f37da032"), "u1", d)).toMatchObject({ error: { code: -32602 } });
+        expect(d.forward).not.toHaveBeenCalled();
+      });
+    });
+  });
+});
+

@@ -1,5 +1,7 @@
 "use client";
 
+import type { GasCharge } from "@/lib/gas/pimlico/sender";
+import { networkCostField } from "@/lib/gas/operating-costs";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Address, WalletClient } from "viem";
 
@@ -28,6 +30,8 @@ export interface PlaceWithdrawParams {
   country: string;
   payoutReference: string;
   walletClient: WalletClient;
+  /** The wallet client's `gasCharges`, to store this action's network cost on the order. */
+  gasCharges?: () => GasCharge[];
   userAddress: Address;
 }
 
@@ -56,7 +60,7 @@ export function WithdrawProvider({ children }: { children: ReactNode }) {
   const [quote, setQuote] = useState<Quote | null>(null);
 
   const placeOrder = useCallback(
-    async ({ quote: placed, country, payoutReference, walletClient, userAddress }: PlaceWithdrawParams) => {
+    async ({ quote: placed, country, payoutReference, walletClient, userAddress, gasCharges }: PlaceWithdrawParams) => {
       // As in send: only `send` is actually sold; the fee line isn't an on-chain charge yet.
       const { orderId: p2pOrderId, txHash } = await placeSellOrder({
         orders: getP2pOrders(),
@@ -76,6 +80,7 @@ export function WithdrawProvider({ children }: { children: ReactNode }) {
         createdAt: new Date(),
         p2pOrderId,
         placeTxHash: txHash,
+        networkCost: networkCostField(gasCharges),
         phase: "awaiting_merchant",
       };
       writeOrders(ORDERS_KEY, [order, ...readWithdrawals()]);

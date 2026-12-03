@@ -18,6 +18,8 @@ export interface WalletTransfer {
   networkName: string;
   createdAt: string;
   status: TransferStatus;
+  /** This order's network cost, as `serializeNetworkCost` writes it; absent on older orders (shown as "included"). */
+  networkCost?: string;
 }
 
 export const TRANSFER_STEPS = ["sent", "confirmed"] as const;

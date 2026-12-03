@@ -1,5 +1,7 @@
 "use client";
 
+import { OperatingCosts } from "@/components/ui/operating-costs";
+import { parseNetworkCost } from "@/lib/gas/operating-costs";
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Check, Copy } from "lucide-react";
@@ -14,6 +16,7 @@ import { Callout } from "@/components/ui/callout";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { countryName, formatLocalPayoutReference, localPayoutLabel } from "@/lib/contacts/contacts";
 import { useMoney } from "@/lib/money/money-context";
 import { useDeposit } from "@/lib/deposit/deposit-context";
@@ -166,11 +169,11 @@ function PaymentStep({ order, onPaid }: { order: Order; onPaid: (order: Order) =
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient } = await getWalletClient();
-      const updated = await markPaid({ orderId: order.id, walletClient });
+      const { walletClient, gasCharges } = await getWalletClient();
+      const updated = await markPaid({ orderId: order.id, walletClient, gasCharges });
       onPaid(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(gasErrorMessage(err, t, format, { kind: "local", currency: order.quote.local.currency, rate: order.quote.rate }) ?? (err instanceof Error ? err.message : String(err)));
       setSubmitting(false);
     }
   };
@@ -279,6 +282,12 @@ function DepositReceipt({ order }: { order: Order }) {
           value={<span className="break-all font-mono text-xs">{order.placeTxHash}</span>}
         />
       </Card>
+
+      <OperatingCosts
+        serviceFee={null}
+        network={parseNetworkCost(order.networkCost)}
+        display={{ kind: "local", currency: order.quote.local.currency, rate: order.quote.rate }}
+      />
 
       <p style={typography.body5} className="mt-4 text-center text-text-secondary">
         {t("depositFlow.done.receiptNote")}
