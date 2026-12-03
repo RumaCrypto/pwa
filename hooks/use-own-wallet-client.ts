@@ -1,0 +1,60 @@
+"use client";
+
+import { useCallback } from "react";
+import { toViemAccount, usePrivy, useSign7702Authorization, useWallets } from "@privy-io/react-auth";
+import { createWalletClient, custom, type Address, type EIP1193Provider, type Transport, type WalletClient } from "viem";
+import { FLAGS } from "@/lib/flags";
+import { serializableOwner } from "@/lib/gas/pimlico/owner";
+import { createPimlicoSender, type PimlicoOwner } from "@/lib/gas/pimlico/sender";
+import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
+import { ownWalletChain, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
+import { ownWalletClient } from "@/lib/viem";
+
+/**
+ * A signer for the user's Privy wallet on Arbitrum or Optimism. A token send
+ * the wallet cannot pay ETH gas for goes through Pimlico, paying in `gasToken`
+ * (the token being sent); `gasToken: null` (ETH) uses the wallet as it is.
+ */
+export function useOwnWalletClient() {
+  const { user, getAccessToken } = usePrivy();
+  const { wallets } = useWallets();
+  const { signAuthorization } = useSign7702Authorization();
+
+  return useCallback(
+    async (network: OwnWalletNetwork, gasToken: Address | null): Promise<{ walletClient: WalletClient; address: Address }> => {
+      const address = user?.wallet?.address as Address | undefined;
+      if (!address) throw new Error("No wallet connected");
+
+      const wallet = wallets.find((candidate) => candidate.address === address) ?? wallets[0];
+      if (!wallet) throw new Error("No wallet connected");
+
+      const chain = ownWalletChain(network);
+      await wallet.switchChain(chain.id);
+      const provider = (await wallet.getEthereumProvider()) as EIP1193Provider;
+
+      const transport: Transport =
+        FLAGS.gasPimlico && gasToken
+          ? pimlicoTransport({
+              provider,
+              address,
+              send: createPimlicoSender({
+                // Privy bundles its own viem: same account shape, nominally distinct to TypeScript.
+                owner: serializableOwner((await toViemAccount({ wallet })) as unknown as PimlicoOwner),
+                client: ownWalletClient(network),
+                chain,
+                gasToken,
+                rpcUrl: `${window.location.origin}/api/aa/rpc?network=${network}`,
+                getToken: getAccessToken,
+                signAuthorization: (input) => signAuthorization(input, { address }),
+                // No p2p.me calls off Base.
+                diamond: null,
+              }),
+            })
+          : custom(provider);
+
+      const walletClient = createWalletClient({ account: address, chain, transport });
+      return { walletClient, address };
+    },
+    [user?.wallet?.address, wallets, getAccessToken, signAuthorization],
+  );
+}

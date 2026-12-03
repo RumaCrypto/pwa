@@ -169,11 +169,11 @@ const quantity = (value: unknown): bigint | null => {
 /**
  * What is wrong with a user operation's shape before anything about its calls:
  * it must use EntryPoint 0.8, deploy nothing, delegate (if at all) only to the
- * Simple7702 account on Base, and keep gas and fees within ceilings. Without
- * this, the callData check would mean nothing: a sender running its own code
- * could make `execute()` do anything.
+ * Simple7702 account on Base (on `chainId` off Base), and keep gas and fees
+ * within ceilings. Without this, the callData check would mean nothing: a
+ * sender running its own code could make `execute()` do anything.
  */
-export function userOperationShapeProblem(op: Record<string, unknown>, entryPoint: unknown): string | null {
+export function userOperationShapeProblem(op: Record<string, unknown>, entryPoint: unknown, chainId?: number): string | null {
   if (typeof entryPoint !== "string" || entryPoint.toLowerCase() !== ENTRY_POINT_08.toLowerCase()) return "Entry point not allowed";
 
   const factory = op.factory;
@@ -186,9 +186,11 @@ export function userOperationShapeProblem(op: Record<string, unknown>, entryPoin
 
   const auth = op.eip7702Auth as Record<string, unknown> | undefined | null;
   if (auth) {
-    const chainId = quantity(auth.chainId);
+    const chainIdOf = quantity(auth.chainId);
     const toSimple = typeof auth.address === "string" && auth.address.toLowerCase() === SIMPLE_7702_IMPLEMENTATION.toLowerCase();
-    if (!toSimple || (chainId !== BigInt(BASE_CHAIN_ID) && chainId !== 0n)) return "Delegation not allowed";
+    // Off Base (`chainId` given), only that chain's own id.
+    const allowed = chainId === undefined ? chainIdOf === BigInt(BASE_CHAIN_ID) || chainIdOf === 0n : chainIdOf === BigInt(chainId);
+    if (!toSimple || !allowed) return "Delegation not allowed";
   }
 
   for (const [field, ceiling] of Object.entries(GAS_CEILINGS)) {

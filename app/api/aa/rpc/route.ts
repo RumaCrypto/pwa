@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Address } from "viem";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
 import { getFreeOpsStore, readFreeSponsoredOps } from "@/lib/gas/pimlico/gas-mode";
+import { aaNetworkFrom, ownWalletGas } from "@/lib/gas/pimlico/own-wallet";
 import { allowedTargets, diamondAddress } from "@/lib/gas/pimlico/policy";
-import { handleAaRpc } from "@/lib/gas/pimlico/proxy-handler";
+import { handleAaRpc, type AaProxyDeps, type JsonRpcRequest, type OwnWalletAaProxyDeps } from "@/lib/gas/pimlico/proxy-handler";
 import { buildLimiter, guardRequest, readGuardConfig, type Limiter } from "@/lib/intents/guard";
 import { userOwnsEmbeddedWallet, verifyPrivyToken } from "@/lib/intents/privy-server";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
-import { baseClient } from "@/lib/viem";
+import { baseClient, ownWalletClient } from "@/lib/viem";
 
 export const runtime = "nodejs";
 // Above the 20 s forward timeout plus the session and chain reads.
@@ -27,10 +29,14 @@ let receiptLimiter: Promise<Limiter> | undefined;
  * Ruma's bundler and paymaster endpoint: the client's account-abstraction
  * calls come here, are checked (see handleAaRpc) and go on to Pimlico with
  * Ruma's API key and sponsorship policy, neither of which reaches the browser.
+ * `?network=arb|op` serves own-wallet sends on Arbitrum or Optimism.
  */
 export async function POST(request: NextRequest) {
   // With the feature off the route should not exist, not just be unlinked.
   if (!FLAGS.gasPimlico) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const selected = aaNetworkFrom(request.nextUrl.searchParams.get("network"), FLAGS.ownWalletDeposits);
+  if ("status" in selected) return NextResponse.json({ error: selected.status === 404 ? "Not found" : "Unknown network" }, { status: selected.status });
+  const { network } = selected;
 
   const apiKey = process.env.PIMLICO_API_KEY;
   const policyId = process.env.PIMLICO_SPONSORSHIP_POLICY_ID;
@@ -38,8 +44,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
   }
 
-  const freeOps = await getFreeOpsStore();
-  if (!freeOps) return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
+  // Free operations are Base's alone.
+  const freeOps = network === "base" ? await getFreeOpsStore() : null;
+  if (network === "base" && !freeOps) return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
 
   const body: unknown = await request.json().catch(() => null);
   const polling = RECEIPT_METHODS.has((body as { method?: unknown } | null)?.method as string);
@@ -55,18 +62,15 @@ export async function POST(request: NextRequest) {
   });
   if (caller instanceof Response) return caller;
 
-  const pimlicoUrl = `https://api.pimlico.io/v2/${DEFAULT_SETTLEMENT_NETWORK.id}/rpc?apikey=${apiKey}`;
-  const response = await handleAaRpc(body, caller.userId!, {
-    targets: allowedTargets(),
-    diamond: diamondAddress(),
+  const chainId = network === "base" ? DEFAULT_SETTLEMENT_NETWORK.id : ownWalletGas(network).chainId;
+  const pimlicoUrl = `https://api.pimlico.io/v2/${chainId}/rpc?apikey=${apiKey}`;
+  const client = network === "base" ? baseClient : ownWalletClient(network);
+  const common = {
     policyId,
-    freeOps,
-    freeOpsLimit: readFreeSponsoredOps(),
-    token: USDC_ADDRESS_BASE,
     ownsWallet: userOwnsEmbeddedWallet,
-    getCode: (address) => baseClient.getCode({ address }),
-    getNonce: (address) => baseClient.getTransactionCount({ address }),
-    forward: async (rpc) => {
+    getCode: (address: Address) => client.getCode({ address }),
+    getNonce: (address: Address) => client.getTransactionCount({ address }),
+    forward: async (rpc: JsonRpcRequest) => {
       const upstream = await fetch(pimlicoUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -75,9 +79,21 @@ export async function POST(request: NextRequest) {
       });
       return upstream.json();
     },
-  });
+  };
+  const deps: AaProxyDeps | OwnWalletAaProxyDeps =
+    network === "base"
+      ? {
+          ...common,
+          targets: allowedTargets(),
+          diamond: diamondAddress(),
+          freeOps: freeOps!,
+          freeOpsLimit: readFreeSponsoredOps(),
+          token: USDC_ADDRESS_BASE,
+        }
+      : { ...common, ownWallet: ownWalletGas(network) };
+  const response = await handleAaRpc(body, caller.userId!, deps);
   // Refusals answer 200 with a JSON-RPC error; log them so a failed send can be traced.
   const failure = (response as { error?: { code?: unknown; message?: unknown } } | null)?.error;
-  if (failure) console.warn(`[aa-rpc] ${String((body as { method?: unknown } | null)?.method)} → ${String(failure.code)} ${String(failure.message).slice(0, 300)}`);
+  if (failure) console.warn(`[aa-rpc${network === "base" ? "" : `:${network}`}] ${String((body as { method?: unknown } | null)?.method)} → ${String(failure.code)} ${String(failure.message).slice(0, 300)}`);
   return NextResponse.json(response);
 }

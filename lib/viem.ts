@@ -1,4 +1,4 @@
-import { createPublicClient, http, type PublicClient } from "viem";
+import { createPublicClient, http, type Chain, type PublicClient, type Transport } from "viem";
 import { arbitrum, base, optimism } from "viem/chains";
 import type { OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 
@@ -20,6 +20,6 @@ export const optimismClient = createPublicClient({
   transport: http(process.env.NEXT_PUBLIC_OPTIMISM_RPC_URL),
 });
 
-export function ownWalletClient(network: OwnWalletNetwork): PublicClient {
-  return (network === "arb" ? arbitrumClient : optimismClient) as PublicClient;
+export function ownWalletClient(network: OwnWalletNetwork): PublicClient<Transport, Chain> {
+  return (network === "arb" ? arbitrumClient : optimismClient) as PublicClient<Transport, Chain>;
 }

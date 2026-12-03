@@ -1,28 +1,38 @@
 import { isAddress, isHex, type Address, type Hex } from "viem";
 import { gasModeFor, type FreeOpsStore } from "./gas-mode";
+import { ownWalletOperation, type OwnWalletGas } from "./own-wallet";
 import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isPayoutDetailsOnly, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
 
-export interface AaProxyDeps {
-  /** Contracts a sponsored call may target. */
-  targets: Address[];
-  /** p2p.me's diamond: its payout-details call is always sponsored (see isPayoutDetailsOnly). */
-  diamond: Address | null;
+interface AaProxyCommonDeps {
   /** Ruma's Pimlico sponsorship policy; used for a user's free operations, whatever the client sends. */
   policyId: string;
-  /** How many sponsored operations each user has had. */
-  freeOps: FreeOpsStore;
-  /** Operations sponsored per user before gas is paid in USDC (PIMLICO_FREE_OPS). */
-  freeOpsLimit: number;
-  /** The ERC-20 (USDC) a user pays gas in once the free operations are used. */
-  token: Address;
   /** Whether `address` is the caller's Privy embedded wallet. */
   ownsWallet(userId: string, address: string): Promise<boolean>;
   getCode(address: Address): Promise<Hex | undefined>;
   getNonce(address: Address): Promise<number>;
   /** Sends the request to Pimlico and returns its JSON-RPC response as it is. */
   forward(body: JsonRpcRequest): Promise<unknown>;
+}
+
+/** Arbitrum or Optimism: own-wallet transfers only, no free operations. */
+export interface OwnWalletAaProxyDeps extends AaProxyCommonDeps {
+  ownWallet: OwnWalletGas;
+}
+
+/** Base. */
+export interface AaProxyDeps extends AaProxyCommonDeps {
+  /** Contracts a sponsored call may target. */
+  targets: Address[];
+  /** p2p.me's diamond: its payout-details call is always sponsored (see isPayoutDetailsOnly). */
+  diamond: Address | null;
+  /** How many sponsored operations each user has had. */
+  freeOps: FreeOpsStore;
+  /** Operations sponsored per user before gas is paid in USDC (PIMLICO_FREE_OPS). */
+  freeOpsLimit: number;
+  /** The ERC-20 (USDC) a user pays gas in once the free operations are used. */
+  token: Address;
 }
 
 const PAYMASTER_METHODS = new Set(["pm_getPaymasterStubData", "pm_getPaymasterData"]);
@@ -98,10 +108,11 @@ async function gasModeOf(userId: string, freeOps: FreeOpsStore, limit: number) {
  * sender is one of the caller's wallets and every call it makes goes to an
  * allowed contract. Always answers with a JSON-RPC object; never throws.
  */
-export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDeps): Promise<unknown> {
+export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDeps | OwnWalletAaProxyDeps): Promise<unknown> {
   const request = parseRequest(body);
   if (!request) return rpcError(null, -32600, "Invalid request");
   if (!ALLOWED_AA_METHODS.has(request.method)) return rpcError(request.id, -32601, "Method not allowed");
+  if ("ownWallet" in deps) return handleOwnWalletRpc(request, userId, deps);
 
   if (request.method === "ruma_getGasMode") {
     const sender = request.params?.[0];
@@ -181,6 +192,80 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     if (reserves && errorOf(answer)) await quietly("releasing a free operation", () => deps.freeOps.release(userId));
     if (sponsored && !exempt && PAYMASTER_METHODS.has(request.method)) await settlePaymaster(request.method, answer, userId, deps.freeOps);
     return answer;
+  } catch (error) {
+    console.error("[aa-proxy] forwarding to Pimlico failed:", error instanceof Error ? error.message : "unknown");
+    if (request.method === "eth_sendUserOperation") return rpcError(request.id, OUTCOME_UNKNOWN_CODE, "Bundler outcome unknown");
+    return rpcError(request.id, -32603, "Bundler unavailable");
+  }
+}
+
+/** The token a client named in its paymaster context, undefined when it named none. */
+function contextToken(context: unknown): unknown {
+  return context && typeof context === "object" ? (context as { token?: unknown }).token : undefined;
+}
+
+/**
+ * Arbitrum and Optimism: gas is paid in the token being sent, or sponsored for
+ * a single transfer of a token Pimlico cannot charge in. Free operations are
+ * Base's alone: their counter is never read or written here.
+ */
+async function handleOwnWalletRpc(request: JsonRpcRequest, userId: string, deps: OwnWalletAaProxyDeps): Promise<unknown> {
+  const gas = deps.ownWallet;
+  const isGasToken = (token: unknown) => typeof token === "string" && gas.gasTokens.some((t) => t.toLowerCase() === token.toLowerCase());
+
+  if (request.method === "ruma_getGasMode") {
+    const sender = request.params?.[0];
+    if (typeof sender !== "string" || !isAddress(sender)) return rpcError(request.id, -32602, "Invalid address");
+    const callData = request.params?.[1];
+    if (callData !== undefined && (typeof callData !== "string" || !isHex(callData))) return rpcError(request.id, -32602, "Invalid call data");
+    if (!(await deps.ownsWallet(userId, sender))) return refused(request.id, "not your wallet");
+    const operation = callData === undefined ? null : ownWalletOperation(callData, gas);
+    const mode = operation && "mode" in operation && operation.mode === "sponsored" ? "sponsored" : "erc20";
+    return { jsonrpc: "2.0" as const, id: request.id, result: { mode } };
+  }
+
+  if (request.method === "pimlico_getTokenQuotes") {
+    const tokens = (request.params?.[0] as { tokens?: unknown } | undefined)?.tokens;
+    const entryPoint = request.params?.[1];
+    const oneGasToken = Array.isArray(tokens) && tokens.length === 1 && isGasToken(tokens[0]);
+    if (!oneGasToken || typeof entryPoint !== "string" || entryPoint.toLowerCase() !== ENTRY_POINT_08.toLowerCase()) {
+      return rpcError(request.id, -32602, "Invalid token quote request");
+    }
+  }
+
+  let forwarded = request;
+  if (SPONSORED_METHODS.has(request.method)) {
+    const op = request.params?.[0] as { sender?: unknown; callData?: unknown } | undefined;
+    if (!op || typeof op.sender !== "string" || !isAddress(op.sender) || typeof op.callData !== "string" || !isHex(op.callData)) {
+      return rpcError(request.id, -32602, "Invalid user operation");
+    }
+    if (!(await deps.ownsWallet(userId, op.sender))) return refused(request.id, "not your wallet");
+    const shape = userOperationShapeProblem(op as Record<string, unknown>, request.params?.[1], gas.chainId);
+    if (shape) return refused(request.id, shape);
+    const operation = ownWalletOperation(op.callData, gas);
+    if ("problem" in operation) return refused(request.id, operation.problem);
+    const delegation = await delegationProblem(op as Record<string, unknown>, deps).catch(() => "Could not check the wallet");
+    if (delegation) return refused(request.id, delegation);
+
+    if (request.method === "eth_sendUserOperation") {
+      const paid = paymasterModeOf(op as Record<string, unknown>);
+      if (paid === "unknown") return refused(request.id, "unsupported paymaster");
+      if (paid === "sponsored" && operation.mode !== "sponsored") return refused(request.id, "not sponsored");
+    }
+    if (PAYMASTER_METHODS.has(request.method)) {
+      const params = [...(request.params ?? [])];
+      const asked = contextToken(params[CONTEXT_PARAM]);
+      // Gas is paid in the token being sent, never one the client picks.
+      if (asked !== undefined && (typeof asked !== "string" || asked.toLowerCase() !== operation.token.toLowerCase())) {
+        return refused(request.id, "gas token must be the token sent");
+      }
+      params[CONTEXT_PARAM] = operation.mode === "sponsored" ? { sponsorshipPolicyId: deps.policyId } : { token: operation.token };
+      forwarded = { ...request, params };
+    }
+  }
+
+  try {
+    return await deps.forward(forwarded);
   } catch (error) {
     console.error("[aa-proxy] forwarding to Pimlico failed:", error instanceof Error ? error.message : "unknown");
     if (request.method === "eth_sendUserOperation") return rpcError(request.id, OUTCOME_UNKNOWN_CODE, "Bundler outcome unknown");

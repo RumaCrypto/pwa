@@ -8,6 +8,7 @@ import { FLAGS } from "@/lib/flags";
 import { serializableOwner } from "@/lib/gas/pimlico/owner";
 import { createPimlicoSender, type GasCharge, type PimlicoOwner } from "@/lib/gas/pimlico/sender";
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
+import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import { baseClient } from "@/lib/viem";
 
 const DIAMOND = process.env.NEXT_PUBLIC_DIAMOND_ADDRESS;
@@ -46,6 +47,8 @@ export function useP2pWalletClient() {
             // Privy bundles its own viem: same account shape, nominally distinct to TypeScript.
             owner: serializableOwner((await toViemAccount({ wallet })) as unknown as PimlicoOwner),
             client: baseClient,
+            chain: DEFAULT_SETTLEMENT_NETWORK,
+            gasToken: USDC_ADDRESS_BASE,
             rpcUrl: `${window.location.origin}/api/aa/rpc`,
             getToken: getAccessToken,
             signAuthorization: (input) => signAuthorization(input, { address }),

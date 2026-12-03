@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { RpcRequestError, decodeFunctionData, encodeEventTopics, encodeFunctionData, erc20Abi, maxUint256, pad, toHex, type Address, type Hex } from "viem";
+import { base, optimism } from "viem/chains";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import type { GasMode } from "./gas-mode";
 import type { AaCall } from "./policy";
@@ -12,6 +13,7 @@ import {
   needsDelegation,
   prepareGasOperation,
   rejectedByBundler,
+  tokenQuoteRequest,
   waitForSponsoredReceipt,
   type GasLimits,
   type PrepareDeps,
@@ -30,16 +32,22 @@ describe("chargeOf", () => {
 
   it("charges the USDC that went to the treasury named in the paymaster data, not to the paymaster", () => {
     const logs = [log(OWNER, TREASURY, 12_345n), log(OWNER, PAYMASTER, 999n)];
-    expect(chargeOf("erc20", DATA, logs, OWNER)).toEqual({ kind: "paid", usdc: 12_345n });
+    expect(chargeOf("erc20", DATA, logs, OWNER, USDC_ADDRESS_BASE)).toEqual({ kind: "paid", usdc: 12_345n });
   });
 
   it("has no charge when the paymaster data names no treasury", () => {
-    expect(chargeOf("erc20", "0x00aa", [log(OWNER, TREASURY, 1n)], OWNER)).toBeNull();
-    expect(chargeOf("erc20", undefined, [log(OWNER, TREASURY, 1n)], OWNER)).toBeNull();
+    expect(chargeOf("erc20", "0x00aa", [log(OWNER, TREASURY, 1n)], OWNER, USDC_ADDRESS_BASE)).toBeNull();
+    expect(chargeOf("erc20", undefined, [log(OWNER, TREASURY, 1n)], OWNER, USDC_ADDRESS_BASE)).toBeNull();
+  });
+
+  it("charges in the gas token it is given, ignoring other tokens' transfers", () => {
+    const ARB_USDT0: Address = "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9";
+    const logs = [log(OWNER, TREASURY, 12_345n), { ...log(OWNER, TREASURY, 777n), address: ARB_USDT0 }];
+    expect(chargeOf("erc20", DATA, logs, OWNER, ARB_USDT0)).toEqual({ kind: "paid", usdc: 777n });
   });
 
   it("is free in sponsored mode", () => {
-    expect(chargeOf("sponsored", undefined, [], OWNER)).toEqual({ kind: "free" });
+    expect(chargeOf("sponsored", undefined, [], OWNER, USDC_ADDRESS_BASE)).toEqual({ kind: "free" });
   });
 });
 
@@ -130,6 +138,7 @@ describe("prepareGasOperation", () => {
     const prepareCalls: { calls: AaCall[]; limits?: GasLimits }[] = [];
     const deps: PrepareDeps = {
       diamond: null,
+      token: USDC_ADDRESS_BASE,
       getMode: vi.fn(async () => (modes.length > 1 ? modes.shift()! : modes[0])),
       getQuote: vi.fn(async () => QUOTE),
       estimate: vi.fn(async () => ESTIMATE),
@@ -182,6 +191,15 @@ describe("prepareGasOperation", () => {
     expect(final.calls[0].to).toBe(USDC_ADDRESS_BASE);
     expect(final.calls[1]).toEqual(call);
     expect(final.limits).toMatchObject({ callGasLimit: 130_000n, maxFeePerGas: 10_000_000n, maxPriorityFeePerGas: 1_000_000n });
+  });
+
+  it("approves and judges the balance in the gas token it is given", async () => {
+    const ARB_USDC: Address = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
+    const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"], token: ARB_USDC, balance: vi.fn(async () => 1_000_000n) });
+    const call = { ...transfer(1_000_000n), to: ARB_USDC };
+    // The whole balance is being sent, so nothing is left for gas.
+    await expect(prepareGasOperation(deps, call)).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+    expect(prepareCalls[0].calls[0].to).toBe(ARB_USDC);
   });
 
   it("skips the approval when the allowance already covers the cost", async () => {
@@ -262,5 +280,20 @@ describe("prepareGasOperation", () => {
     await expect(prepareGasOperation(deps, transfer(1_000_000n))).rejects.toBeInstanceOf(SponsorshipRefused);
     expect(deps.getMode).toHaveBeenCalledTimes(2);
     expect(deps.estimate).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("tokenQuoteRequest", () => {
+  const OP_USDT0: Address = "0x01bFF41798a0BcF287b996046Ca68b395DbC1071";
+
+  it("asks for the gas token's quote on the sender's chain", () => {
+    expect(tokenQuoteRequest(optimism, OP_USDT0)).toEqual({
+      method: "pimlico_getTokenQuotes",
+      params: [{ tokens: [OP_USDT0] }, "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108", "0xa"],
+    });
+  });
+
+  it("keeps Base's request as it was", () => {
+    expect(tokenQuoteRequest(base, USDC_ADDRESS_BASE).params).toEqual([{ tokens: [USDC_ADDRESS_BASE] }, "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108", "0x2105"]);
   });
 });

@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { encodeFunctionData, numberToHex, parseAbi, type Address } from "viem";
+import { encodeFunctionData, erc20Abi, numberToHex, parseAbi, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createMemoryFreeOps, EXHAUSTED_FREE_OPS } from "./gas-mode";
 import { DELEGATED_TO_SIMPLE_7702, PIMLICO_PAYMASTER, SIMPLE_7702_IMPLEMENTATION } from "./policy";
-import { handleAaRpc, type AaProxyDeps } from "./proxy-handler";
+import { ownWalletGas } from "./own-wallet";
+import { handleAaRpc, type AaProxyDeps, type OwnWalletAaProxyDeps } from "./proxy-handler";
 
 const USER_WALLET = "0x65a1501669943F82A8FFf66AE419CBfF03934ba5" as Address;
 const DIAMOND = "0x4cad6eC90e65baBec9335cAd728DDC610c316368" as Address;
@@ -420,3 +421,113 @@ describe("handleAaRpc", () => {
   });
 });
 
+
+describe("handleAaRpc on Arbitrum and Optimism", () => {
+  const ARB_USDC = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" as Address;
+  const OP_USDT0 = "0x01bFF41798a0BcF287b996046Ca68b395DbC1071" as Address;
+  const RECIPIENT = "0x2222222222222222222222222222222222222222" as Address;
+  const transferData = encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [RECIPIENT, 1_000_000n] });
+  const approveData = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PIMLICO_PAYMASTER, 5_000n] });
+  const transferOf = (token: Address) => encodeFunctionData({ abi: SIMPLE_7702, functionName: "execute", args: [token, 0n, transferData] });
+  const paidTransferOf = (token: Address) =>
+    encodeFunctionData({
+      abi: SIMPLE_7702,
+      functionName: "executeBatch",
+      args: [[{ target: token, value: 0n, data: approveData }, { target: token, value: 0n, data: transferData }]],
+    });
+
+  function ownDeps(network: "arb" | "op", overrides: Partial<OwnWalletAaProxyDeps> = {}) {
+    // A store the own-wallet path must never touch.
+    const freeOps = createMemoryFreeOps();
+    const d: OwnWalletAaProxyDeps = {
+      ownWallet: ownWalletGas(network),
+      policyId: "sp_real",
+      ownsWallet: vi.fn(async () => true),
+      getCode: vi.fn(async () => DELEGATED_TO_SIMPLE_7702 as `0x${string}`),
+      getNonce: vi.fn(async () => 7),
+      forward: vi.fn(async (body) => ({ jsonrpc: "2.0", id: body.id, result: "ok" })),
+      ...overrides,
+    };
+    return { d: { ...d, freeOps }, freeOps };
+  }
+  const modeFor = (d: OwnWalletAaProxyDeps, callData?: string) =>
+    handleAaRpc({ jsonrpc: "2.0", id: 40, method: "ruma_getGasMode", params: callData ? [USER_WALLET, callData] : [USER_WALLET] }, "u1", d);
+  const pm = (callData: string, context: unknown = {}, method = "pm_getPaymasterData") => ({
+    jsonrpc: "2.0" as const,
+    id: 41,
+    method,
+    params: [userOp(callData as `0x${string}`), ENTRY_POINT, "0xa4b1", context],
+  });
+  const send = (callData: string, paymasterData = "0x02aa") => ({
+    jsonrpc: "2.0" as const,
+    id: 42,
+    method: "eth_sendUserOperation",
+    params: [{ ...userOp(callData as `0x${string}`), paymaster: PIMLICO_PAYMASTER, paymasterData }, ENTRY_POINT],
+  });
+  const sentCtx = (d: OwnWalletAaProxyDeps) => (vi.mocked(d.forward).mock.calls.at(-1)![0].params as unknown[])[3];
+
+  it("answers erc20 for a gas token's transfer though no free operation was used", async () => {
+    const { d, freeOps } = ownDeps("arb");
+    expect(await modeFor(d, transferOf(ARB_USDC))).toEqual({ jsonrpc: "2.0", id: 40, result: { mode: "erc20" } });
+    expect(await modeFor(d)).toEqual({ jsonrpc: "2.0", id: 40, result: { mode: "erc20" } });
+    expect(await freeOps.used("u1")).toBe(0);
+  });
+
+  it("forwards a USDC transfer paid in USDC, with the token in the paymaster context", async () => {
+    const { d } = ownDeps("arb");
+    expect(await handleAaRpc(pm(paidTransferOf(ARB_USDC)), "u1", d)).toMatchObject({ result: "ok" });
+    expect(sentCtx(d)).toEqual({ token: ARB_USDC });
+    expect(await handleAaRpc(send(paidTransferOf(ARB_USDC)), "u1", d)).toMatchObject({ result: "ok" });
+  });
+
+  it("refuses a transfer of Base's USDC", async () => {
+    const { d } = ownDeps("arb");
+    expect(await handleAaRpc(pm(transferOf(USDC)), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(await handleAaRpc(send(transferOf(USDC)), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("refuses a call to the diamond", async () => {
+    const { d } = ownDeps("arb");
+    expect(await handleAaRpc(pm(setUpi), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(await modeFor(d, setUpi)).toEqual({ jsonrpc: "2.0", id: 40, result: { mode: "erc20" } });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("refuses a paymaster context naming another token", async () => {
+    const { d } = ownDeps("arb");
+    expect(await handleAaRpc(pm(paidTransferOf(ARB_USDC), { token: USDC }), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("quotes only that network's gas tokens", async () => {
+    const { d } = ownDeps("arb");
+    const quote = (token: Address) => ({ jsonrpc: "2.0" as const, id: 43, method: "pimlico_getTokenQuotes", params: [{ tokens: [token] }, ENTRY_POINT, "0xa4b1"] });
+    expect(await handleAaRpc(quote(ARB_USDC), "u1", d)).toMatchObject({ result: "ok" });
+    expect(await handleAaRpc(quote(USDC), "u1", d)).toMatchObject({ error: { code: -32602 } });
+    expect(await handleAaRpc(quote(OP_USDT0), "u1", d)).toMatchObject({ error: { code: -32602 } });
+  });
+
+  it("sponsors a single transfer of Optimism's USDT0, which Pimlico cannot charge in, without counting it", async () => {
+    const { d, freeOps } = ownDeps("op");
+    expect(await modeFor(d, transferOf(OP_USDT0))).toEqual({ jsonrpc: "2.0", id: 40, result: { mode: "sponsored" } });
+    await handleAaRpc(pm(transferOf(OP_USDT0)), "u1", d);
+    expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
+    expect(await handleAaRpc(send(transferOf(OP_USDT0), "0x00aa"), "u1", d)).toMatchObject({ result: "ok" });
+    expect(await freeOps.used("u1")).toBe(0);
+    expect(await freeOps.issued("u1")).toBe(0);
+  });
+
+  it("never sponsors a gas token's transfer", async () => {
+    const { d } = ownDeps("arb");
+    expect(await handleAaRpc(send(paidTransferOf(ARB_USDC), "0x00aa"), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    expect(d.forward).not.toHaveBeenCalled();
+  });
+
+  it("refuses a delegation signed for Base", async () => {
+    const { d } = ownDeps("arb");
+    const auth = { address: SIMPLE_7702_IMPLEMENTATION, chainId: "0x2105", nonce: "0x7", r: "0x1", s: "0x1", yParity: "0x0" };
+    const body = { jsonrpc: "2.0" as const, id: 44, method: "pm_getPaymasterStubData", params: [{ ...userOp(paidTransferOf(ARB_USDC)), eip7702Auth: auth }, ENTRY_POINT, "0xa4b1", {}] };
+    expect(await handleAaRpc(body, "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: Delegation not allowed" } });
+  });
+});
