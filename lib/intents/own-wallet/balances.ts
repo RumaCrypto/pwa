@@ -1,0 +1,64 @@
+import { erc20Abi, formatUnits, parseEther } from "viem";
+import type { Address, PublicClient } from "viem";
+import type { IntentsToken } from "../networks";
+import { OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
+
+/** Below this the network cost eats the deposit. */
+export const MIN_CONVERT_USD = 1;
+
+/** Default ETH kept back for gas when converting or returning. */
+export const ETH_GAS_RESERVE: bigint = parseEther("0.0002");
+
+export interface OwnWalletBalance {
+  network: OwnWalletNetwork;
+  token: OwnWalletToken;
+  amount: bigint;
+}
+
+export type BalanceStatus = { kind: "convertible"; assetId: string; priceUsd: number } | { kind: "review" } | { kind: "dust" };
+
+/** One multicall for the ERC-20s plus getBalance for ETH; zero balances are dropped. */
+export async function readOwnWalletBalances(
+  client: Pick<PublicClient, "multicall" | "getBalance">,
+  network: OwnWalletNetwork,
+  owner: Address,
+): Promise<OwnWalletBalance[]> {
+  const tokens = OWN_WALLET_TOKENS[network];
+  const erc20s = tokens.filter((t) => t.address !== null);
+  const [calls, eth] = await Promise.all([
+    client.multicall({
+      allowFailure: true,
+      contracts: erc20s.map((t) => ({ address: t.address!, abi: erc20Abi, functionName: "balanceOf", args: [owner] }) as const),
+    }),
+    tokens.some((t) => t.address === null) ? client.getBalance({ address: owner }) : Promise.resolve(0n),
+  ]);
+
+  const out: OwnWalletBalance[] = [];
+  erc20s.forEach((token, i) => {
+    const call = calls[i];
+    if (call?.status === "success" && (call.result as bigint) > 0n) out.push({ network, token, amount: call.result as bigint });
+  });
+  const native = tokens.find((t) => t.address === null);
+  if (native && eth > 0n) out.push({ network, token: native, amount: eth });
+  return out;
+}
+
+function listing(balance: OwnWalletBalance, tokens: readonly IntentsToken[]): IntentsToken | undefined {
+  const { network, token } = balance;
+  if (token.address === null) {
+    // Native ETH carries no ERC-20 contract in Aurora's list.
+    return tokens.find((t) => t.blockchain === network && t.symbol === "ETH" && !t.contractAddress?.startsWith("0x"));
+  }
+  const contract = token.address.toLowerCase();
+  return tokens.find((t) => t.blockchain === network && t.contractAddress?.toLowerCase() === contract);
+}
+
+export function classifyBalance(balance: OwnWalletBalance, tokens: readonly IntentsToken[], ethGasReserve: bigint): BalanceStatus {
+  const listed = listing(balance, tokens);
+  if (!listed) return { kind: "review" };
+  const spendable = balance.token.address === null ? balance.amount - ethGasReserve : balance.amount;
+  if (spendable <= 0n) return { kind: "dust" };
+  const usd = Number(formatUnits(spendable, balance.token.decimals)) * listed.price;
+  if (usd < MIN_CONVERT_USD) return { kind: "dust" };
+  return { kind: "convertible", assetId: listed.assetId, priceUsd: listed.price };
+}
