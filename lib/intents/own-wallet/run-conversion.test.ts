@@ -13,6 +13,7 @@ import {
   conversionFloor,
   oneAtATime,
   ownWalletErrorKey,
+  quoteRefusal,
   resetConversionState,
   runConversion,
   startOnce,
@@ -218,6 +219,21 @@ describe("conversion quote floor", () => {
     const { deps } = setup({ shown, quote, execute });
     await expect(runConversion(BALANCE, deps)).resolves.toMatchObject({ depositAddress: DEPOSIT });
     expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("judges a held-back retry by what Aurora keeps, not a proportional share of the estimate", () => {
+    // Arbitrum 2026-12-04: 0.20 USDC shown (min 195573), the retry after holding back 1.2 x 32824
+    // quotes 160612 (min 156563). Aurora's fee is ~0.0024 USDC fixed, so scaling 195573 by
+    // 160612/200000 asked 157058 and refused it as "moved".
+    const ARB_USDC = OWN_WALLET_TOKENS.arb.find((t) => t.symbol === "USDC")!;
+    const shown = { amount: 200_000n, estimate: { minAmountOut: "195573" } };
+    const retry = { ...quoteFor({ amount: "160612" } as WithdrawQuoteRequest), minAmountOut: "156563" };
+    expect(quoteRefusal(retry, ARB_USDC, 1, shown)).toBeNull();
+    // Keeping more than the user saw kept (plus the 0.1% drift) is still a move.
+    expect(quoteRefusal({ ...retry, minAmountOut: "156000" }, ARB_USDC, 1, shown)).toBe("moved");
+    // The same amount as shown is judged as before.
+    expect(quoteRefusal({ ...retry, amountIn: "200000", minAmountOut: "195400" }, ARB_USDC, 1, shown)).toBeNull();
+    expect(quoteRefusal({ ...retry, amountIn: "200000", minAmountOut: "195300" }, ARB_USDC, 1, shown)).toBe("moved");
   });
 });
 
