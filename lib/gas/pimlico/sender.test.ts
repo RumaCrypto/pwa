@@ -11,6 +11,7 @@ import {
   SponsoredOutcomeUnknown,
   SponsorshipRefused,
   chargeOf,
+  createPimlicoSender,
   needsDelegation,
   prepareGasOperation,
   rejectedByBundler,
@@ -19,6 +20,24 @@ import {
   type GasLimits,
   type PrepareDeps,
 } from "./sender";
+
+type PrepareArgs = { calls: AaCall[]; authorization?: { chainId: number; nonce: number } };
+/** Records every bundler `prepareUserOperation`; `failWhen` makes a matching one fail simulation. */
+const bundlerStub = vi.hoisted(() => ({ prepareCalls: [] as PrepareArgs[], request: undefined as unknown, failWhen: (_: PrepareArgs): boolean => false }));
+
+vi.mock("viem/account-abstraction", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("viem/account-abstraction")>()),
+  createPaymasterClient: () => ({}),
+  toSimple7702SmartAccount: async () => ({ encodeCalls: async () => "0x", entryPoint: { address: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" } }),
+  createBundlerClient: () => ({
+    request: (args: unknown) => (bundlerStub.request as (a: unknown) => unknown)(args),
+    prepareUserOperation: async (args: PrepareArgs) => {
+      bundlerStub.prepareCalls.push(args);
+      if (bundlerStub.failWhen(args)) throw new Error("AA50 postOp reverted");
+      return { callGasLimit: 100_000n, verificationGasLimit: 100_000n, preVerificationGas: 50_000n, maxFeePerGas: 10_000_000n, maxPriorityFeePerGas: 1_000_000n };
+    },
+  }),
+}));
 
 describe("chargeOf", () => {
   const OWNER: Address = "0x1111111111111111111111111111111111111111";
@@ -337,5 +356,56 @@ describe("tokenQuoteRequest", () => {
 
   it("keeps Base's request as it was", () => {
     expect(tokenQuoteRequest(base, USDC_ADDRESS_BASE).params).toEqual([{ tokens: [USDC_ADDRESS_BASE] }, "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108", "0x2105"]);
+  });
+});
+
+describe("createPimlicoSender", () => {
+  const OWNER: Address = "0x1111111111111111111111111111111111111111";
+  const PAYMASTER: Address = "0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402";
+  const RECIPIENT: Address = "0x2222222222222222222222222222222222222222";
+  const send = (amount: bigint) => ({
+    to: USDC_ADDRESS_BASE,
+    value: "0x0" as Hex,
+    data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [RECIPIENT, amount] }),
+  });
+
+  it("prices the gas probe with the first-time 7702 authorization and the paymaster approval", async () => {
+    bundlerStub.prepareCalls.length = 0;
+    bundlerStub.request = async ({ method }: { method: string }) =>
+      method === "ruma_getGasMode"
+        ? { mode: "erc20" }
+        : { quotes: [{ paymaster: PAYMASTER, exchangeRate: toHex(3_000_000_000n), postOpGas: toHex(30_000n) }] };
+    // The whole balance is sent: that prepare fails simulation, so the probe prices one unit.
+    bundlerStub.failWhen = ({ calls }) => usdcTransferredBy(calls, USDC_ADDRESS_BASE) === 1_000_000n;
+    const client = {
+      getCode: vi.fn(async () => "0x"),
+      getTransactionCount: vi.fn(async () => 7),
+      readContract: vi.fn(async () => 1_000_000n), // the balance; the allowance is never reached
+      estimateFeesPerGas: vi.fn(async () => ({ maxFeePerGas: 5_000_000n })),
+    };
+    const signAuthorization = vi.fn(async ({ chainId, nonce }: { chainId: number; nonce: number }) => ({ chainId, nonce, r: "0x01" as Hex, s: "0x02" as Hex, yParity: 0 }));
+    const sender = createPimlicoSender({
+      owner: { address: OWNER } as never,
+      client: client as never,
+      chain: base,
+      gasToken: USDC_ADDRESS_BASE,
+      rpcUrl: "http://localhost/api/aa/rpc",
+      getToken: async () => null,
+      signAuthorization,
+      diamond: null,
+    });
+
+    await expect(sender(send(1_000_000n))).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+
+    expect(client.getCode).toHaveBeenCalled();
+    expect(signAuthorization).toHaveBeenCalledWith(expect.objectContaining({ contractAddress: SIMPLE_7702_IMPLEMENTATION, chainId: base.id }));
+    const [real, probe] = bundlerStub.prepareCalls;
+    expect(bundlerStub.prepareCalls).toHaveLength(2);
+    expect(real.authorization).toMatchObject({ chainId: base.id, nonce: 7 });
+    expect(usdcTransferredBy(probe.calls, USDC_ADDRESS_BASE)).toBe(1n);
+    expect(probe.authorization).toMatchObject({ chainId: base.id, nonce: 7 });
+    const approve = decodeFunctionData({ abi: erc20Abi, data: probe.calls[0].data });
+    expect(approve.functionName).toBe("approve");
+    expect(approve.args).toEqual([PAYMASTER, maxUint256]);
   });
 });
