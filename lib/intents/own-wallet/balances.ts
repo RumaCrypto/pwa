@@ -111,6 +111,21 @@ export function heldBelowMin(
   return null;
 }
 
+/** What auto mode may convert: convertible today, and not what our own send left or one already under way. */
+export function autoConvertCandidates(
+  balances: readonly OwnWalletBalance[],
+  classify: (balance: OwnWalletBalance) => BalanceStatus,
+  skip: (balance: OwnWalletBalance) => boolean,
+): { balance: OwnWalletBalance; status: Extract<BalanceStatus, { kind: "convertible" }> }[] {
+  const out: { balance: OwnWalletBalance; status: Extract<BalanceStatus, { kind: "convertible" }> }[] = [];
+  for (const balance of balances) {
+    if (skip(balance)) continue;
+    const status = classify(balance);
+    if (status.kind === "convertible") out.push({ balance, status });
+  }
+  return out;
+}
+
 /** Returning is offered only from USD 1: under it the gas would eat it. */
 export function canReturnBelowMin(status: BalanceStatus): boolean {
   return status.kind === "below_min" && status.canReturn;

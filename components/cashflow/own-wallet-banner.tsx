@@ -13,7 +13,7 @@ import { NetworkLogo } from "@/components/ui/network-logos";
 import { FLAGS } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { findNetwork } from "@/lib/intents/networks";
-import { balanceRow, classifyOwnBalance, formatTokenAmount, isBelowMin, shownAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { autoConvertCandidates, balanceRow, classifyOwnBalance, formatTokenAmount, isBelowMin, shownAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor, isLeftover } from "@/lib/intents/own-wallet/conversions";
 import { claimAutoAttempt, wasAutoAttempted } from "@/lib/intents/own-wallet/run-conversion";
@@ -81,11 +81,14 @@ function Banner() {
 
   useEffect(() => {
     if (CONVERT_MODE !== "auto" || !balances || !tokens || !sponsorship || !settled) return;
-    for (const balance of balances) {
-      // Never below the minimum: auto converts only what is worth converting today.
-      const status = classifyOwnBalance(balance, tokens, sponsorship, gasPrices);
-      if (status.kind !== "convertible") continue;
-      if (activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date())) continue;
+    const candidates = autoConvertCandidates(
+      balances,
+      (balance) => classifyOwnBalance(balance, tokens, sponsorship, gasPrices),
+      (balance) =>
+        (owner !== undefined && isLeftover(localStorage, owner, balance)) ||
+        activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date()) !== undefined,
+    );
+    for (const { balance, status } of candidates) {
       if (!claimAutoAttempt(balance)) continue;
       const key = keyOf(balance);
       /* eslint-disable-next-line react-hooks/set-state-in-effect -- hides the row while its conversion starts */
@@ -110,7 +113,7 @@ function Banner() {
           })
         );
     }
-  }, [balances, gasPrices, tokens, sponsorship, settled, convert, router]);
+  }, [balances, gasPrices, tokens, sponsorship, settled, owner, convert, router]);
 
   if (items.length === 0) return null;
 

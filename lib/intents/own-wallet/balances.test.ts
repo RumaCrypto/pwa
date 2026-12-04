@@ -4,6 +4,7 @@ import type { Address } from "viem";
 import type { IntentsToken } from "../networks";
 import {
   CONVERSION_GAS_UNITS,
+  autoConvertCandidates,
   FALLBACK_GAS_PRICE,
   balanceRow,
   canPayGas,
@@ -236,6 +237,18 @@ describe("below the minimum is shown, never hidden", () => {
     expect(balanceRow({ kind: "convertible", assetId: "x", priceUsd: 1 })).toBe("convert");
     const b = bal("arb", "ETH", parseEther("0.01"));
     expect(shownAmount(b, { kind: "convertible", assetId: "x", priceUsd: 1 })).toBe(spendableAmount(b));
+  });
+});
+
+describe("autoConvertCandidates", () => {
+  const convertible = { kind: "convertible" as const, assetId: "x", priceUsd: 1 };
+  it("takes only convertible balances, never our leftovers or skipped ones", () => {
+    const leftover = bal("arb", "USDC", 30_000n);
+    const deposit = bal("op", "USDC", 5_000_000n);
+    const small = bal("arb", "USDT0", 1_000n);
+    const classify = (b: OwnWalletBalance) => (b === small ? ({ kind: "below_min", minUsd: 0.1, canReturn: false } as const) : convertible);
+    expect(autoConvertCandidates([leftover, deposit, small], classify, (b) => b === leftover)).toEqual([{ balance: deposit, status: convertible }]);
+    expect(autoConvertCandidates([leftover, deposit], classify, () => true)).toEqual([]);
   });
 });
 
