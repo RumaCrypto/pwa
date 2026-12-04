@@ -76,6 +76,12 @@ export default function PayAmountStep() {
         </Button>
       }
     >
+      <div
+        style={typography.heading4}
+        className="flex justify-center mb-3 rounded-full border border-warning-border bg-warning-background px-3 py-1 text-warning"
+      >
+        {t("payFlow.amount.warning")}
+      </div>
       <p style={typography.body3} className="text-text-secondary">
         {t("payFlow.amount.hint")}
       </p>
