@@ -14,7 +14,7 @@ import { IntentsApiError, fetchDepositStatus, fetchTokens, requestWithdrawQuote,
 import { findNetwork, type IntentsToken } from "../networks";
 import { WithdrawError } from "../withdraw-errors";
 import { formatTokenAmount, type OwnWalletBalance, type Sponsorship } from "./balances";
-import { fetchSponsorship } from "./sponsorship";
+import { cachedSponsorship, loadSponsorship } from "./sponsorship";
 import { gasShortfall } from "./gas-hold-back";
 import { ownWalletChain, type OwnWalletNetwork, type OwnWalletToken } from "./config";
 import { activeConversionFor, conversionPhaseFor, getConversion, isConversionSettled, listConversions, updateConversion, type OwnWalletConversion } from "./conversions";
@@ -48,17 +48,18 @@ export function useIntentsTokens(): { tokens: IntentsToken[] | null; failed: boo
   return state;
 }
 
-/** Which tokens' gas /api/aa/rpc sponsors on each network; null while it is asked. */
+/**
+ * Which tokens' gas /api/aa/rpc sponsors on each network; null while it is asked.
+ * Shared app-wide (see loadSponsorship): Privy's getAccessToken changes identity
+ * across renders, and each change used to ask both networks again.
+ */
 export function useSponsorship(): Sponsorship | null {
   const { getAccessToken } = usePrivy();
-  const [sponsorship, setSponsorship] = useState<Sponsorship | null>(null);
+  const [sponsorship, setSponsorship] = useState<Sponsorship | null>(() => cachedSponsorship());
 
   useEffect(() => {
     let cancelled = false;
-    getAccessToken()
-      .then((token) => fetchSponsorship(token))
-      .catch(() => fetchSponsorship(null))
-      .then((result) => !cancelled && setSponsorship(result));
+    loadSponsorship(getAccessToken).then((result) => !cancelled && setSponsorship(result));
     return () => {
       cancelled = true;
     };

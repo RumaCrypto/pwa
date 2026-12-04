@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { fetchSponsorship } from "./sponsorship";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SPONSORSHIP_TTL_MS, cachedSponsorship, fetchSponsorship, loadSponsorship, resetSponsorshipCache } from "./sponsorship";
 
 const OP_USDT0 = "0x01bFF41798a0BcF287b996046Ca68b395DbC1071";
 
@@ -26,5 +26,46 @@ describe("fetchSponsorship", () => {
     expect(await fetchSponsorship(null, failing as typeof fetch)).toEqual({ eth: [], arb: [], op: [] });
     const refused = vi.fn(async () => answer({ error: "Not found" }));
     expect(await fetchSponsorship(null, refused as typeof fetch)).toEqual({ eth: [], arb: [], op: [] });
+  });
+});
+
+describe("loadSponsorship", () => {
+  beforeEach(() => resetSponsorshipCache());
+  const ok = () => vi.fn(async () => answer({ jsonrpc: "2.0", id: 1, result: { tokens: [OP_USDT0] } }));
+
+  it("asks once for any number of screens and renders, then serves the cache until the TTL", async () => {
+    const fetchImpl = ok();
+    const getToken = vi.fn(async () => "tok");
+    let now = 1_000;
+    const load = () => loadSponsorship(getToken, { fetchImpl: fetchImpl as typeof fetch, now: () => now });
+    // The storm: every mount and every new getAccessToken identity asked again.
+    const first = await Promise.all(Array.from({ length: 50 }, load));
+    for (let i = 0; i < 200; i++) await load();
+    expect(fetchImpl).toHaveBeenCalledTimes(2); // arb and op, once
+    expect(new Set(first).size).toBe(1);
+    expect(cachedSponsorship(now)).toEqual({ eth: [], arb: [OP_USDT0], op: [OP_USDT0] });
+
+    now += SPONSORSHIP_TTL_MS;
+    await load();
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not keep an answer that failed, so the next screen asks again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const opts = { fetchImpl: failing as unknown as typeof fetch, now: () => 1_000 };
+    expect(await loadSponsorship(async () => null, opts)).toEqual({ eth: [], arb: [], op: [] });
+    expect(cachedSponsorship(1_000)).toBeNull();
+    await loadSponsorship(async () => null, opts);
+    expect(failing).toHaveBeenCalledTimes(4);
+  });
+
+  it("asks without a session when the token cannot be read", async () => {
+    const fetchImpl = ok();
+    await loadSponsorship(async () => Promise.reject(new Error("no session")), { fetchImpl: fetchImpl as typeof fetch });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer ");
   });
 });
