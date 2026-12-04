@@ -5,6 +5,7 @@ import type { IntentsToken } from "../networks";
 import { ethGasReserve, type OwnWalletBalance } from "./balances";
 import { OWN_WALLET_TOKENS } from "./config";
 import { checkReturnAddress, executeReturn, runReturn, type RunReturnDeps } from "./return";
+import { isLeftover } from "./conversions";
 import { NotEnoughUsdcForGas } from "@/lib/gas/pimlico/sender";
 
 const ETH_GAS_RESERVE = ethGasReserve("arb");
@@ -108,6 +109,23 @@ describe("runReturn", () => {
     return { deps, transfer };
   }
   const short = () => new Error("wrapped", { cause: new NotEnoughUsdcForGas(100_000n) });
+
+  it("records the balance left after the return as a leftover", async () => {
+    const data = new Map<string, string>();
+    const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    let amount = 10_000_000n;
+    const transfer = vi.fn(async () => {
+      amount = 40_000n;
+      return HASH;
+    });
+    const { deps } = setup({
+      storage,
+      signer: vi.fn(async () => ({ transfer, waitForReceipt: async () => ({ status: "success" as const }), readBalance: async () => ({ ...fresh, amount }) })),
+    });
+    await runReturn(deps);
+    expect(isLeftover(storage, owner, { ...fresh, amount: 40_000n })).toBe(true);
+    expect(isLeftover(storage, owner, { ...fresh, amount: 40_001n })).toBe(false);
+  });
 
   it("sends the whole fresh balance to the validated address", async () => {
     const { deps, transfer } = setup();

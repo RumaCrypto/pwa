@@ -111,3 +111,30 @@ export function conversionPhaseFor(stored: OwnWalletConversion["phase"], status:
   if (stored === "signing" && status === "PENDING_DEPOSIT") return "signing";
   return phaseFor(status);
 }
+
+const LEFTOVERS_KEY = "ruma-own-wallet-leftovers";
+
+const leftoverKey = (owner: string, network: OwnWalletNetwork, symbol: string) => `${owner.toLowerCase()}:${network}:${symbol}`;
+
+function readLeftovers(storage: DepositStorage): Record<string, string> {
+  try {
+    const parsed = JSON.parse(storage.getItem(LEFTOVERS_KEY) ?? "{}");
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** What a conversion or return left behind (gas reserve, hold-back), so home does not list it as a deposit. */
+export function recordLeftover(storage: DepositStorage, owner: string, network: OwnWalletNetwork, symbol: string, amount: bigint): void {
+  const all = readLeftovers(storage);
+  all[leftoverKey(owner, network, symbol)] = amount.toString();
+  storage.setItem(LEFTOVERS_KEY, JSON.stringify(all));
+}
+
+/** True while a balance is no more than what our own send left; a new deposit above it is not. */
+export function isLeftover(storage: DepositStorage, owner: string, balance: { network: OwnWalletNetwork; token: { symbol: string }; amount: bigint }): boolean {
+  const raw = readLeftovers(storage)[leftoverKey(owner, balance.network, balance.token.symbol)];
+  if (raw === undefined || !/^\d+$/.test(raw)) return false;
+  return balance.amount <= BigInt(raw);
+}

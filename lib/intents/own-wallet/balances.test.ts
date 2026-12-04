@@ -12,6 +12,7 @@ import {
   estimateConversionGasUsd,
   ethGasReserve,
   formatTokenAmount,
+  heldBelowMin,
   isBelowMin,
   minConvertUsd,
   readOwnWalletBalances,
@@ -195,6 +196,16 @@ describe("below the minimum is shown, never hidden", () => {
     expect(under).toEqual({ kind: "below_min", minUsd: 5 });
     expect([balanceRow(dust), balanceRow(under)]).toEqual(["below_min", "below_min"]);
     expect([canReturnBelowMin(dust), canReturnBelowMin(under)]).toEqual([false, true]);
+  });
+
+  it("finds a balance already under the minimum on this network, skipping our leftovers", () => {
+    const classify = (b: OwnWalletBalance) => classifyOwnBalance(b, arbList, NONE, {});
+    const small = bal("arb", "USDC", 200_000n);
+    const big = bal("arb", "ETH", parseEther("0.01"));
+    expect(heldBelowMin([big, small], "arb", classify, () => false)).toEqual({ balance: small, status: { kind: "dust", minUsd: 1 } });
+    expect(heldBelowMin([big, small], "op", classify, () => false)).toBeNull();
+    expect(heldBelowMin([big, small], "arb", classify, (b) => b === small)).toBeNull();
+    expect(heldBelowMin([big], "arb", classify, () => false)).toBeNull();
   });
 
   it("keeps review and convert rows as they were", () => {

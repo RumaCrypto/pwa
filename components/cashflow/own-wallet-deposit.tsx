@@ -18,9 +18,10 @@ import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { Network } from "@/lib/intents/networks";
-import { canReturnBelowMin, classifyOwnBalance, formatTokenAmount, isBelowMin, type BalanceStatus, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { canReturnBelowMin, classifyOwnBalance, formatTokenAmount, heldBelowMin, isBelowMin, type BalanceStatus, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { CONVERT_MODE, OWN_WALLET_TOKENS, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { arrivals, claimAutoAttempt } from "@/lib/intents/own-wallet/run-conversion";
+import { isLeftover } from "@/lib/intents/own-wallet/conversions";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
 import {
   conversionToTrack,
@@ -60,6 +61,8 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
   // Arrived under the minimum to convert: shown here, nothing offered but returning from USD 1.
   const [small, setSmall] = useState<{ balance: OwnWalletBalance; status: Extract<BalanceStatus, { kind: "below_min" | "dust" }> } | null>(null);
   const belowMinText = useBelowMinText();
+  // What was already there when the screen opened; a balance under the minimum is shown, not waited on.
+  const [initial, setInitial] = useState<OwnWalletBalance[] | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -67,6 +70,8 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
     if (!balances || acting.current) return;
     if (!baseline.current) {
       baseline.current = balances;
+      /* eslint-disable-next-line react-hooks/set-state-in-effect -- keeps the first read to show what is already there */
+      setInitial(balances);
       return;
     }
     const fresh = arrivals(baseline.current, balances, network.id);
@@ -121,6 +126,12 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
   };
 
   const params = { network: network.name };
+  // An arrival wins; else a balance already under the minimum (the baseline stays, so top-ups still arrive).
+  const shown =
+    small ??
+    (initial && tokens && sponsorship && owner
+      ? heldBelowMin(initial, network.id, (b) => classifyOwnBalance(b, tokens, sponsorship, gasPrices), (b) => isLeftover(localStorage, owner, b))
+      : null);
 
   return (
     <Screen
@@ -174,22 +185,22 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
             <span className="h-2 w-2 rounded-full bg-success motion-safe:animate-pulse" aria-hidden />
             {starting
               ? t("intents.own.address.starting")
-              : small
-                ? t("intents.own.belowMin.arrived", { amount: formatTokenAmount(small.balance.amount, small.balance.token.decimals), symbol: small.balance.token.symbol })
+              : shown
+                ? t("intents.own.belowMin.arrived", { amount: formatTokenAmount(shown.balance.amount, shown.balance.token.decimals), symbol: shown.balance.token.symbol })
                 : arrived
                 ? t("intents.own.address.arrived", { symbol: arrived.token.symbol })
                 : t("intents.own.address.waiting")}
           </p>
 
-          {small && !starting && (
+          {shown && !starting && (
             <Callout className="mt-4">
-              {belowMinText(network.id, small.balance.token.symbol, small.status.minUsd)}
-              {canReturnBelowMin(small.status) && (
+              {belowMinText(network.id, shown.balance.token.symbol, shown.status.minUsd)}
+              {canReturnBelowMin(shown.status) && (
                 <button
                   type="button"
                   style={typography.body4}
                   className="mt-2 block text-primary"
-                  onClick={() => router.push(`${ownBalancePath(network.id, small.balance.token.symbol)}/return`)}
+                  onClick={() => router.push(`${ownBalancePath(network.id, shown.balance.token.symbol)}/return`)}
                 >
                   {t("intents.own.review.return")}
                 </button>

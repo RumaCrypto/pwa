@@ -15,7 +15,7 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { findNetwork } from "@/lib/intents/networks";
 import { balanceRow, classifyOwnBalance, formatTokenAmount, isBelowMin, shownAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
-import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
+import { activeConversionFor, isLeftover } from "@/lib/intents/own-wallet/conversions";
 import { claimAutoAttempt, wasAutoAttempted } from "@/lib/intents/own-wallet/run-conversion";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
 import {
@@ -68,6 +68,8 @@ function Banner() {
       ? balances
           .map((balance) => ({ balance, status: classifyOwnBalance(balance, tokens, sponsorship, gasPrices) }))
           .filter(({ balance, status }) => {
+            // What our own conversion or return left (reserve, hold-back) is not a deposit.
+            if (owner && isLeftover(localStorage, owner, balance)) return false;
             // Every balance that arrived is shown; below the minimum only to inform.
             if (balanceRow(status) !== "convert") return true;
             if (starting.has(keyOf(balance))) return false;

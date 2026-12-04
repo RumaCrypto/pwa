@@ -8,7 +8,7 @@ import { WITHDRAW_SLIPPAGE_BPS, quoteStillHolds, type WithdrawEstimate, type Wit
 import { WithdrawError } from "../withdraw-errors";
 import { spendableAmount, type OwnWalletBalance } from "./balances";
 import type { OwnWalletNetwork, OwnWalletToken } from "./config";
-import { activeConversionFor, updateConversion, type OwnWalletConversion } from "./conversions";
+import { activeConversionFor, recordLeftover, updateConversion, type OwnWalletConversion } from "./conversions";
 import { executeConversion, type ConversionDeps } from "./execute";
 import { gasShortfall, holdBackGas, sendsWholeBalance } from "./gas-hold-back";
 import { buildConversionQuoteRequest } from "./quote";
@@ -102,7 +102,12 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
       }
       throw err;
     }
-    // The funds left: recording the cost must not turn this into a failure.
+    // The funds left: what stayed (reserve, hold-back) is ours, not a new deposit. Never fails the conversion.
+    try {
+      recordLeftover(deps.storage, deps.owner, balance.network, balance.token.symbol, await signer.readBalance());
+    } catch (err) {
+      console.error("Could not record the conversion's leftover", err);
+    }
     try {
       const networkCost = signer.networkCost();
       if (networkCost) return updateConversion(deps.storage, conversion.depositAddress, { networkCost }) ?? conversion;

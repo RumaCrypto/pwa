@@ -79,6 +79,7 @@ function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalle
         network,
         token,
         owner,
+        storage: localStorage,
         tokens: tokens ?? [],
         signer: async () => {
           const { walletClient, address, gasCharges } = await getClient(network, token.address);

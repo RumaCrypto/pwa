@@ -1,4 +1,4 @@
-import { createPublicClient, http, type Chain, type PublicClient, type Transport } from "viem";
+import { createPublicClient, fallback, http, type Chain, type PublicClient, type Transport } from "viem";
 import { arbitrum, base, mainnet, optimism } from "viem/chains";
 import type { OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 
@@ -10,9 +10,11 @@ export const baseClient = createPublicClient({
 });
 
 // Same for Ethereum, Arbitrum and Optimism (own-wallet deposit balances).
+// Pimlico's endpoint does not serve eth_getCode/eth_call, so mainnet falls back across public RPCs
+// to survive one rate-limiting (the /api/aa/rpc server reads all come from one IP).
 export const ethereumClient = createPublicClient({
   chain: mainnet,
-  transport: http(),
+  transport: fallback([http(), http("https://ethereum-rpc.publicnode.com"), http("https://eth.drpc.org")]),
 });
 
 export const arbitrumClient = createPublicClient({

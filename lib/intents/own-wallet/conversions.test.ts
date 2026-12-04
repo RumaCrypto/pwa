@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { activeConversionFor, getConversion, isLapsedSigning, listConversions, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
+import { activeConversionFor, getConversion, isLapsedSigning, isLeftover, listConversions, recordLeftover, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
+import { OWN_WALLET_TOKENS } from "./config";
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -78,5 +79,33 @@ describe("isLapsedSigning", () => {
     expect(isLapsedSigning({ phase: "signing", deadline }, new Date("2026-12-02T12:00:00Z"))).toBe(false);
     expect(isLapsedSigning({ phase: "signing", deadline, transferTxHash: "0xabc" }, after)).toBe(false);
     expect(isLapsedSigning({ phase: "awaiting_deposit", deadline }, after)).toBe(false);
+  });
+});
+
+describe("leftovers", () => {
+  const OWNER = "0x1111111111111111111111111111111111111111";
+  const eth = { network: "eth" as const, token: OWN_WALLET_TOKENS.eth[2] };
+
+  it("hides a balance up to what our own send left, and shows a new deposit above it", () => {
+    const storage = memoryStorage();
+    expect(isLeftover(storage, OWNER, { ...eth, amount: 1n })).toBe(false);
+    recordLeftover(storage, OWNER, "eth", "ETH", 2_000_000_000_000_000n);
+    expect(isLeftover(storage, OWNER, { ...eth, amount: 2_000_000_000_000_000n })).toBe(true);
+    expect(isLeftover(storage, OWNER, { ...eth, amount: 1_500_000_000_000_000n })).toBe(true);
+    expect(isLeftover(storage, OWNER, { ...eth, amount: 2_000_000_000_000_001n })).toBe(false);
+  });
+
+  it("is per wallet, network and token", () => {
+    const storage = memoryStorage();
+    recordLeftover(storage, OWNER, "eth", "ETH", 10n);
+    expect(isLeftover(storage, "0x2222222222222222222222222222222222222222", { ...eth, amount: 5n })).toBe(false);
+    expect(isLeftover(storage, OWNER, { network: "arb", token: OWN_WALLET_TOKENS.arb[2], amount: 5n })).toBe(false);
+    expect(isLeftover(storage, OWNER, { network: "eth", token: OWN_WALLET_TOKENS.eth[0], amount: 5n })).toBe(false);
+  });
+
+  it("ignores a corrupt record", () => {
+    const storage = memoryStorage();
+    storage.setItem("ruma-own-wallet-leftovers", "not json");
+    expect(isLeftover(storage, OWNER, { ...eth, amount: 1n })).toBe(false);
   });
 });

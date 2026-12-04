@@ -5,7 +5,7 @@ import type { WithdrawQuote, WithdrawQuoteRequest } from "../quote";
 import { WithdrawError } from "../withdraw-errors";
 import { ethGasReserve } from "./balances";
 import { OWN_WALLET_TOKENS } from "./config";
-import { conversionPhaseFor, getConversion, saveConversion, type OwnWalletConversion } from "./conversions";
+import { conversionPhaseFor, getConversion, isLeftover, saveConversion, type OwnWalletConversion } from "./conversions";
 import {
   ConversionPriceRefused,
   arrivals,
@@ -90,6 +90,16 @@ describe("runConversion", () => {
     expect(transfer).toHaveBeenCalledWith(DEPOSIT, 20_000_000n);
     expect(result).toMatchObject({ phase: "awaiting_deposit", networkCost: "paid:12000" });
     expect(getConversion(deps.storage, DEPOSIT)?.networkCost).toBe("paid:12000");
+  });
+
+  it("records what stayed after the send as a leftover, not a deposit", async () => {
+    let left = 20_000_000n;
+    const { deps } = setup({
+      signer: async () => ({ ...(await setup().deps.signer()), readBalance: async () => left, transfer: async () => { left = 30_000n; return HASH; } }),
+    });
+    await runConversion(BALANCE, deps);
+    expect(isLeftover(deps.storage, OWNER, { ...BALANCE, amount: 30_000n })).toBe(true);
+    expect(isLeftover(deps.storage, OWNER, { ...BALANCE, amount: 2_000_000n })).toBe(false);
   });
 
   it("keeps the gas reserve back on ETH", async () => {

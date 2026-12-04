@@ -5,6 +5,8 @@ import { WithdrawError } from "../withdraw-errors";
 import { spendableAmount, type OwnWalletBalance } from "./balances";
 import { OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
 import { gasShortfall, holdBackGas } from "./gas-hold-back";
+import { recordLeftover } from "./conversions";
+import type { DepositStorage } from "../deposits";
 
 type Hex = `0x${string}`;
 
@@ -52,6 +54,8 @@ export interface RunReturnDeps {
   token: OwnWalletToken;
   owner: Address;
   tokens: readonly IntentsToken[];
+  /** Where what the return left behind is recorded (see recordLeftover); none skips it. */
+  storage?: DepositStorage;
   /** The wallet: its transfer, and the token's balance read on-chain right before signing. */
   signer: () => Promise<ReturnDeps & { readBalance: () => Promise<OwnWalletBalance | undefined> }>;
 }
@@ -70,15 +74,26 @@ export async function runReturn(deps: RunReturnDeps): Promise<ReturnOutcome> {
   const fresh = await signer.readBalance();
   if (!fresh || spendableAmount(fresh) <= 0n) throw new WithdrawError("balance");
 
+  let outcome: ReturnOutcome;
   try {
     const { hash } = await executeReturn(fresh, check.to, signer);
-    return { ok: true, hash, to: check.to, amount: spendableAmount(fresh) };
+    outcome = { ok: true, hash, to: check.to, amount: spendableAmount(fresh) };
   } catch (err) {
     const short = gasShortfall(err);
     if (short === null) throw err;
     const held = { ...fresh, amount: holdBackGas(fresh.amount, short) };
     if (spendableAmount(held) <= 0n) throw err;
     const { hash } = await executeReturn(held, check.to, signer);
-    return { ok: true, hash, to: check.to, amount: spendableAmount(held) };
+    outcome = { ok: true, hash, to: check.to, amount: spendableAmount(held) };
   }
+  // What stayed is ours, not a new deposit; the return already went out, so this never fails it.
+  if (deps.storage) {
+    try {
+      const left = await signer.readBalance();
+      recordLeftover(deps.storage, deps.owner, deps.network, deps.token.symbol, left?.amount ?? 0n);
+    } catch (err) {
+      console.error("Could not record the return's leftover", err);
+    }
+  }
+  return outcome;
 }
