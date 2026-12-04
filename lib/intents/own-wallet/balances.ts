@@ -29,10 +29,23 @@ export function ethGasReserve(network: OwnWalletNetwork): bigint {
   return network === "eth" ? parseEther("0.002") : parseEther("0.0002");
 }
 
-/** The smallest value offered for conversion: ten times its cost (USD 1 at least when sponsored); Infinity when unknown. */
+/** Room for Aurora's and the solvers' fees, on top of slippage, before a quote is refused (see conversionFloor). */
+export const CONVERSION_FEE_MARGIN_BPS = 500n;
+
+/**
+ * Aurora's fixed fee per conversion, rounded up: dry quotes arb/op USDC → Base USDC
+ * (2026-12-04) charged ~USD 0.0024 plus ~0.025% of the amount.
+ */
+export const AURORA_FEE_USD = 0.003;
+
+/**
+ * The smallest value offered for conversion: network cost plus Aurora's fee at most 10% of it,
+ * and enough that the fee fits the floor's margin (USD 1 at least when sponsored); Infinity when unknown.
+ */
 export function minConvertUsd(gasCostUsd: number | null, sponsored = false): number {
   if (gasCostUsd === null) return Infinity;
-  const min = gasCostUsd / MAX_GAS_SHARE;
+  const margin = Number(CONVERSION_FEE_MARGIN_BPS) / 10_000;
+  const min = Math.max((gasCostUsd + AURORA_FEE_USD) / MAX_GAS_SHARE, AURORA_FEE_USD / margin);
   return sponsored ? Math.max(MIN_CONVERT_USD, min) : min;
 }
 

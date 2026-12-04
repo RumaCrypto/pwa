@@ -6,15 +6,14 @@ import { errorKey, withdrawErrorKey } from "../errors";
 import { isMissingGas, isUserRejection } from "../withdraw-execution";
 import { WITHDRAW_SLIPPAGE_BPS, quoteStillHolds, type WithdrawEstimate, type WithdrawQuote, type WithdrawQuoteRequest } from "../quote";
 import { WithdrawError } from "../withdraw-errors";
-import { spendableAmount, type OwnWalletBalance } from "./balances";
+import { CONVERSION_FEE_MARGIN_BPS, spendableAmount, type OwnWalletBalance } from "./balances";
 import type { OwnWalletNetwork, OwnWalletToken } from "./config";
 import { activeConversionFor, leftoverAfter, recordLeftover, updateConversion, type OwnWalletConversion } from "./conversions";
 import { executeConversion, type ConversionDeps } from "./execute";
 import { gasShortfall, holdBackGas, sendsWholeBalance } from "./gas-hold-back";
 import { buildConversionQuoteRequest } from "./quote";
 
-/** Room for Aurora's and the solvers' fees, on top of slippage, before a quote is refused. */
-export const CONVERSION_FEE_MARGIN_BPS = 500n;
+export { CONVERSION_FEE_MARGIN_BPS };
 
 /** The quote pays too little: under the floor, or under the estimate the user saw. Nothing was signed. */
 export class ConversionPriceRefused extends Error {
