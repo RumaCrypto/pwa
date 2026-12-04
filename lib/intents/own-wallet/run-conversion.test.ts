@@ -3,7 +3,7 @@ import { NotEnoughUsdcForGas, SponsorshipRefused } from "@/lib/gas/pimlico/sende
 import { IntentsApiError } from "../api";
 import type { WithdrawQuote, WithdrawQuoteRequest } from "../quote";
 import { WithdrawError } from "../withdraw-errors";
-import { ETH_GAS_RESERVE } from "./balances";
+import { ethGasReserve } from "./balances";
 import { OWN_WALLET_TOKENS } from "./config";
 import { conversionPhaseFor, getConversion, saveConversion, type OwnWalletConversion } from "./conversions";
 import {
@@ -19,6 +19,8 @@ import {
   wasAutoAttempted,
   type RunConversionDeps,
 } from "./run-conversion";
+
+const ETH_GAS_RESERVE = ethGasReserve("arb");
 
 function memoryStorage() {
   const data = new Map<string, string>();

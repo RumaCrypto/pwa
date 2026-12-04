@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { getAddress, parseEther } from "viem";
 import type { Address } from "viem";
 import type { IntentsToken } from "../networks";
-import { ETH_GAS_RESERVE, type OwnWalletBalance } from "./balances";
+import { ethGasReserve, type OwnWalletBalance } from "./balances";
 import { OWN_WALLET_TOKENS } from "./config";
 import { checkReturnAddress, executeReturn, runReturn, type RunReturnDeps } from "./return";
 import { NotEnoughUsdcForGas } from "@/lib/gas/pimlico/sender";
+
+const ETH_GAS_RESERVE = ethGasReserve("arb");
 
 const owner = getAddress("0x1111111111111111111111111111111111111111");
 const eoa = "0x2222222222222222222222222222222222222222";
@@ -60,6 +62,13 @@ describe("executeReturn", () => {
     const transfer = vi.fn(async () => "0xabc" as const);
     await executeReturn(eth, to, { transfer, waitForReceipt: async () => ({ status: "success" }) });
     expect(transfer).toHaveBeenCalledWith(to, eth.amount - ETH_GAS_RESERVE);
+  });
+
+  it("keeps Ethereum's larger reserve there", async () => {
+    const transfer = vi.fn(async () => "0xabc" as const);
+    const mainnetEth: OwnWalletBalance = { network: "eth", token: OWN_WALLET_TOKENS.eth[2], amount: parseEther("0.01") };
+    await executeReturn(mainnetEth, to, { transfer, waitForReceipt: async () => ({ status: "success" }) });
+    expect(transfer).toHaveBeenCalledWith(to, parseEther("0.008"));
   });
 
   it("refuses ETH that doesn't cover the reserve", async () => {

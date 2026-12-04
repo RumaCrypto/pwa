@@ -254,7 +254,7 @@ function ConversionDone({ conversion, onDone }: { conversion: OwnWalletConversio
   );
 }
 
-/** Links the transfer the user signed on Arbitrum or Optimism. */
+/** Links the transfer the user signed on Ethereum, Arbitrum or Optimism. */
 function TransferRow({ conversion }: { conversion: OwnWalletConversion }) {
   const { t } = useI18n();
   const url = conversion.transferTxHash ? explorerTxUrl(conversion.network, conversion.transferTxHash) : null;

@@ -16,10 +16,11 @@ describe("convertModeFrom", () => {
 });
 
 describe("isOwnWalletNetwork", () => {
-  it("accepts Arbitrum and Optimism only", () => {
+  it("accepts Ethereum, Arbitrum and Optimism only", () => {
     expect(isOwnWalletNetwork("arb")).toBe(true);
     expect(isOwnWalletNetwork("op")).toBe(true);
-    expect(isOwnWalletNetwork("eth")).toBe(false);
+    expect(isOwnWalletNetwork("eth")).toBe(true);
+    expect(isOwnWalletNetwork("base")).toBe(false);
     expect(isOwnWalletNetwork("tron")).toBe(false);
   });
 });
@@ -40,6 +41,8 @@ describe("ownWalletToken", () => {
   it("finds a watched token by route segments, and nothing else", () => {
     expect(ownWalletToken("op", "USDT0")).toMatchObject({ network: "op", token: { symbol: "USDT0" } });
     expect(ownWalletToken("arb", "USDT")).toBeNull();
+    expect(ownWalletToken("eth", "USDT")).toMatchObject({ network: "eth", token: { symbol: "USDT", gasToken: true } });
+    expect(ownWalletToken("eth", "USDT0")).toBeNull();
     expect(ownWalletToken("base", "USDC")).toBeNull();
     expect(ownWalletToken("op", "usdc")).toBeNull();
   });

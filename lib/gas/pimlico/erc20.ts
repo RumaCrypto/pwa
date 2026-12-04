@@ -45,18 +45,22 @@ export function maxCostInToken(
   return ((gas * op.maxFeePerGas + quote.postOpGas * op.maxFeePerGas) * quote.exchangeRate) / 10n ** 18n;
 }
 
-/** Prepends the exact approval for the paymaster, unless the current allowance already covers it. */
+/**
+ * Prepends the exact approval for the paymaster, unless the current allowance
+ * already covers it. `resetFirst` approves 0 before it: USDT on Ethereum
+ * reverts an approval over a non-zero allowance.
+ */
 export function withPaymasterApproval(
   calls: AaCall[],
-  input: { token: Address; paymaster: Address; amount: bigint; allowance: bigint },
+  input: { token: Address; paymaster: Address; amount: bigint; allowance: bigint; resetFirst?: boolean },
 ): AaCall[] {
   if (input.allowance >= input.amount) return calls;
-  const approve: AaCall = {
+  const approve = (amount: bigint): AaCall => ({
     to: input.token,
     value: 0n,
-    data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [input.paymaster, input.amount] }),
-  };
-  return [approve, ...calls];
+    data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [input.paymaster, amount] }),
+  });
+  return input.resetFirst ? [approve(0n), approve(input.amount), ...calls] : [approve(input.amount), ...calls];
 }
 
 /** Sums the amounts of `transfer` calls to the token; approvals and other calls do not move USDC. */

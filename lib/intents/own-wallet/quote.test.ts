@@ -9,6 +9,7 @@ const ARB_USDC = "0xaf88d065e77c8cc2239327c5edb3a432268e5831";
 const TOKENS: IntentsToken[] = [
   { assetId: "nep141:arb-usdc", blockchain: "arb", symbol: "USDC", decimals: 6, price: 1, contractAddress: ARB_USDC },
   { assetId: "nep141:eth-usdc", blockchain: "eth", symbol: "USDC", decimals: 6, price: 1, contractAddress: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" },
+  { assetId: "nep141:tron-usdt", blockchain: "tron", symbol: "USDT", decimals: 6, price: 1, contractAddress: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t" },
 ];
 const conversion = (assetId = "nep141:arb-usdc", dry = false) => buildConversionQuoteRequest({ assetId, amount: 5_000_000n, owner: OWNER, dry, now: NOW });
 const deps = (o: Partial<Parameters<typeof checkConversionRequest>[1]> = {}) => ({
@@ -68,8 +69,9 @@ describe("checkConversionRequest", () => {
     const b = { ...conversion(), refundTo: "0x2222222222222222222222222222222222222222" };
     expect(await checkConversionRequest(b, deps())).toMatchObject({ ok: false, status: 400 });
   });
-  it("rejects an origin outside the supported networks", async () => {
-    expect(await checkConversionRequest(conversion("nep141:eth-usdc"), deps())).toMatchObject({ ok: false, status: 400 });
+  it("rejects an origin outside the supported networks, and takes Ethereum's", async () => {
+    expect(await checkConversionRequest(conversion("nep141:tron-usdt"), deps())).toMatchObject({ ok: false, status: 400 });
+    expect(await checkConversionRequest(conversion("nep141:eth-usdc"), deps())).toMatchObject({ ok: true });
   });
   it("rejects a dry flag that does not match the route", async () => {
     expect(await checkConversionRequest(conversion("nep141:arb-usdc", true), deps())).toMatchObject({ ok: false, status: 400 });

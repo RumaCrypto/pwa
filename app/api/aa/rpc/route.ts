@@ -37,7 +37,7 @@ async function sponsoredToday(userId: string): Promise<boolean> {
  * Ruma's bundler and paymaster endpoint: the client's account-abstraction
  * calls come here, are checked (see handleAaRpc) and go on to Pimlico with
  * Ruma's API key and sponsorship policy, neither of which reaches the browser.
- * `?network=arb|op` serves own-wallet sends on Arbitrum or Optimism.
+ * `?network=eth|arb|op` serves own-wallet sends on Ethereum, Arbitrum or Optimism.
  */
 export async function POST(request: NextRequest) {
   // With the feature off the route should not exist, not just be unlinked.
@@ -48,8 +48,8 @@ export async function POST(request: NextRequest) {
 
   const apiKey = process.env.PIMLICO_API_KEY;
   const policyId = process.env.PIMLICO_SPONSORSHIP_POLICY_ID;
-  // Off Base only its own policy, never Base's; unset sponsors nothing there.
-  const ownWalletPolicyId = process.env.PIMLICO_OWN_WALLET_POLICY_ID?.trim() || null;
+  // Off Base only its own policy, never Base's; unset sponsors nothing there. Ethereum is never sponsored.
+  const ownWalletPolicyId = network === "eth" ? null : process.env.PIMLICO_OWN_WALLET_POLICY_ID?.trim() || null;
   if (!apiKey || (network === "base" && !policyId) || !process.env.PRIVY_APP_SECRET || !process.env.NEXT_PUBLIC_PRIVY_APP_ID) {
     return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
   }

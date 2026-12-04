@@ -14,7 +14,7 @@ export function holdBackGas(amount: bigint, shortfall: bigint): bigint {
 }
 
 /**
- * The token pays its own gas (Pimlico erc20 mode on Arbitrum/Optimism), so it
+ * The token pays its own gas (Pimlico erc20 mode off Base), so it
  * can never send its whole balance. Sponsored tokens and ETH can.
  */
 export function paysOwnGas(token: OwnWalletToken, pimlico: boolean = FLAGS.gasPimlico): boolean {

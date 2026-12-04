@@ -178,7 +178,7 @@ export function userOperationShapeProblem(
   op: Record<string, unknown>,
   entryPoint: unknown,
   chainId?: number,
-  /** Per-network overrides of GAS_CEILINGS. */
+  /** Per-network overrides of GAS_CEILINGS and of the fee ceiling (maxFeePerGas, maxPriorityFeePerGas). */
   ceilings: Partial<Record<string, bigint>> = {},
 ): string | null {
   if (typeof entryPoint !== "string" || entryPoint.toLowerCase() !== ENTRY_POINT_08.toLowerCase()) return "Entry point not allowed";
@@ -200,15 +200,15 @@ export function userOperationShapeProblem(
     if (!toSimple || !allowed) return "Delegation not allowed";
   }
 
-  for (const [field, ceiling] of Object.entries({ ...GAS_CEILINGS, ...ceilings }) as [string, bigint][]) {
+  for (const [field, ceiling] of Object.entries(GAS_CEILINGS)) {
     if (op[field] === undefined) continue;
     const value = quantity(op[field]);
-    if (value === null || value > ceiling) return "Gas limits too high";
+    if (value === null || value > (ceilings[field] ?? ceiling)) return "Gas limits too high";
   }
   for (const field of ["maxFeePerGas", "maxPriorityFeePerGas"]) {
     if (op[field] === undefined) continue;
     const value = quantity(op[field]);
-    if (value === null || value > FEE_CEILING) return "Fees too high";
+    if (value === null || value > (ceilings[field] ?? FEE_CEILING)) return "Fees too high";
   }
   return null;
 }

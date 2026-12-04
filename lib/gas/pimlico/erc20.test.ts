@@ -72,6 +72,14 @@ describe("withPaymasterApproval", () => {
     });
     expect(out[1]).toBe(calls[0]);
   });
+  it("approves 0 first when the token needs a reset", () => {
+    const out = withPaymasterApproval(calls, { token: USDC, paymaster: PAYMASTER, amount: 71_400n, allowance: 5n, resetFirst: true });
+    expect(out.map((c) => c.data)).toEqual([
+      encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PAYMASTER, 0n] }),
+      encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PAYMASTER, 71_400n] }),
+      "0x1234",
+    ]);
+  });
   it("returns the calls unchanged when the allowance is enough", () => {
     expect(withPaymasterApproval(calls, { token: USDC, paymaster: PAYMASTER, amount: 71_400n, allowance: 71_400n })).toBe(calls);
   });

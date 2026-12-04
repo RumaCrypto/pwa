@@ -34,7 +34,7 @@ export default function NetworkAssetPage() {
   // Paused networks 404 even from old links.
   if (!isNetworkId(networkParam) || !acceptsDeposits(networkParam)) notFound();
   const network = findNetwork(networkParam);
-  // Arbitrum and Optimism deposit to the user's own wallet; the flag is fixed at build time.
+  // Ethereum, Arbitrum and Optimism deposit to the user's own wallet; the flag is fixed at build time.
   if (FLAGS.ownWalletDeposits && isOwnWalletNetwork(network.id)) return <OwnWalletDeposit network={{ ...network, id: network.id }} />;
   // Tron gets one permanent address per user; the other networks quote a one-time address per deposit.
   if (usesPersistentAddress(network.id)) return <PersistentDeposit network={network} />;

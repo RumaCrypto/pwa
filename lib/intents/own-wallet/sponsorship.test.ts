@@ -10,7 +10,7 @@ describe("fetchSponsorship", () => {
     const fetchImpl = vi.fn(async (url: string | URL | Request) =>
       answer({ jsonrpc: "2.0", id: 1, result: { tokens: String(url).includes("network=op") ? [OP_USDT0] : [] } }),
     );
-    expect(await fetchSponsorship("tok", fetchImpl as typeof fetch)).toEqual({ arb: [], op: [OP_USDT0] });
+    expect(await fetchSponsorship("tok", fetchImpl as typeof fetch)).toEqual({ eth: [], arb: [], op: [OP_USDT0] });
     const [url, init] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
     expect(url).toBe("/api/aa/rpc?network=op");
     expect(JSON.parse(init.body as string)).toMatchObject({ method: "ruma_getSponsoredTokens" });
@@ -23,8 +23,8 @@ describe("fetchSponsorship", () => {
       if (String(url).includes("network=arb")) throw new Error("offline");
       return answer({ jsonrpc: "2.0", id: 1, result: { tokens: ["nope", 3] } });
     });
-    expect(await fetchSponsorship(null, failing as typeof fetch)).toEqual({ arb: [], op: [] });
+    expect(await fetchSponsorship(null, failing as typeof fetch)).toEqual({ eth: [], arb: [], op: [] });
     const refused = vi.fn(async () => answer({ error: "Not found" }));
-    expect(await fetchSponsorship(null, refused as typeof fetch)).toEqual({ arb: [], op: [] });
+    expect(await fetchSponsorship(null, refused as typeof fetch)).toEqual({ eth: [], arb: [], op: [] });
   });
 });

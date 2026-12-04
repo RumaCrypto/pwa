@@ -437,7 +437,7 @@ describe("handleAaRpc on Arbitrum and Optimism", () => {
       args: [[{ target: token, value: 0n, data: approveData }, { target: token, value: 0n, data: transferData }]],
     });
 
-  function ownDeps(network: "arb" | "op", overrides: Partial<OwnWalletAaProxyDeps> = {}) {
+  function ownDeps(network: "eth" | "arb" | "op", overrides: Partial<OwnWalletAaProxyDeps> = {}) {
     // A store the own-wallet path must never touch.
     const freeOps = createMemoryFreeOps();
     const d: OwnWalletAaProxyDeps = {
@@ -634,6 +634,29 @@ describe("handleAaRpc on Arbitrum and Optimism", () => {
     expect(d.forward).not.toHaveBeenCalled();
     // Paid operations still go through.
     expect(await handleAaRpc(pm(paidTransferOf(OP_USDT)), "u1", d)).toMatchObject({ result: "ok" });
+  });
+
+  it("on Ethereum sponsors nothing, even with a policy, and takes mainnet fees", async () => {
+    const ETH_USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7" as Address;
+    const { d } = ownDeps("eth");
+    const ask = { jsonrpc: "2.0" as const, id: 45, method: "ruma_getSponsoredTokens" };
+    expect(await handleAaRpc(ask, "u1", d)).toEqual({ jsonrpc: "2.0", id: 45, result: { tokens: [] } });
+    expect(await modeFor(d, transferOf(ETH_USDT))).toEqual({ jsonrpc: "2.0", id: 40, result: { mode: "erc20" } });
+    // 5 gwei: over Base's 1 gwei ceiling.
+    const mainnet = { ...GAS, maxFeePerGas: "0x12a05f200", maxPriorityFeePerGas: "0x3b9aca00" };
+    const reset = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PIMLICO_PAYMASTER, 0n] });
+    const resetPaid = encodeFunctionData({
+      abi: SIMPLE_7702,
+      functionName: "executeBatch",
+      args: [[{ target: ETH_USDT, value: 0n, data: reset }, { target: ETH_USDT, value: 0n, data: approveData }, { target: ETH_USDT, value: 0n, data: transferData }]],
+    });
+    expect(await handleAaRpc(pm(resetPaid, {}, "pm_getPaymasterData", mainnet), "u1", d)).toMatchObject({ result: "ok" });
+    expect(sentCtx(d)).toEqual({ token: ETH_USDT });
+    expect(await handleAaRpc(send(resetPaid, "0x02aa", mainnet), "u1", d)).toMatchObject({ result: "ok" });
+    // A sponsored-mode send is refused.
+    expect(await handleAaRpc(send(transferOf(ETH_USDT), "0x00aa", mainnet), "u1", d)).toMatchObject({ error: { code: -32001 } });
+    // Arbitrum keeps the 1 gwei ceiling.
+    expect(await handleAaRpc(send(paidTransferOf(ARB_USDC), "0x02aa", mainnet), "u1", ownDeps("arb").d)).toMatchObject({ error: { message: "Sponsorship refused: Fees too high" } });
   });
 
   it("accepts an erc20 operation with a large L1-data preVerificationGas, but not a sponsored one", async () => {

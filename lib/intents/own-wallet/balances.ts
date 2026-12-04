@@ -1,4 +1,4 @@
-import { erc20Abi, formatUnits, parseEther } from "viem";
+import { erc20Abi, formatEther, formatUnits, parseEther } from "viem";
 import type { Address, PublicClient } from "viem";
 import type { IntentsToken } from "../networks";
 import { OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
@@ -6,8 +6,38 @@ import { OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from ".
 /** Below this the network cost eats the deposit. */
 export const MIN_CONVERT_USD = 1;
 
-/** Default ETH kept back for gas when converting or returning. */
-export const ETH_GAS_RESERVE: bigint = parseEther("0.0002");
+/** Ethereum: convert only when the network cost is at most this share of the value. */
+export const MAX_GAS_SHARE = 0.1;
+
+/**
+ * Gas of one Ethereum conversion paid with Pimlico's ERC-20 paymaster (approve + transfer).
+ * Pimlico's estimate on mainnet, 2026-12-03: 236k (USDC) and 258k (USDT), sum of limits.
+ */
+export const ETH_CONVERSION_GAS_UNITS = 250_000n;
+
+/** ETH kept back for gas when converting or returning ETH itself. */
+export function ethGasReserve(network: OwnWalletNetwork): bigint {
+  return network === "eth" ? parseEther("0.002") : parseEther("0.0002");
+}
+
+/** The smallest value offered for conversion; Infinity on Ethereum when the cost is unknown. */
+export function minConvertUsd(network: OwnWalletNetwork, gasCostUsd: number | null): number {
+  if (network !== "eth") return MIN_CONVERT_USD;
+  if (gasCostUsd === null) return Infinity;
+  return Math.max(MIN_CONVERT_USD, gasCostUsd / MAX_GAS_SHARE);
+}
+
+/** One conversion's network cost in USD at `gasPrice`, priced with Aurora's ETH; null when either is missing. */
+export function estimateConversionGasUsd(
+  network: OwnWalletNetwork,
+  deps: { gasPrice: bigint | null | undefined; tokens: readonly IntentsToken[] },
+): number | null {
+  if (deps.gasPrice == null) return null;
+  const native = OWN_WALLET_TOKENS[network].find((t) => t.address === null);
+  const price = native ? listedToken(network, native, deps.tokens)?.price : undefined;
+  if (!price || !Number.isFinite(price)) return null;
+  return Number(formatEther(deps.gasPrice * ETH_CONVERSION_GAS_UNITS)) * price;
+}
 
 export interface OwnWalletBalance {
   network: OwnWalletNetwork;
@@ -24,7 +54,15 @@ export function canPayGas(network: OwnWalletNetwork, token: OwnWalletToken, spon
   return sponsorship[network].some((a) => a.toLowerCase() === token.address!.toLowerCase());
 }
 
-export type BalanceStatus = { kind: "convertible"; assetId: string; priceUsd: number } | { kind: "review" } | { kind: "dust" };
+export type BalanceStatus =
+  | { kind: "convertible"; assetId: string; priceUsd: number }
+  | { kind: "review" }
+  /** Over USD 1 but under the network's minimum; minUsd null when the cost could not be estimated. */
+  | { kind: "below_min"; minUsd: number | null }
+  | { kind: "dust" };
+
+/** Gas price read per network with the balances (Ethereum only). */
+export type GasPrices = Partial<Record<OwnWalletNetwork, bigint | null>>;
 
 /** One multicall for the ERC-20s plus getBalance for ETH; zero balances are dropped. */
 export async function readOwnWalletBalances(
@@ -63,8 +101,8 @@ export function listedToken(network: OwnWalletNetwork, token: OwnWalletToken, to
 }
 
 /** What can leave the wallet: ETH keeps the gas reserve back. */
-export function spendableAmount(balance: OwnWalletBalance, ethGasReserve: bigint = ETH_GAS_RESERVE): bigint {
-  const spendable = balance.token.address === null ? balance.amount - ethGasReserve : balance.amount;
+export function spendableAmount(balance: OwnWalletBalance, reserve: bigint = ethGasReserve(balance.network)): bigint {
+  const spendable = balance.token.address === null ? balance.amount - reserve : balance.amount;
   return spendable > 0n ? spendable : 0n;
 }
 
@@ -75,19 +113,35 @@ export function formatTokenAmount(amount: bigint, decimals: number, maxFraction 
   return cut ? `${whole}.${cut}` : whole;
 }
 
+/** `gasCostUsd` only matters on Ethereum: see minConvertUsd. */
 export function classifyBalance(
   balance: OwnWalletBalance,
   tokens: readonly IntentsToken[],
-  ethGasReserve: bigint,
+  reserve: bigint,
   sponsorship: Sponsorship,
+  gasCostUsd: number | null = null,
 ): BalanceStatus {
   const { token } = balance;
   const listed = listedToken(balance.network, token, tokens);
-  const spendable = token.address === null ? balance.amount - ethGasReserve : balance.amount;
+  const spendable = token.address === null ? balance.amount - reserve : balance.amount;
   if (spendable <= 0n) return { kind: "dust" };
   // Stablecoins are worth $1 even when Aurora does not list them, so small ones are still dust.
   const price = listed?.price ?? (token.address === null ? undefined : 1);
-  if (price !== undefined && Number(formatUnits(spendable, token.decimals)) * price < MIN_CONVERT_USD) return { kind: "dust" };
+  const valueUsd = price === undefined ? undefined : Number(formatUnits(spendable, token.decimals)) * price;
+  if (valueUsd !== undefined && valueUsd < MIN_CONVERT_USD) return { kind: "dust" };
   if (!listed || !canPayGas(balance.network, token, sponsorship)) return { kind: "review" };
+  const min = minConvertUsd(balance.network, gasCostUsd);
+  if (valueUsd! < min) return { kind: "below_min", minUsd: Number.isFinite(min) ? min : null };
   return { kind: "convertible", assetId: listed.assetId, priceUsd: listed.price };
+}
+
+/** classifyBalance with the network's reserve and today's Ethereum cost. */
+export function classifyOwnBalance(
+  balance: OwnWalletBalance,
+  tokens: readonly IntentsToken[],
+  sponsorship: Sponsorship,
+  gasPrices: GasPrices,
+): BalanceStatus {
+  const gasCostUsd = estimateConversionGasUsd(balance.network, { gasPrice: gasPrices[balance.network], tokens });
+  return classifyBalance(balance, tokens, ethGasReserve(balance.network), sponsorship, gasCostUsd);
 }

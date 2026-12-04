@@ -17,7 +17,7 @@ export interface Flags {
    */
   gasPimlico: boolean;
   /**
-   * Deposits from Arbitrum and Optimism into the user's own wallet, converted
+   * Deposits from Ethereum, Arbitrum and Optimism into the user's own wallet, converted
    * to USDC on Base. Their gas goes through Pimlico, so it is off without gasPimlico.
    */
   ownWalletDeposits: boolean;

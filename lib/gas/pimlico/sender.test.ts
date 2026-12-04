@@ -202,6 +202,17 @@ describe("prepareGasOperation", () => {
     expect(prepareCalls[0].calls[0].to).toBe(ARB_USDC);
   });
 
+  it("resets the approval to 0 first in both passes when the token needs it", async () => {
+    const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"], resetApproval: true, allowance: vi.fn(async () => 7n) });
+    const call = transfer(1_000_000n);
+    await prepareGasOperation(deps, call);
+    for (const { calls } of prepareCalls) {
+      expect(calls).toHaveLength(3);
+      expect(approvalOf(calls[0])).toEqual({ spender: PAYMASTER, amount: 0n });
+      expect(calls[2]).toEqual(call);
+    }
+  });
+
   it("skips the approval when the allowance already covers the cost", async () => {
     const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"], allowance: vi.fn(async () => maxUint256) });
     const call = transfer(1_000_000n);

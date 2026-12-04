@@ -13,7 +13,7 @@ import { NetworkLogo } from "@/components/ui/network-logos";
 import { FLAGS } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { findNetwork } from "@/lib/intents/networks";
-import { classifyBalance, ETH_GAS_RESERVE, formatTokenAmount, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { classifyOwnBalance, formatTokenAmount, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
 import { claimAutoAttempt, wasAutoAttempted } from "@/lib/intents/own-wallet/run-conversion";
@@ -42,7 +42,7 @@ function Banner() {
   const { t } = useI18n();
   const { user, getAccessToken } = usePrivy();
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
-  const { balances } = useOwnWalletBalances(owner, { poll: false });
+  const { balances, gasPrices } = useOwnWalletBalances(owner, { poll: false });
   const { tokens } = useIntentsTokens();
   const sponsorship = useSponsorship();
   const convert = useConversion();
@@ -66,10 +66,10 @@ function Banner() {
   const items =
     balances && tokens && sponsorship && settled
       ? balances
-          .map((balance) => ({ balance, status: classifyBalance(balance, tokens, ETH_GAS_RESERVE, sponsorship) }))
+          .map((balance) => ({ balance, status: classifyOwnBalance(balance, tokens, sponsorship, gasPrices) }))
           .filter(({ balance, status }) => {
             if (status.kind === "dust") return false;
-            if (status.kind === "review") return true;
+            if (status.kind === "review" || status.kind === "below_min") return true;
             if (starting.has(keyOf(balance))) return false;
             if (activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date())) return false;
             // Auto shows a convertible balance only after its attempt failed, so the user can retry.
@@ -80,7 +80,8 @@ function Banner() {
   useEffect(() => {
     if (CONVERT_MODE !== "auto" || !balances || !tokens || !sponsorship || !settled) return;
     for (const balance of balances) {
-      const status = classifyBalance(balance, tokens, ETH_GAS_RESERVE, sponsorship);
+      // Never below_min: auto converts only what is worth converting today.
+      const status = classifyOwnBalance(balance, tokens, sponsorship, gasPrices);
       if (status.kind !== "convertible") continue;
       if (activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date())) continue;
       if (!claimAutoAttempt(balance)) continue;
@@ -107,7 +108,7 @@ function Banner() {
           })
         );
     }
-  }, [balances, tokens, sponsorship, settled, convert, router]);
+  }, [balances, gasPrices, tokens, sponsorship, settled, convert, router]);
 
   if (items.length === 0) return null;
 
@@ -119,14 +120,18 @@ function Banner() {
           symbol: balance.token.symbol,
           amount: formatTokenAmount(spendableAmount(balance), balance.token.decimals),
         };
-        const review = status.kind === "review";
+        const view = status.kind !== "convertible";
+        const subtitle =
+          status.kind === "review" ? t("intents.own.banner.review")
+          : status.kind === "below_min" ? t("intents.own.banner.belowMin")
+          : t("intents.own.banner.convertible");
         return (
           <ListRow
             key={keyOf(balance)}
             leading={<NetworkLogo network={findNetwork(balance.network)} />}
             title={t("intents.own.amountOn", params)}
-            subtitle={review ? t("intents.own.banner.review") : t("intents.own.banner.convertible")}
-            trailing={<Badge variant={review ? "outline" : "dark"}>{review ? t("intents.own.banner.view") : t("intents.own.banner.convert")}</Badge>}
+            subtitle={subtitle}
+            trailing={<Badge variant={view ? "outline" : "dark"}>{view ? t("intents.own.banner.view") : t("intents.own.banner.convert")}</Badge>}
             onClick={() => router.push(ownBalancePath(balance.network, balance.token.symbol))}
           />
         );

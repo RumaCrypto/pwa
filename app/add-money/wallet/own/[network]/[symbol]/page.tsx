@@ -16,7 +16,7 @@ import { FLAGS } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { requestWithdrawEstimate } from "@/lib/intents/api";
 import { findNetwork } from "@/lib/intents/networks";
-import { canPayGas, classifyBalance, ETH_GAS_RESERVE, formatTokenAmount, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { canPayGas, classifyOwnBalance, formatTokenAmount, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
 import { buildConversionQuoteRequest } from "@/lib/intents/own-wallet/quote";
@@ -41,21 +41,22 @@ export default function OwnBalancePage() {
   return <OwnBalance network={route.network} token={route.token} />;
 }
 
-/** "Convertir" for a convertible balance, "Por revisar" for one Aurora cannot take. */
+/** "Convertir" for a convertible balance, "Por revisar" for one Aurora cannot take, "Monto bajo el mínimo" for one not worth converting today. */
 function OwnBalance({ network, token }: { network: OwnWalletNetwork; token: OwnWalletToken }) {
   const { t } = useI18n();
   const { user } = usePrivy();
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
-  const { balances } = useOwnWalletBalances(owner, { poll: false });
+  const { balances, gasPrices } = useOwnWalletBalances(owner, { poll: false });
   const { tokens, failed } = useIntentsTokens();
   const sponsorship = useSponsorship();
   const params = { network: findNetwork(network).name, symbol: token.symbol };
 
   const balance = balances?.find((b) => b.network === network && b.token.symbol === token.symbol) ?? null;
-  const status = balance && tokens && sponsorship ? classifyBalance(balance, tokens, ETH_GAS_RESERVE, sponsorship) : null;
+  const status = balance && tokens && sponsorship ? classifyOwnBalance(balance, tokens, sponsorship, gasPrices) : null;
 
   if (status?.kind === "convertible" && balance && owner) return <Convert balance={balance} convertible={status} owner={owner} />;
   if (status?.kind === "review" && balance && sponsorship) return <Review balance={balance} canSend={canPayGas(balance.network, balance.token, sponsorship)} />;
+  if (status?.kind === "below_min" && balance) return <Review balance={balance} canSend belowMin={{ minUsd: status.minUsd }} />;
 
   const message =
     !owner ? t("cashflow.receive.noWallet")
@@ -170,6 +171,7 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
       </Card>
 
       <p style={typography.body5} className="mt-3 text-text-secondary">
+        {balance.network === "eth" && `${t("intents.own.highCost", params)} `}
         {paysOwnGas(balance.token) && `${t("intents.own.gasNote", params)} `}
         {t("intents.own.convert.later")}
       </p>
@@ -177,8 +179,11 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
   );
 }
 
-/** `canSend` false: nothing pays this token's gas, so "Devolver" would fail too; support is the way. */
-function Review({ balance, canSend }: { balance: OwnWalletBalance; canSend: boolean }) {
+/**
+ * `canSend` false: nothing pays this token's gas, so "Devolver" would fail too; support is the way.
+ * `belowMin`: convertible, but not at today's network cost.
+ */
+function Review({ balance, canSend, belowMin }: { balance: OwnWalletBalance; canSend: boolean; belowMin?: { minUsd: number | null } }) {
   const router = useRouter();
   const { t } = useI18n();
   const params = {
@@ -189,7 +194,7 @@ function Review({ balance, canSend }: { balance: OwnWalletBalance; canSend: bool
 
   return (
     <Screen
-      title={t("intents.own.review.title")}
+      title={t(belowMin ? "intents.own.belowMin.title" : "intents.own.review.title")}
       backLabel={t("common.back")}
       footer={
         canSend ? (
@@ -219,7 +224,14 @@ function Review({ balance, canSend }: { balance: OwnWalletBalance; canSend: bool
           {t("intents.own.review.where", params)}
         </p>
       </div>
-      <Callout tone="warning">{t(canSend ? "intents.own.review.body" : "intents.own.review.noGas", params)}</Callout>
+      {belowMin ? (
+        <Callout tone="warning">
+          {t("intents.own.belowMin.body", params)}
+          {belowMin.minUsd !== null && ` ${t("intents.own.belowMin.from", { min: String(Math.ceil(belowMin.minUsd)) })}`}
+        </Callout>
+      ) : (
+        <Callout tone="warning">{t(canSend ? "intents.own.review.body" : "intents.own.review.noGas", params)}</Callout>
+      )}
     </Screen>
   );
 }

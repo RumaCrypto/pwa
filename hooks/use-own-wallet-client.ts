@@ -7,11 +7,11 @@ import { FLAGS } from "@/lib/flags";
 import { serializableOwner } from "@/lib/gas/pimlico/owner";
 import { createPimlicoSender, type GasCharge, type PimlicoOwner } from "@/lib/gas/pimlico/sender";
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
-import { ownWalletChain, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
+import { OWN_WALLET_TOKENS, ownWalletChain, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { ownWalletClient } from "@/lib/viem";
 
 /**
- * A signer for the user's Privy wallet on Arbitrum or Optimism. A token send
+ * A signer for the user's Privy wallet on Ethereum, Arbitrum or Optimism. A token send
  * the wallet cannot pay ETH gas for goes through Pimlico, paying in `gasToken`
  * (the token being sent); `gasToken: null` (ETH) uses the wallet as it is.
  * `gasCharges()` lists what Pimlico charged (in the gas token); ETH sends add none.
@@ -46,6 +46,7 @@ export function useOwnWalletClient() {
                 client: ownWalletClient(network),
                 chain,
                 gasToken,
+                resetApproval: OWN_WALLET_TOKENS[network].some((t) => t.resetsApproval && t.address?.toLowerCase() === gasToken.toLowerCase()),
                 rpcUrl: `${window.location.origin}/api/aa/rpc?network=${network}`,
                 getToken: getAccessToken,
                 signAuthorization: (input) => signAuthorization(input, { address }),

@@ -2,7 +2,7 @@ import { getAddress, type Address } from "viem";
 import { isValidNetworkAddress } from "../addresses";
 import type { IntentsToken } from "../networks";
 import { WithdrawError } from "../withdraw-errors";
-import { ETH_GAS_RESERVE, spendableAmount, type OwnWalletBalance } from "./balances";
+import { spendableAmount, type OwnWalletBalance } from "./balances";
 import { OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
 import { gasShortfall, holdBackGas } from "./gas-hold-back";
 
@@ -38,7 +38,7 @@ export interface ReturnDeps {
 
 /** Sends the whole balance to `to`; ETH keeps the gas reserve. */
 export async function executeReturn(balance: OwnWalletBalance, to: Address, deps: ReturnDeps): Promise<{ hash: Hex }> {
-  const amount = balance.token.address === null ? balance.amount - ETH_GAS_RESERVE : balance.amount;
+  const amount = spendableAmount(balance);
   if (amount <= 0n) throw new Error("Balance does not cover the gas reserve");
   const hash = await deps.transfer(to, amount);
   const { status } = await deps.waitForReceipt({ hash });

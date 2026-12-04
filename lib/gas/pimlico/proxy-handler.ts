@@ -1,6 +1,6 @@
 import { isAddress, isHex, type Address, type Hex } from "viem";
 import { gasModeFor, type FreeOpsStore } from "./gas-mode";
-import { OWN_WALLET_ERC20_CEILINGS, maxCostWei, ownWalletOperation, sponsoredMinimum, type OwnWalletGas } from "./own-wallet";
+import { maxCostWei, ownWalletOperation, sponsoredMinimum, type OwnWalletGas } from "./own-wallet";
 import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isPayoutDetailsOnly, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
@@ -14,7 +14,7 @@ interface AaProxyCommonDeps {
   forward(body: JsonRpcRequest): Promise<unknown>;
 }
 
-/** Arbitrum or Optimism: own-wallet transfers only, no free operations. */
+/** Ethereum, Arbitrum or Optimism: own-wallet transfers only, no free operations. */
 export interface OwnWalletAaProxyDeps extends AaProxyCommonDeps {
   ownWallet: OwnWalletGas;
   /** PIMLICO_OWN_WALLET_POLICY_ID, never Base's; null sponsors nothing. */
@@ -238,8 +238,8 @@ function contextToken(context: unknown): unknown {
 }
 
 /**
- * Arbitrum and Optimism: gas is paid in the token being sent, or sponsored for
- * a single transfer of a token Pimlico cannot charge in. Free operations are
+ * Ethereum, Arbitrum and Optimism: gas is paid in the token being sent, or
+ * sponsored (never on Ethereum) for a single transfer of a token Pimlico cannot charge in. Free operations are
  * Base's alone: their counter is never read or written here.
  */
 async function handleOwnWalletRpc(request: JsonRpcRequest, userId: string, deps: OwnWalletAaProxyDeps): Promise<unknown> {
@@ -282,7 +282,7 @@ async function handleOwnWalletRpc(request: JsonRpcRequest, userId: string, deps:
     const operation = ownWalletOperation(op.callData, gas);
     if ("problem" in operation) return refused(request.id, operation.problem);
     const sponsored = operation.mode === "sponsored";
-    const ceilings = sponsored ? {} : OWN_WALLET_ERC20_CEILINGS;
+    const ceilings = sponsored ? {} : gas.erc20Ceilings;
     const shape = userOperationShapeProblem(op as Record<string, unknown>, request.params?.[1], gas.chainId, ceilings);
     if (shape) return refused(request.id, shape);
     if (sponsored) {

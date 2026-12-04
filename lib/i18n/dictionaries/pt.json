@@ -957,7 +957,7 @@
   "intents.own.address.waiting": "Aguardando seu depósito…",
   "intents.own.address.starting": "Seu depósito chegou. Iniciando a conversão…",
   "intents.own.address.arrived": "Seu depósito de {symbol} chegou. Ainda não conseguimos verificá-lo; procure-o no início em um momento.",
-  "intents.own.address.warning": "Use apenas Arbitrum ou Optimism. Se você enviou por outra rede, fale com a gente: seu dinheiro não se perdeu.",
+  "intents.own.address.warning": "Use apenas Ethereum, Arbitrum ou Optimism. Se você enviou por outra rede, fale com a gente: seu dinheiro não se perdeu.",
   "intents.own.convert.title": "Depósito recebido",
   "intents.own.convert.heading": "Chegaram {amount} {symbol}",
   "intents.own.convert.body": "Estão na sua wallet da {network} e são seus. Converta para USDC para usá-los no Ruma.",
@@ -1044,5 +1044,11 @@
   "intents.own.errors.priceMoved": "O preço caiu desde que você viu, então nada foi enviado. Confira o novo valor e confirme de novo.",
   "intents.own.gasNote": "Uma pequena parte dos seus {symbol} fica na sua wallet para pagar o custo de rede.",
   "intents.own.return.upTo": "Até {amount} {symbol}",
-  "intents.own.return.confirmUpTo": "Enviar até {amount} {symbol}"
+  "intents.own.return.confirmUpTo": "Enviar até {amount} {symbol}",
+  "intents.own.belowMin.title": "Valor abaixo do mínimo",
+  "intents.own.belowMin.body": "Com o custo de rede atual em {network}, converter este valor custaria demais. Seu dinheiro está seguro na sua própria wallet: você pode enviar mais {symbol} ou esperar o custo baixar.",
+  "intents.own.belowMin.from": "Com o custo de rede atual, a partir de ~USD {min}.",
+  "intents.own.banner.belowMin": "Valor abaixo do mínimo",
+  "intents.own.history.belowMin": "Abaixo do mínimo",
+  "intents.own.highCost": "Em {network} o custo de rede é mais alto: pode ser de vários dólares."
 }

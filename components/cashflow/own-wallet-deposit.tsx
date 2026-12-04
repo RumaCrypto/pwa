@@ -17,7 +17,7 @@ import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { Network } from "@/lib/intents/networks";
-import { classifyBalance, ETH_GAS_RESERVE, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { classifyOwnBalance, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { CONVERT_MODE, OWN_WALLET_TOKENS, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { arrivals, claimAutoAttempt } from "@/lib/intents/own-wallet/run-conversion";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
@@ -32,9 +32,10 @@ import {
 } from "@/lib/intents/own-wallet/use-conversion";
 
 /**
- * "Tu dirección" on Arbitrum and Optimism: the user's own wallet, the same as
- * on Base. Watches it while open; a deposit that arrives opens "Convertir"
- * (manual), starts the conversion (auto) or opens "Por revisar".
+ * "Tu dirección" on Ethereum, Arbitrum and Optimism: the user's own wallet, the
+ * same as on Base. Watches it while open; a deposit that arrives opens
+ * "Convertir" (manual), starts the conversion (auto) or opens "Por revisar"
+ * or "Monto bajo el mínimo".
  */
 export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWalletNetwork } }) {
   const router = useRouter();
@@ -42,7 +43,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
   const { user } = usePrivy();
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
 
-  const { balances } = useOwnWalletBalances(owner, { poll: true });
+  const { balances, gasPrices } = useOwnWalletBalances(owner, { poll: true });
   const { tokens, failed: tokensFailed } = useIntentsTokens();
   const sponsorship = useSponsorship();
   const convert = useConversion();
@@ -73,7 +74,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
     }
     if (!tokens || !sponsorship) return;
     for (const balance of fresh) {
-      const status = classifyBalance(balance, tokens, ETH_GAS_RESERVE, sponsorship);
+      const status = classifyOwnBalance(balance, tokens, sponsorship, gasPrices);
       if (status.kind === "dust") continue;
       acting.current = true;
       if (status.kind === "convertible" && CONVERT_MODE === "auto" && claimAutoAttempt(balance)) {
@@ -97,7 +98,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
       }
       return;
     }
-  }, [balances, tokens, tokensFailed, sponsorship, network.id, convert, router]);
+  }, [balances, gasPrices, tokens, tokensFailed, sponsorship, network.id, convert, router]);
 
   const copy = async () => {
     if (!owner) return;

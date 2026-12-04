@@ -22,8 +22,8 @@ export async function fetchSponsoredTokens(
   }
 }
 
-/** Both networks; a failure leaves that network's other tokens "review", never a dead-end "Convertir". */
+/** Arbitrum and Optimism; a failure leaves that network's other tokens "review", never a dead-end "Convertir". Ethereum is never sponsored. */
 export async function fetchSponsorship(accessToken: string | null, fetchImpl: typeof fetch = fetch): Promise<Sponsorship> {
   const [arb, op] = await Promise.all([fetchSponsoredTokens("arb", accessToken, fetchImpl), fetchSponsoredTokens("op", accessToken, fetchImpl)]);
-  return { arb, op };
+  return { eth: [], arb, op };
 }

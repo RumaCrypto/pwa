@@ -112,6 +112,8 @@ export interface PrepareDeps<Op extends PreparedOp = PreparedOp> {
   diamond: Address | null;
   /** The ERC-20 gas is paid in, in erc20 mode. */
   token: Address;
+  /** The token needs its approval reset to 0 first (USDT on Ethereum). */
+  resetApproval?: boolean;
   /** The user's gas mode for an operation making `call`; the proxy always sponsors some calls. */
   getMode(call: AaCall): Promise<GasMode>;
   getQuote(): Promise<TokenQuote | null>;
@@ -167,7 +169,7 @@ async function prepareErc20<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: 
     // Pimlico will not estimate an erc20 operation, only prepare one; approving the maximum keeps it valid.
     let estimated: Op;
     try {
-      estimated = await deps.prepare(withPaymasterApproval([call], { token, paymaster: quote.paymaster, amount: maxUint256, allowance: 0n }));
+      estimated = await deps.prepare(withPaymasterApproval([call], { token, paymaster: quote.paymaster, amount: maxUint256, allowance: 0n, resetFirst: deps.resetApproval }));
     } catch (error) {
       // A wallet that cannot pay fails the simulation itself, so judge its USDC by an upper bound instead.
       const bound = ((FALLBACK_CALL_GAS + quote.postOpGas) * (await deps.maxFeePerGas()) * quote.exchangeRate) / 10n ** 18n;
@@ -188,7 +190,13 @@ async function prepareErc20<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: 
     const cost = maxCostInToken(limits, quote);
     if ((await left()) < cost) throw new NotEnoughUsdcForGas(cost);
 
-    const calls = withPaymasterApproval([call], { token, paymaster: quote.paymaster, amount: cost, allowance: await deps.allowance(quote.paymaster) });
+    const calls = withPaymasterApproval([call], {
+      token,
+      paymaster: quote.paymaster,
+      amount: cost,
+      allowance: await deps.allowance(quote.paymaster),
+      resetFirst: deps.resetApproval,
+    });
     const prepared = await deps.prepare(calls, limits);
     // The paymaster sets its own gas limits; one above the approval would revert after the user signed.
     if (maxCostInToken(prepared, quote) > cost) throw new SponsorshipRefused("The USDC network fee rose while preparing");
@@ -223,6 +231,8 @@ export function createPimlicoSender<C extends Chain>(deps: {
   chain: C;
   /** The ERC-20 gas is paid in when not sponsored. */
   gasToken: Address;
+  /** Approve 0 before the paymaster approval (USDT on Ethereum). */
+  resetApproval?: boolean;
   /** Absolute URL of /api/aa/rpc, with `?network=` off Base. */
   rpcUrl: string;
   getToken: () => Promise<string | null>;
@@ -268,6 +278,7 @@ export function createPimlicoSender<C extends Chain>(deps: {
         {
           diamond,
           token: gasToken,
+          resetApproval: deps.resetApproval,
           getMode: async (c) => {
             // The operation's callData, so the proxy can tell an always-sponsored operation.
             const callData = await smartAccount.encodeCalls([c]);

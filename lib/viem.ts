@@ -1,5 +1,5 @@
 import { createPublicClient, http, type Chain, type PublicClient, type Transport } from "viem";
-import { arbitrum, base, optimism } from "viem/chains";
+import { arbitrum, base, mainnet, optimism } from "viem/chains";
 import type { OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 
 // Reads only — no signing — so the chain's default public RPC is enough.
@@ -9,7 +9,12 @@ export const baseClient = createPublicClient({
   transport: http(process.env.NEXT_PUBLIC_BASE_RPC_URL),
 });
 
-// Same for Arbitrum and Optimism (own-wallet deposit balances).
+// Same for Ethereum, Arbitrum and Optimism (own-wallet deposit balances).
+export const ethereumClient = createPublicClient({
+  chain: mainnet,
+  transport: http(),
+});
+
 export const arbitrumClient = createPublicClient({
   chain: arbitrum,
   transport: http(process.env.NEXT_PUBLIC_ARBITRUM_RPC_URL),
@@ -21,5 +26,6 @@ export const optimismClient = createPublicClient({
 });
 
 export function ownWalletClient(network: OwnWalletNetwork): PublicClient<Transport, Chain> {
-  return (network === "arb" ? arbitrumClient : optimismClient) as PublicClient<Transport, Chain>;
+  const client = network === "eth" ? ethereumClient : network === "arb" ? arbitrumClient : optimismClient;
+  return client as PublicClient<Transport, Chain>;
 }

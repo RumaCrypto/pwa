@@ -27,9 +27,14 @@ export const NETWORKS: readonly Network[] = [
 /** Networks the quote flow takes. Arbitrum, Optimism and Bitcoin are paused there: a USDT0 deposit on Optimism was lost as a wrong asset. */
 const QUOTE_DEPOSIT_NETWORKS: ReadonlySet<NetworkId> = new Set<NetworkId>(["eth", "tron", "near"]);
 
-/** With `ownWallet`, Arbitrum and Optimism are also listed, for the own-wallet flow only. */
+/** With `ownWallet`, Ethereum, Arbitrum and Optimism are listed for the own-wallet flow only. */
 export function depositNetworks(ownWallet: boolean = FLAGS.ownWalletDeposits): readonly Network[] {
   return NETWORKS.filter((network) => QUOTE_DEPOSIT_NETWORKS.has(network.id) || (ownWallet && isOwnWalletNetwork(network.id)));
+}
+
+/** Networks that take the quote flow: with `ownWallet`, Ethereum leaves it for the own wallet. */
+export function quoteNetworks(ownWallet: boolean = FLAGS.ownWalletDeposits): readonly Network[] {
+  return NETWORKS.filter((network) => QUOTE_DEPOSIT_NETWORKS.has(network.id) && !(ownWallet && isOwnWalletNetwork(network.id)));
 }
 
 export function acceptsDeposits(network: NetworkId, ownWallet: boolean = FLAGS.ownWalletDeposits): boolean {
@@ -130,9 +135,9 @@ export function assetsForNetwork(tokens: readonly IntentsToken[], network: Netwo
   }));
 }
 
-/** Whether we offer this asset for deposits on an open network. */
-export function isOpenDepositAsset(tokens: readonly IntentsToken[], assetId: string): boolean {
-  return depositNetworks(false).some((network) => assetsForNetwork(tokens, network.id).some((asset) => asset.assetId === assetId));
+/** Whether we offer this asset for quote-flow deposits. */
+export function isOpenDepositAsset(tokens: readonly IntentsToken[], assetId: string, ownWallet: boolean = FLAGS.ownWalletDeposits): boolean {
+  return quoteNetworks(ownWallet).some((network) => assetsForNetwork(tokens, network.id).some((asset) => asset.assetId === assetId));
 }
 
 /** The deposit symbols a network offers, as shown, without needing the token list. */

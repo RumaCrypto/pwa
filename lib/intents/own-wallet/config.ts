@@ -1,13 +1,12 @@
 import type { Address, Chain } from "viem";
-import { arbitrum, optimism } from "viem/chains";
-import type { NetworkId } from "../networks";
+import { arbitrum, mainnet, optimism } from "viem/chains";
 
-export type OwnWalletNetwork = "arb" | "op";
+export type OwnWalletNetwork = "eth" | "arb" | "op";
 
-export const OWN_WALLET_NETWORKS: readonly OwnWalletNetwork[] = ["arb", "op"];
+export const OWN_WALLET_NETWORKS: readonly OwnWalletNetwork[] = ["eth", "arb", "op"];
 
-export function isOwnWalletNetwork(id: NetworkId): id is OwnWalletNetwork {
-  return id === "arb" || id === "op";
+export function isOwnWalletNetwork(id: string): id is OwnWalletNetwork {
+  return id === "eth" || id === "arb" || id === "op";
 }
 
 export type ConvertMode = "auto" | "manual";
@@ -26,10 +25,18 @@ export interface OwnWalletToken {
   decimals: number;
   /** Pimlico quotes this token, so it can pay its own gas. */
   gasToken: boolean;
+  /** Reverts an approval over a non-zero allowance (USDT on Ethereum): approve 0 first. */
+  resetsApproval?: boolean;
 }
 
-// Checked against Aurora's token list and pimlico_getTokenQuotes (2026-12-02).
+// Checked against Aurora's token list and pimlico_getTokenQuotes (arb/op 2026-12-02, eth 2026-12-03).
 export const OWN_WALLET_TOKENS: Record<OwnWalletNetwork, readonly OwnWalletToken[]> = {
+  // Aurora lists USDC, USDT and ETH; Pimlico quotes USDC and USDT. No USDT0 on Ethereum.
+  eth: [
+    { symbol: "USDC", address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals: 6, gasToken: true },
+    { symbol: "USDT", address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", decimals: 6, gasToken: true, resetsApproval: true },
+    { symbol: "ETH", address: null, decimals: 18, gasToken: false },
+  ],
   arb: [
     { symbol: "USDC", address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", decimals: 6, gasToken: true },
     // Arbitrum's USDT became USDT0 at the same contract.
@@ -46,12 +53,12 @@ export const OWN_WALLET_TOKENS: Record<OwnWalletNetwork, readonly OwnWalletToken
 };
 
 export function ownWalletChain(network: OwnWalletNetwork): Chain {
-  return network === "arb" ? arbitrum : optimism;
+  return network === "eth" ? mainnet : network === "arb" ? arbitrum : optimism;
 }
 
 /** The network and token a route names, or null when it names none we watch. */
 export function ownWalletToken(network: string, symbol: string): { network: OwnWalletNetwork; token: OwnWalletToken } | null {
-  if (network !== "arb" && network !== "op") return null;
+  if (!isOwnWalletNetwork(network)) return null;
   const token = OWN_WALLET_TOKENS[network].find((t) => t.symbol === symbol);
   return token ? { network, token } : null;
 }

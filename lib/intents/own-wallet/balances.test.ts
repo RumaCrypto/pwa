@@ -2,12 +2,25 @@ import { describe, expect, it } from "vitest";
 import { parseEther } from "viem";
 import type { Address } from "viem";
 import type { IntentsToken } from "../networks";
-import { ETH_GAS_RESERVE, canPayGas, classifyBalance, type Sponsorship, formatTokenAmount, readOwnWalletBalances, spendableAmount, type OwnWalletBalance } from "./balances";
-import { OWN_WALLET_TOKENS } from "./config";
+import {
+  ETH_CONVERSION_GAS_UNITS,
+  canPayGas,
+  classifyBalance,
+  classifyOwnBalance,
+  estimateConversionGasUsd,
+  ethGasReserve,
+  formatTokenAmount,
+  minConvertUsd,
+  readOwnWalletBalances,
+  spendableAmount,
+  type OwnWalletBalance,
+  type Sponsorship,
+} from "./balances";
+import { OWN_WALLET_TOKENS, type OwnWalletNetwork } from "./config";
 
 const owner = "0x1111111111111111111111111111111111111111" as Address;
 const arb = OWN_WALLET_TOKENS.arb;
-const tok = (network: "arb" | "op", symbol: string) => OWN_WALLET_TOKENS[network].find((t) => t.symbol === symbol)!;
+const tok = (network: OwnWalletNetwork, symbol: string) => OWN_WALLET_TOKENS[network].find((t) => t.symbol === symbol)!;
 
 describe("readOwnWalletBalances", () => {
   it("returns only balances above zero", async () => {
@@ -48,15 +61,15 @@ const aurora: IntentsToken[] = [
   listed("arb", "ETH", "eth-arb", null, 3000),
   listed("op", "USDC", "usdc-op", tok("op", "USDC").address),
 ];
-const bal = (network: "arb" | "op", symbol: string, amount: bigint): OwnWalletBalance => ({ network, token: tok(network, symbol), amount });
+const bal = (network: OwnWalletNetwork, symbol: string, amount: bigint): OwnWalletBalance => ({ network, token: tok(network, symbol), amount });
 
-const NONE: Sponsorship = { arb: [], op: [] };
+const NONE: Sponsorship = { eth: [], arb: [], op: [] };
 
 describe("classifyBalance", () => {
   const reserve = parseEther("0.0005");
   const opUsdt0 = [...aurora, listed("op", "USDT0", "usdt0-op", tok("op", "USDT0").address)];
   it("is convertible for a token Pimlico can't charge in only where its transfer is sponsored", () => {
-    const sponsored: Sponsorship = { arb: [], op: [tok("op", "USDT0").address!.toLowerCase() as Address] };
+    const sponsored: Sponsorship = { eth: [], arb: [], op: [tok("op", "USDT0").address!.toLowerCase() as Address] };
     expect(classifyBalance(bal("op", "USDT0", 5_000_000n), opUsdt0, reserve, sponsored)).toEqual({ kind: "convertible", assetId: "usdt0-op", priceUsd: 1 });
     expect(classifyBalance(bal("op", "USDT0", 5_000_000n), opUsdt0, reserve, NONE)).toEqual({ kind: "review" });
   });
@@ -85,21 +98,82 @@ describe("classifyBalance", () => {
   });
 });
 
+describe("minConvertUsd", () => {
+  it("is USD 1 on Arbitrum and Optimism whatever the gas", () => {
+    expect(minConvertUsd("arb", null)).toBe(1);
+    expect(minConvertUsd("op", 5)).toBe(1);
+  });
+  it("on Ethereum is ten times the gas, never under USD 1, and unknown without an estimate", () => {
+    expect(minConvertUsd("eth", 1)).toBe(10);
+    expect(minConvertUsd("eth", 0.05)).toBe(1);
+    expect(minConvertUsd("eth", null)).toBe(Infinity);
+  });
+});
+
+describe("ethGasReserve", () => {
+  it("keeps 0.002 ETH on Ethereum and 0.0002 on the L2s", () => {
+    expect(ethGasReserve("eth")).toBe(parseEther("0.002"));
+    expect(ethGasReserve("arb")).toBe(parseEther("0.0002"));
+    expect(ethGasReserve("op")).toBe(parseEther("0.0002"));
+  });
+});
+
+describe("estimateConversionGasUsd", () => {
+  const tokens = [listed("eth", "ETH", "eth-eth", null, 2000)];
+  it("prices the conversion gas at Aurora's ETH price", () => {
+    // 4 gwei × gas units × $2000
+    const expected = Number(4n * ETH_CONVERSION_GAS_UNITS) / 1e9 * 2000;
+    expect(estimateConversionGasUsd("eth", { gasPrice: 4_000_000_000n, tokens })).toBeCloseTo(expected);
+  });
+  it("is null without a gas price or an ETH price", () => {
+    expect(estimateConversionGasUsd("eth", { gasPrice: null, tokens })).toBeNull();
+    expect(estimateConversionGasUsd("eth", { gasPrice: 1n, tokens: [] })).toBeNull();
+  });
+});
+
+describe("classifyBalance on Ethereum", () => {
+  const eth: IntentsToken[] = [
+    listed("eth", "USDC", "usdc-eth", tok("eth", "USDC").address!.toLowerCase()),
+    listed("eth", "ETH", "eth-eth", null, 2000),
+  ];
+  it("is below the minimum under ten times the gas, convertible over it, dust under USD 1", () => {
+    expect(classifyBalance(bal("eth", "USDC", 15_000_000n), eth, ethGasReserve("eth"), NONE, 2)).toEqual({ kind: "below_min", minUsd: 20 });
+    expect(classifyBalance(bal("eth", "USDC", 25_000_000n), eth, ethGasReserve("eth"), NONE, 2)).toEqual({ kind: "convertible", assetId: "usdc-eth", priceUsd: 1 });
+    expect(classifyBalance(bal("eth", "USDC", 500_000n), eth, ethGasReserve("eth"), NONE, 2)).toEqual({ kind: "dust" });
+  });
+  it("never offers to convert without a gas estimate", () => {
+    expect(classifyBalance(bal("eth", "USDC", 500_000_000n), eth, ethGasReserve("eth"), NONE, null)).toEqual({ kind: "below_min", minUsd: null });
+  });
+  it("values ETH after its 0.002 reserve", () => {
+    // 0.0125 ETH less 0.002 = 0.0105 ETH = $21 at $2000
+    expect(classifyOwnBalance(bal("eth", "ETH", parseEther("0.0125")), eth, NONE, {})).toEqual({ kind: "below_min", minUsd: null });
+    expect(classifyBalance(bal("eth", "ETH", parseEther("0.0125")), eth, ethGasReserve("eth"), NONE, 2)).toMatchObject({ kind: "convertible" });
+    expect(classifyBalance(bal("eth", "ETH", parseEther("0.011")), eth, ethGasReserve("eth"), NONE, 2)).toEqual({ kind: "below_min", minUsd: 20 });
+    expect(classifyBalance(bal("eth", "ETH", parseEther("0.0019")), eth, ethGasReserve("eth"), NONE, 2)).toEqual({ kind: "dust" });
+  });
+  it("reads the gas price from the balances read", () => {
+    // 1 gwei × 250k × $2000 = $0.50 → minimum $5
+    expect(classifyOwnBalance(bal("eth", "USDC", 4_000_000n), eth, NONE, { eth: 1_000_000_000n })).toEqual({ kind: "below_min", minUsd: 5 });
+    expect(classifyOwnBalance(bal("eth", "USDC", 6_000_000n), eth, NONE, { eth: 1_000_000_000n })).toMatchObject({ kind: "convertible" });
+  });
+});
+
 describe("canPayGas", () => {
   it("is true for ETH and gas tokens, and for others only when sponsored on that network", () => {
     const usdt0 = tok("op", "USDT0");
     expect(canPayGas("op", tok("op", "ETH"), NONE)).toBe(true);
     expect(canPayGas("op", tok("op", "USDT"), NONE)).toBe(true);
     expect(canPayGas("op", usdt0, NONE)).toBe(false);
-    expect(canPayGas("op", usdt0, { arb: [usdt0.address!], op: [] })).toBe(false);
-    expect(canPayGas("op", usdt0, { arb: [], op: [usdt0.address!] })).toBe(true);
+    expect(canPayGas("op", usdt0, { eth: [], arb: [usdt0.address!], op: [] })).toBe(false);
+    expect(canPayGas("op", usdt0, { eth: [], arb: [], op: [usdt0.address!] })).toBe(true);
   });
 });
 
 describe("spendableAmount", () => {
   it("keeps the gas reserve back on ETH only, never below zero", () => {
     expect(spendableAmount({ network: "arb", token: tok("arb", "USDC"), amount: 5n })).toBe(5n);
-    expect(spendableAmount({ network: "arb", token: tok("arb", "ETH"), amount: ETH_GAS_RESERVE + 7n })).toBe(7n);
+    expect(spendableAmount({ network: "arb", token: tok("arb", "ETH"), amount: parseEther("0.0002") + 7n })).toBe(7n);
+    expect(spendableAmount({ network: "eth", token: tok("eth", "ETH"), amount: parseEther("0.002") + 7n })).toBe(7n);
     expect(spendableAmount({ network: "arb", token: tok("arb", "ETH"), amount: 1n })).toBe(0n);
   });
 });

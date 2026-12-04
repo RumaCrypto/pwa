@@ -15,14 +15,14 @@ import { FLAGS } from "@/lib/flags";
 import { relativeDay } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { findNetwork } from "@/lib/intents/networks";
-import { classifyBalance, ETH_GAS_RESERVE, formatTokenAmount, spendableAmount } from "@/lib/intents/own-wallet/balances";
+import { classifyOwnBalance, formatTokenAmount, spendableAmount } from "@/lib/intents/own-wallet/balances";
 import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor, listConversions, type OwnWalletConversion } from "@/lib/intents/own-wallet/conversions";
 import { historyConversions } from "@/lib/intents/own-wallet/history";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
 import { ownBalancePath, trackPath, useIntentsTokens, useSponsorship } from "@/lib/intents/own-wallet/use-conversion";
 
-/** Own-wallet deposits: "En curso" (converting, to convert, to review) and "Completados". */
+/** Own-wallet deposits: "En curso" (converting, to convert, to review, below the minimum) and "Completados". */
 export function OwnWalletHistory() {
   // FLAGS is fixed at build time, so this never changes the hook order.
   if (!FLAGS.ownWalletDeposits) return null;
@@ -34,7 +34,7 @@ function History() {
   const { t, language } = useI18n();
   const { user } = usePrivy();
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
-  const { balances } = useOwnWalletBalances(owner, { poll: false });
+  const { balances, gasPrices } = useOwnWalletBalances(owner, { poll: false });
   const { tokens } = useIntentsTokens();
   const sponsorship = useSponsorship();
   const [conversions, setConversions] = useState<OwnWalletConversion[] | null>(null);
@@ -49,10 +49,10 @@ function History() {
   const now = new Date();
   const { inProgress, completed } = historyConversions(conversions, now);
   const pending = (balances && tokens && sponsorship ? balances : [])
-    .map((balance) => ({ balance, status: classifyBalance(balance, tokens!, ETH_GAS_RESERVE, sponsorship!) }))
+    .map((balance) => ({ balance, status: classifyOwnBalance(balance, tokens!, sponsorship!, gasPrices) }))
     .filter(({ balance, status }) => {
       if (status.kind === "dust") return false;
-      if (status.kind === "review") return true;
+      if (status.kind === "review" || status.kind === "below_min") return true;
       return CONVERT_MODE === "manual" && !activeConversionFor(localStorage, balance.network, balance.token.symbol, now);
     });
 
@@ -98,14 +98,17 @@ function History() {
           <Card divided className="mb-5">
             {inProgress.map(conversionRow)}
             {pending.map(({ balance, status }) => {
-              const review = status.kind === "review";
+              const badge =
+                status.kind === "review" ? t("intents.own.history.toReview")
+                : status.kind === "below_min" ? t("intents.own.history.belowMin")
+                : t("intents.own.history.toConvert");
               return (
                 <ListRow
                   key={`${balance.network}:${balance.token.symbol}`}
                   leading={logo(balance.network)}
                   title={`${formatTokenAmount(spendableAmount(balance), balance.token.decimals)} ${balance.token.symbol}`}
                   subtitle={findNetwork(balance.network).name}
-                  trailing={<Badge variant="outline">{review ? t("intents.own.history.toReview") : t("intents.own.history.toConvert")}</Badge>}
+                  trailing={<Badge variant="outline">{badge}</Badge>}
                   onClick={() => router.push(ownBalancePath(balance.network, balance.token.symbol))}
                 />
               );
