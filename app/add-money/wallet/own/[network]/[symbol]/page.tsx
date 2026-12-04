@@ -21,7 +21,7 @@ import { canPayGas, canReturnBelowMin, classifyOwnBalance, formatTokenAmount, is
 import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
 import { buildConversionQuoteRequest } from "@/lib/intents/own-wallet/quote";
-import { paysOwnGas } from "@/lib/intents/own-wallet/gas-hold-back";
+import { paysOwnGas, receiveLabelKey } from "@/lib/intents/own-wallet/gas-hold-back";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
 import { ConversionPriceRefused, type ShownEstimate } from "@/lib/intents/own-wallet/run-conversion";
 import {
@@ -168,7 +168,7 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
 
       <Card className="mt-6 px-5 py-3">
         <DetailRow label={t("intents.own.convert.have")} value={t("intents.own.amountOn", params)} />
-        <DetailRow label={t("intents.own.convert.receive")} value={receive} emphasis />
+        <DetailRow label={t(receiveLabelKey(balance.token))} value={receive} emphasis />
       </Card>
 
       <p style={typography.body5} className="mt-3 text-text-secondary">

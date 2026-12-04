@@ -1,6 +1,7 @@
 import { FLAGS } from "@/lib/flags";
 import { findInCauses } from "@/lib/gas/gas-error";
 import { NotEnoughUsdcForGas } from "@/lib/gas/pimlico/sender";
+import type { TranslationKey } from "@/lib/i18n/translations";
 import type { OwnWalletToken } from "./config";
 
 /** The gas a send could not cover with what it left behind, or null when it failed for another reason. */
@@ -24,4 +25,13 @@ export function paysOwnGas(token: OwnWalletToken, pimlico: boolean = FLAGS.gasPi
 /** A token whose gas is sponsored: its transfer must be of the whole on-chain balance. */
 export function sendsWholeBalance(token: OwnWalletToken): boolean {
   return token.address !== null && !token.gasToken;
+}
+
+/**
+ * Label for Convertir's estimate. It quotes the whole balance, but a token paying
+ * its own gas converts less (the hold-back); sizing that needs Pimlico's estimate,
+ * which needs the wallet's 7702 signature first, so it reads "hasta".
+ */
+export function receiveLabelKey(token: OwnWalletToken, pimlico: boolean = FLAGS.gasPimlico): TranslationKey {
+  return paysOwnGas(token, pimlico) ? "intents.own.convert.receiveUpTo" : "intents.own.convert.receive";
 }

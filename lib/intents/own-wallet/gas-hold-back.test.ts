@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NotEnoughUsdcForGas } from "@/lib/gas/pimlico/sender";
 import { OWN_WALLET_TOKENS } from "./config";
-import { gasShortfall, holdBackGas, paysOwnGas } from "./gas-hold-back";
+import { gasShortfall, holdBackGas, paysOwnGas, receiveLabelKey } from "./gas-hold-back";
 
 const token = (network: "arb" | "op", symbol: string) => OWN_WALLET_TOKENS[network].find((t) => t.symbol === symbol)!;
 
@@ -20,5 +20,12 @@ describe("gas hold-back", () => {
     expect(paysOwnGas(token("op", "USDT0"), true)).toBe(false);
     expect(paysOwnGas(token("arb", "ETH"), true)).toBe(false);
     expect(paysOwnGas(token("op", "USDT"), false)).toBe(false);
+  });
+
+  it("labels the estimate an upper bound when the token pays its own gas", () => {
+    // The estimate quotes the whole balance; the hold-back sends less, and the signature-free screen can't size it.
+    expect(receiveLabelKey(token("arb", "USDC"), true)).toBe("intents.own.convert.receiveUpTo");
+    expect(receiveLabelKey(token("op", "USDT0"), true)).toBe("intents.own.convert.receive");
+    expect(receiveLabelKey(token("arb", "ETH"), true)).toBe("intents.own.convert.receive");
   });
 });

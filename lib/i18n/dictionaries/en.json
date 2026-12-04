@@ -963,6 +963,7 @@
   "intents.own.convert.body": "They're in your {network} wallet and they're yours. Convert them to USDC to use them in Ruma.",
   "intents.own.convert.have": "You have",
   "intents.own.convert.receive": "You'll receive approx.",
+  "intents.own.convert.receiveUpTo": "You'll receive up to",
   "intents.own.convert.estimating": "Calculating…",
   "intents.own.convert.estimateFailed": "We couldn't estimate it",
   "intents.own.convert.later": "You can leave them there and convert later from home.",
