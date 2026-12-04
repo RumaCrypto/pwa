@@ -4,13 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import type { Address } from "viem";
 
 import { ownWalletClient } from "@/lib/viem";
-import { readOwnWalletBalances, type GasPrices, type OwnWalletBalance } from "./balances";
+import { readGasPrices, readOwnWalletBalances, type GasPrices, type OwnWalletBalance } from "./balances";
 import { OWN_WALLET_NETWORKS } from "./config";
 
 export const POLL_MS = 5000;
 const NO_GAS_PRICES: GasPrices = {};
+// Last good gas prices, kept across screens so a failed read never starts from nothing.
+let lastGasPrices: GasPrices = {};
 
-/** Reads every network on mount, and every POLL_MS while `poll` is true. Ethereum's gas price comes along. */
+/** Reads every network on mount, and every POLL_MS while `poll` is true. Gas prices come along. */
 export function useOwnWalletBalances(
   owner: Address | undefined,
   opts: { poll: boolean },
@@ -30,12 +32,10 @@ export function useOwnWalletBalances(
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Last good read per network, so a failing poll keeps that network's balances.
     const last = new Map<string, OwnWalletBalance[]>();
-    // Ethereum's minimum follows its gas price; the last good read is kept.
-    const gasPrices: GasPrices = {};
 
     async function tick() {
       // One network failing must not hide the others' balances.
-      const [results, ethGasPrice] = await Promise.all([
+      const [results, gasPrices] = await Promise.all([
         Promise.all(
           OWN_WALLET_NETWORKS.map((network) =>
             readOwnWalletBalances(ownWalletClient(network), network, owner!).catch((err) => {
@@ -44,19 +44,14 @@ export function useOwnWalletBalances(
             }),
           ),
         ),
-        ownWalletClient("eth")
-          .getGasPrice()
-          .catch((err) => {
-            console.error("Failed to read the Ethereum gas price", err);
-            return null;
-          }),
+        readGasPrices((network) => ownWalletClient(network).getGasPrice(), lastGasPrices),
       ]);
       if (stopped) return;
       results.forEach((r, i) => {
         if (r) last.set(OWN_WALLET_NETWORKS[i], r);
       });
-      gasPrices.eth = ethGasPrice ?? gasPrices.eth ?? null;
-      if (last.size > 0) setState({ owner, balances: [...last.values()].flat(), gasPrices: { ...gasPrices } });
+      lastGasPrices = gasPrices;
+      if (last.size > 0) setState({ owner, balances: [...last.values()].flat(), gasPrices });
       if (opts.poll) timer = setTimeout(tick, POLL_MS);
     }
 

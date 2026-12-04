@@ -8,7 +8,7 @@ import { WITHDRAW_SLIPPAGE_BPS, quoteStillHolds, type WithdrawEstimate, type Wit
 import { WithdrawError } from "../withdraw-errors";
 import { spendableAmount, type OwnWalletBalance } from "./balances";
 import type { OwnWalletNetwork, OwnWalletToken } from "./config";
-import { activeConversionFor, recordLeftover, updateConversion, type OwnWalletConversion } from "./conversions";
+import { activeConversionFor, leftoverAfter, recordLeftover, updateConversion, type OwnWalletConversion } from "./conversions";
 import { executeConversion, type ConversionDeps } from "./execute";
 import { gasShortfall, holdBackGas, sendsWholeBalance } from "./gas-hold-back";
 import { buildConversionQuoteRequest } from "./quote";
@@ -80,7 +80,10 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
   const execute = deps.execute ?? executeConversion;
   const signer = await deps.signer();
   // A sponsored token must send exactly its on-chain balance (the proxy checks).
-  let amount = sendsWholeBalance(balance.token) ? await signer.readBalance() : spendableAmount(balance);
+  const onChain = sendsWholeBalance(balance.token) ? await signer.readBalance() : null;
+  // What was there before sending: caps the leftover if the read after it is stale.
+  const preSend = onChain ?? balance.amount;
+  let amount = onChain ?? spendableAmount(balance);
   for (let attempt = 0; ; attempt++) {
     if (amount <= 0n) throw new WithdrawError("balance");
     const request = buildConversionQuoteRequest({ assetId: deps.assetId, amount, owner: deps.owner, dry: false, now: deps.now() });
@@ -104,7 +107,8 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
     }
     // The funds left: what stayed (reserve, hold-back) is ours, not a new deposit. Never fails the conversion.
     try {
-      recordLeftover(deps.storage, deps.owner, balance.network, balance.token.symbol, await signer.readBalance());
+      const left = leftoverAfter(await signer.readBalance(), preSend, amount);
+      recordLeftover(deps.storage, deps.owner, balance.network, balance.token.symbol, left);
     } catch (err) {
       console.error("Could not record the conversion's leftover", err);
     }

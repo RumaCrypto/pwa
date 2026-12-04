@@ -44,7 +44,7 @@ type Sent = { hash: string; amount: bigint; to: Address; cost: NetworkCost };
 /** "Devolver": sends the whole balance of one token to an address the user pastes, on the same network. */
 function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalletToken }) {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { user } = usePrivy();
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
   const { balances } = useOwnWalletBalances(owner, { poll: false });
@@ -62,7 +62,7 @@ function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalle
   const networkName = findNetwork(network).name;
   const balance = balances?.find((b) => b.network === network && b.token.symbol === token.symbol) ?? null;
   const amount = balance ? spendableAmount(balance) : 0n;
-  const params = { network: networkName, symbol: token.symbol, amount: formatTokenAmount(amount, token.decimals) };
+  const params = { network: networkName, symbol: token.symbol, amount: formatTokenAmount(amount, token.decimals, language) };
 
   if (sent) return <Returned sent={sent} network={network} token={token} onDone={() => router.replace("/home")} />;
 
@@ -186,8 +186,8 @@ function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalle
 }
 
 function Returned({ sent, network, token, onDone }: { sent: Sent; network: OwnWalletNetwork; token: OwnWalletToken; onDone: () => void }) {
-  const { t } = useI18n();
-  const params = { network: findNetwork(network).name, symbol: token.symbol, amount: formatTokenAmount(sent.amount, token.decimals) };
+  const { t, language } = useI18n();
+  const params = { network: findNetwork(network).name, symbol: token.symbol, amount: formatTokenAmount(sent.amount, token.decimals, language) };
   const explorer = explorerTxUrl(network, sent.hash);
 
   return (

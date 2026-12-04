@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeConversionFor, getConversion, isLapsedSigning, isLeftover, listConversions, recordLeftover, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
+import { activeConversionFor, getConversion, isLapsedSigning, isLeftover, leftoverAfter, listConversions, recordLeftover, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
 import { OWN_WALLET_TOKENS } from "./config";
 
 function memoryStorage() {
@@ -101,6 +101,13 @@ describe("leftovers", () => {
     expect(isLeftover(storage, "0x2222222222222222222222222222222222222222", { ...eth, amount: 5n })).toBe(false);
     expect(isLeftover(storage, OWNER, { network: "arb", token: OWN_WALLET_TOKENS.arb[2], amount: 5n })).toBe(false);
     expect(isLeftover(storage, OWNER, { network: "eth", token: OWN_WALLET_TOKENS.eth[0], amount: 5n })).toBe(false);
+  });
+
+  it("caps the read after the send by what was there less what left", () => {
+    expect(leftoverAfter(30n, 100n, 60n)).toBe(30n);
+    expect(leftoverAfter(100n, 100n, 60n)).toBe(40n);
+    expect(leftoverAfter(5n, 100n, 100n)).toBe(0n);
+    expect(leftoverAfter(5n, 10n, 20n)).toBe(0n);
   });
 
   it("ignores a corrupt record", () => {

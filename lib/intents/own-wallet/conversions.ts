@@ -132,6 +132,12 @@ export function recordLeftover(storage: DepositStorage, owner: string, network: 
   storage.setItem(LEFTOVERS_KEY, JSON.stringify(all));
 }
 
+/** The leftover to record: the read after the send, capped by what was there less what left (a stale read). */
+export function leftoverAfter(readAfter: bigint, preSend: bigint, sent: bigint): bigint {
+  const cap = preSend > sent ? preSend - sent : 0n;
+  return readAfter < cap ? readAfter : cap;
+}
+
 /** True while a balance is no more than what our own send left; a new deposit above it is not. */
 export function isLeftover(storage: DepositStorage, owner: string, balance: { network: OwnWalletNetwork; token: { symbol: string }; amount: bigint }): boolean {
   const raw = readLeftovers(storage)[leftoverKey(owner, balance.network, balance.token.symbol)];

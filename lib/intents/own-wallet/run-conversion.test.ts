@@ -92,14 +92,21 @@ describe("runConversion", () => {
     expect(getConversion(deps.storage, DEPOSIT)?.networkCost).toBe("paid:12000");
   });
 
-  it("records what stayed after the send as a leftover, not a deposit", async () => {
-    let left = 20_000_000n;
-    const { deps } = setup({
-      signer: async () => ({ ...(await setup().deps.signer()), readBalance: async () => left, transfer: async () => { left = 30_000n; return HASH; } }),
-    });
-    await runConversion(BALANCE, deps);
-    expect(isLeftover(deps.storage, OWNER, { ...BALANCE, amount: 30_000n })).toBe(true);
-    expect(isLeftover(deps.storage, OWNER, { ...BALANCE, amount: 2_000_000n })).toBe(false);
+  it("records what stayed after the send as a leftover, capped against a stale read", async () => {
+    const eth = { network: "arb" as const, token: ETH, amount: ETH_GAS_RESERVE + 1000n };
+    // ETH paid its gas: less than the reserve stayed.
+    const { deps } = setup();
+    let left = eth.amount;
+    const signer = async () => ({ ...(await setup().deps.signer()), readBalance: async () => left, transfer: async () => ((left = ETH_GAS_RESERVE - 50n), HASH) });
+    await runConversion(eth, { ...deps, signer });
+    expect(isLeftover(deps.storage, OWNER, { ...eth, amount: ETH_GAS_RESERVE - 50n })).toBe(true);
+    expect(isLeftover(deps.storage, OWNER, { ...eth, amount: ETH_GAS_RESERVE - 49n })).toBe(false);
+
+    // A stale read still showing the whole balance records only what was there less what left.
+    const stale = setup();
+    await runConversion(BALANCE, stale.deps);
+    expect(isLeftover(stale.deps.storage, OWNER, { ...BALANCE, amount: 0n })).toBe(true);
+    expect(isLeftover(stale.deps.storage, OWNER, { ...BALANCE, amount: 1n })).toBe(false);
   });
 
   it("keeps the gas reserve back on ETH", async () => {

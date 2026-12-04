@@ -106,7 +106,7 @@ function History() {
                 <ListRow
                   key={`${balance.network}:${balance.token.symbol}`}
                   leading={logo(balance.network)}
-                  title={`${formatTokenAmount(shownAmount(balance, status), balance.token.decimals)} ${balance.token.symbol}`}
+                  title={`${formatTokenAmount(shownAmount(balance, status), balance.token.decimals, language)} ${balance.token.symbol}`}
                   subtitle={findNetwork(balance.network).name}
                   trailing={<Badge variant="outline">{badge}</Badge>}
                   onClick={() => router.push(ownBalancePath(balance.network, balance.token.symbol))}

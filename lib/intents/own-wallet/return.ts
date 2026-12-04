@@ -5,7 +5,7 @@ import { WithdrawError } from "../withdraw-errors";
 import { spendableAmount, type OwnWalletBalance } from "./balances";
 import { OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
 import { gasShortfall, holdBackGas } from "./gas-hold-back";
-import { recordLeftover } from "./conversions";
+import { leftoverAfter, recordLeftover } from "./conversions";
 import type { DepositStorage } from "../deposits";
 
 type Hex = `0x${string}`;
@@ -74,7 +74,7 @@ export async function runReturn(deps: RunReturnDeps): Promise<ReturnOutcome> {
   const fresh = await signer.readBalance();
   if (!fresh || spendableAmount(fresh) <= 0n) throw new WithdrawError("balance");
 
-  let outcome: ReturnOutcome;
+  let outcome: Extract<ReturnOutcome, { ok: true }>;
   try {
     const { hash } = await executeReturn(fresh, check.to, signer);
     outcome = { ok: true, hash, to: check.to, amount: spendableAmount(fresh) };
@@ -89,8 +89,8 @@ export async function runReturn(deps: RunReturnDeps): Promise<ReturnOutcome> {
   // What stayed is ours, not a new deposit; the return already went out, so this never fails it.
   if (deps.storage) {
     try {
-      const left = await signer.readBalance();
-      recordLeftover(deps.storage, deps.owner, deps.network, deps.token.symbol, left?.amount ?? 0n);
+      const after = (await signer.readBalance())?.amount ?? 0n;
+      recordLeftover(deps.storage, deps.owner, deps.network, deps.token.symbol, leftoverAfter(after, fresh.amount, outcome.amount));
     } catch (err) {
       console.error("Could not record the return's leftover", err);
     }

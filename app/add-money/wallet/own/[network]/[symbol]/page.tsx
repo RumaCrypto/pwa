@@ -75,13 +75,13 @@ function OwnBalance({ network, token }: { network: OwnWalletNetwork; token: OwnW
 
 function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; convertible: { assetId: string; priceUsd: number }; owner: Address }) {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { getAccessToken } = usePrivy();
   const convert = useConversion();
   const errorText = useOwnWalletErrorText();
 
   const amount = spendableAmount(balance);
-  const shown = formatTokenAmount(amount, balance.token.decimals);
+  const shown = formatTokenAmount(amount, balance.token.decimals, language);
   const params = { network: findNetwork(balance.network).name, symbol: balance.token.symbol, amount: shown };
 
   const { assetId } = convertible;
@@ -186,13 +186,13 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
  */
 function Review({ balance, canSend, belowMin }: { balance: OwnWalletBalance; canSend: boolean; belowMin?: { minUsd: number | null } }) {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const belowMinText = useBelowMinText();
   const params = {
     network: findNetwork(balance.network).name,
     symbol: balance.token.symbol,
     // Below the minimum shows everything that arrived, ETH's reserve included.
-    amount: formatTokenAmount(belowMin ? balance.amount : spendableAmount(balance), balance.token.decimals),
+    amount: formatTokenAmount(belowMin ? balance.amount : spendableAmount(balance), balance.token.decimals, language),
   };
 
   return (

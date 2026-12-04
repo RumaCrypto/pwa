@@ -1052,6 +1052,5 @@
   "intents.own.history.belowMin": "Below the minimum",
   "intents.own.highCost": "On {network} the network cost is higher: it can be several dollars.",
   "intents.own.belowMin.arrived": "{amount} {symbol} arrived",
-  "intents.own.belowMin.minFixed": "The minimum is USD {min}.",
   "intents.own.belowMin.waitCost": "On {network} the minimum depends on the network cost: you can also wait for it to drop."
 }

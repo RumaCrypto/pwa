@@ -39,7 +39,7 @@ export function OwnWalletBanner() {
 
 function Banner() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { user, getAccessToken } = usePrivy();
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
   const { balances, gasPrices } = useOwnWalletBalances(owner, { poll: false });
@@ -120,7 +120,7 @@ function Banner() {
         const params = {
           network: findNetwork(balance.network).name,
           symbol: balance.token.symbol,
-          amount: formatTokenAmount(shownAmount(balance, status), balance.token.decimals),
+          amount: formatTokenAmount(shownAmount(balance, status), balance.token.decimals, language),
         };
         const view = status.kind !== "convertible";
         const subtitle =

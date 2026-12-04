@@ -1,42 +1,65 @@
 import { erc20Abi, formatEther, formatUnits, parseEther } from "viem";
 import type { Address, PublicClient } from "viem";
+import { LOCALES, type Language } from "@/lib/i18n/languages";
 import type { IntentsToken } from "../networks";
-import { OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
+import { OWN_WALLET_NETWORKS, OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
 
-/** Below this the network cost eats the deposit. */
+/** Floor for sponsored conversions (anti-abuse) and for offering a return: under it the gas eats it. */
 export const MIN_CONVERT_USD = 1;
 
-/** Ethereum: convert only when the network cost is at most this share of the value. */
+/** Convert only when the network cost is at most this share of the value. */
 export const MAX_GAS_SHARE = 0.1;
 
 /**
- * Gas of one Ethereum conversion paid with Pimlico's ERC-20 paymaster (approve + transfer).
- * Pimlico's estimate on mainnet, 2026-12-03: 236k (USDC) and 258k (USDT), sum of limits.
+ * Gas of one conversion paid with Pimlico's ERC-20 paymaster (approve + transfer), as the
+ * sum of limits of Pimlico's estimate (2026-12-03); on the L2s preVerificationGas carries the L1 data fee.
+ * eth 236-260k, arb 258-261k, op 251-271k: rounded up, the L2s more for L1 fee swings.
  */
-export const ETH_CONVERSION_GAS_UNITS = 250_000n;
+export const CONVERSION_GAS_UNITS: Record<OwnWalletNetwork, bigint> = { eth: 250_000n, arb: 300_000n, op: 350_000n };
+
+/** Used when a network's gas price was never read: well above usual, so the minimum errs high. */
+export const FALLBACK_GAS_PRICE: Record<OwnWalletNetwork, bigint> = {
+  eth: 5_000_000_000n, // 5 gwei
+  arb: 100_000_000n, // 0.1 gwei
+  op: 10_000_000n, // 0.01 gwei
+};
 
 /** ETH kept back for gas when converting or returning ETH itself. */
 export function ethGasReserve(network: OwnWalletNetwork): bigint {
   return network === "eth" ? parseEther("0.002") : parseEther("0.0002");
 }
 
-/** The smallest value offered for conversion; Infinity on Ethereum when the cost is unknown. */
-export function minConvertUsd(network: OwnWalletNetwork, gasCostUsd: number | null): number {
-  if (network !== "eth") return MIN_CONVERT_USD;
+/** The smallest value offered for conversion: ten times its cost (USD 1 at least when sponsored); Infinity when unknown. */
+export function minConvertUsd(gasCostUsd: number | null, sponsored = false): number {
   if (gasCostUsd === null) return Infinity;
-  return Math.max(MIN_CONVERT_USD, gasCostUsd / MAX_GAS_SHARE);
+  const min = gasCostUsd / MAX_GAS_SHARE;
+  return sponsored ? Math.max(MIN_CONVERT_USD, min) : min;
 }
 
-/** One conversion's network cost in USD at `gasPrice`, priced with Aurora's ETH; null when either is missing. */
+/** Every network's gas price; a failed read keeps `last` (then the fallback, in estimateConversionGasUsd). */
+export async function readGasPrices(read: (network: OwnWalletNetwork) => Promise<bigint>, last: GasPrices): Promise<GasPrices> {
+  const prices = await Promise.all(
+    OWN_WALLET_NETWORKS.map((network) =>
+      read(network).catch((err) => {
+        console.error(`Failed to read the ${network} gas price`, err);
+        return null;
+      }),
+    ),
+  );
+  return Object.fromEntries(OWN_WALLET_NETWORKS.map((network, i) => [network, prices[i] ?? last[network] ?? null]));
+}
+
+/** One conversion's network cost in USD; a missing gas price uses the fallback. Null only without an ETH price. */
 export function estimateConversionGasUsd(
   network: OwnWalletNetwork,
   deps: { gasPrice: bigint | null | undefined; tokens: readonly IntentsToken[] },
 ): number | null {
-  if (deps.gasPrice == null) return null;
-  const native = OWN_WALLET_TOKENS[network].find((t) => t.address === null);
-  const price = native ? listedToken(network, native, deps.tokens)?.price : undefined;
+  const native = OWN_WALLET_TOKENS[network].find((t) => t.address === null)!;
+  // ETH is ETH: Ethereum's price stands in if this network's is missing.
+  const price = listedToken(network, native, deps.tokens)?.price ?? listedToken("eth", OWN_WALLET_TOKENS.eth.find((t) => t.address === null)!, deps.tokens)?.price;
   if (!price || !Number.isFinite(price)) return null;
-  return Number(formatEther(deps.gasPrice * ETH_CONVERSION_GAS_UNITS)) * price;
+  const gasPrice = deps.gasPrice ?? FALLBACK_GAS_PRICE[network];
+  return Number(formatEther(gasPrice * CONVERSION_GAS_UNITS[network])) * price;
 }
 
 export interface OwnWalletBalance {
@@ -57,9 +80,9 @@ export function canPayGas(network: OwnWalletNetwork, token: OwnWalletToken, spon
 export type BalanceStatus =
   | { kind: "convertible"; assetId: string; priceUsd: number }
   | { kind: "review" }
-  /** Over USD 1 but under the network's minimum; minUsd null when the cost could not be estimated. Can be returned. */
-  | { kind: "below_min"; minUsd: number | null }
-  /** Under USD 1 (or ETH under its gas reserve): still shown, but neither converted nor returned. */
+  /** Under the network's minimum; minUsd null when the cost is unknown. Returned only from USD 1 (`canReturn`). */
+  | { kind: "below_min"; minUsd: number | null; canReturn: boolean }
+  /** ETH under its gas reserve, or a tiny balance we could not convert anyway: shown, nothing offered. */
   | { kind: "dust"; minUsd: number | null };
 
 /** Shown as "below the minimum": arrived, but not offered for conversion. */
@@ -90,7 +113,7 @@ export function heldBelowMin(
 
 /** Returning is offered only from USD 1: under it the gas would eat it. */
 export function canReturnBelowMin(status: BalanceStatus): boolean {
-  return status.kind === "below_min";
+  return status.kind === "below_min" && status.canReturn;
 }
 
 /** What the user sees: the whole balance when below the minimum (even ETH under its reserve), else what can leave. */
@@ -98,7 +121,7 @@ export function shownAmount(balance: OwnWalletBalance, status: BalanceStatus): b
   return isBelowMin(status) ? balance.amount : spendableAmount(balance);
 }
 
-/** Gas price read per network with the balances (Ethereum only). */
+/** Gas price read per network with the balances; null when never read. */
 export type GasPrices = Partial<Record<OwnWalletNetwork, bigint | null>>;
 
 /** One multicall for the ERC-20s plus getBalance for ETH; zero balances are dropped. */
@@ -143,37 +166,51 @@ export function spendableAmount(balance: OwnWalletBalance, reserve: bigint = eth
   return spendable > 0n ? spendable : 0n;
 }
 
-/** For display: at most `maxFraction` decimals, rounded down, no trailing zeros. */
-export function formatTokenAmount(amount: bigint, decimals: number, maxFraction = 6): string {
+/**
+ * For display: at most 6 decimals, rounded down. Without `language`, plain ("0.2", for logs and errors);
+ * with it, the locale's separators and at least 2 decimals (es: "0,20").
+ */
+export function formatTokenAmount(amount: bigint, decimals: number, language?: Language): string {
   const [whole, fraction = ""] = formatUnits(amount, decimals).split(".");
-  const cut = fraction.slice(0, maxFraction).replace(/0+$/, "");
-  return cut ? `${whole}.${cut}` : whole;
+  const cut = fraction.slice(0, 6).replace(/0+$/, "");
+  if (!language) return cut ? `${whole}.${cut}` : whole;
+  const format = new Intl.NumberFormat(LOCALES[language], { useGrouping: true });
+  const separator = format.formatToParts(1.1).find((part) => part.type === "decimal")?.value ?? ".";
+  return `${format.format(BigInt(whole))}${separator}${cut.padEnd(2, "0")}`;
 }
 
-/** `gasCostUsd` only matters on Ethereum: see minConvertUsd. */
+/** A USD minimum for display, rounded up to the cent, in the locale (es: "0,50"). */
+export function formatMinUsd(minUsd: number, language: Language): string {
+  return new Intl.NumberFormat(LOCALES[language], { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.ceil(minUsd * 100 - 1e-9) / 100);
+}
+
+/** `gasCostUsd`: one conversion's network cost (see estimateConversionGasUsd); null never offers to convert. */
 export function classifyBalance(
   balance: OwnWalletBalance,
   tokens: readonly IntentsToken[],
   reserve: bigint,
   sponsorship: Sponsorship,
-  gasCostUsd: number | null = null,
+  gasCostUsd: number | null,
 ): BalanceStatus {
   const { token } = balance;
   const listed = listedToken(balance.network, token, tokens);
-  const min = minConvertUsd(balance.network, gasCostUsd);
+  const sponsored = token.address !== null && !token.gasToken;
+  const min = minConvertUsd(gasCostUsd, sponsored);
   const minUsd = Number.isFinite(min) ? min : null;
   const spendable = token.address === null ? balance.amount - reserve : balance.amount;
   if (spendable <= 0n) return { kind: "dust", minUsd };
-  // Stablecoins are worth $1 even when Aurora does not list them, so small ones are still dust.
+  // Stablecoins are worth $1 even when Aurora does not list them.
   const price = listed?.price ?? (token.address === null ? undefined : 1);
   const valueUsd = price === undefined ? undefined : Number(formatUnits(spendable, token.decimals)) * price;
-  if (valueUsd !== undefined && valueUsd < MIN_CONVERT_USD) return { kind: "dust", minUsd };
-  if (!listed || !canPayGas(balance.network, token, sponsorship)) return { kind: "review" };
-  if (valueUsd! < min) return { kind: "below_min", minUsd };
+  if (!listed || !canPayGas(balance.network, token, sponsorship)) {
+    // Too small to return either: shown, but never "Por revisar".
+    return valueUsd !== undefined && valueUsd < MIN_CONVERT_USD ? { kind: "dust", minUsd } : { kind: "review" };
+  }
+  if (valueUsd! < min) return { kind: "below_min", minUsd, canReturn: valueUsd! >= MIN_CONVERT_USD };
   return { kind: "convertible", assetId: listed.assetId, priceUsd: listed.price };
 }
 
-/** classifyBalance with the network's reserve and today's Ethereum cost. */
+/** classifyBalance with the network's reserve and today's cost there. */
 export function classifyOwnBalance(
   balance: OwnWalletBalance,
   tokens: readonly IntentsToken[],

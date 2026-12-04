@@ -207,19 +207,19 @@ export function useOwnWalletErrorText(): (
   token: OwnWalletToken,
   fallback?: TranslationKey,
 ) => string {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   return useCallback(
     (err: unknown, network: OwnWalletNetwork, token: OwnWalletToken, fallback: TranslationKey = "intents.errors.generic") => {
       const params = { network: findNetwork(network).name, symbol: token.symbol };
       if (err instanceof WithdrawError && err.code === "unconfirmed") return t("intents.own.track.unconfirmed");
       const short = gasShortfall(err);
-      if (short !== null) return t("intents.own.errors.notEnoughGas", { ...params, amount: formatTokenAmount(short, token.decimals) });
+      if (short !== null) return t("intents.own.errors.notEnoughGas", { ...params, amount: formatTokenAmount(short, token.decimals, language) });
       if (isUncoveredGas(err)) return t("gas.notCovered");
       const key = ownWalletErrorKey(err);
       if (key) return t(key, params);
       if (err instanceof IntentsApiError) return err.message;
       return t(fallback);
     },
-    [t],
+    [t, language],
   );
 }

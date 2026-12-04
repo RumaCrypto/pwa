@@ -110,12 +110,18 @@ describe("runReturn", () => {
   }
   const short = () => new Error("wrapped", { cause: new NotEnoughUsdcForGas(100_000n) });
 
-  it("records the balance left after the return as a leftover", async () => {
-    const data = new Map<string, string>();
-    const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+  it("records the balance left after the return, capped against a stale read", async () => {
+    const memory = () => {
+      const data = new Map<string, string>();
+      return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    };
+    // Held back 120_000 for gas, which took 20_000: 100_000 stayed.
+    const storage = memory();
     let amount = 10_000_000n;
+    let calls = 0;
     const transfer = vi.fn(async () => {
-      amount = 40_000n;
+      if (calls++ === 0) throw short();
+      amount = 100_000n;
       return HASH;
     });
     const { deps } = setup({
@@ -123,8 +129,13 @@ describe("runReturn", () => {
       signer: vi.fn(async () => ({ transfer, waitForReceipt: async () => ({ status: "success" as const }), readBalance: async () => ({ ...fresh, amount }) })),
     });
     await runReturn(deps);
-    expect(isLeftover(storage, owner, { ...fresh, amount: 40_000n })).toBe(true);
-    expect(isLeftover(storage, owner, { ...fresh, amount: 40_001n })).toBe(false);
+    expect(isLeftover(storage, owner, { ...fresh, amount: 100_000n })).toBe(true);
+    expect(isLeftover(storage, owner, { ...fresh, amount: 100_001n })).toBe(false);
+
+    // The whole balance left, but the read after still shows it: nothing is recorded as ours.
+    const staleStorage = memory();
+    await runReturn(setup({ storage: staleStorage }).deps);
+    expect(isLeftover(staleStorage, owner, { ...fresh, amount: 1n })).toBe(false);
   });
 
   it("sends the whole fresh balance to the validated address", async () => {

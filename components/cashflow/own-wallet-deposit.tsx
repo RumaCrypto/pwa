@@ -41,7 +41,7 @@ import {
  */
 export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWalletNetwork } }) {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { user } = usePrivy();
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
 
@@ -186,7 +186,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
             {starting
               ? t("intents.own.address.starting")
               : shown
-                ? t("intents.own.belowMin.arrived", { amount: formatTokenAmount(shown.balance.amount, shown.balance.token.decimals), symbol: shown.balance.token.symbol })
+                ? t("intents.own.belowMin.arrived", { amount: formatTokenAmount(shown.balance.amount, shown.balance.token.decimals, language), symbol: shown.balance.token.symbol })
                 : arrived
                 ? t("intents.own.address.arrived", { symbol: arrived.token.symbol })
                 : t("intents.own.address.waiting")}
