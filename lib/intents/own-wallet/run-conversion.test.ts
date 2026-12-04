@@ -151,6 +151,18 @@ describe("runConversion", () => {
     expect(execute).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps and logs the shortfall when holding back the gas leaves nothing to send", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { deps } = setup();
+    const short = new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(20_000_000n) });
+    const execute = vi.fn().mockRejectedValue(short);
+    await expect(runConversion(BALANCE, { ...deps, execute })).rejects.toMatchObject({ code: "balance", cause: short });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0]).toContain(short);
+    log.mockRestore();
+  });
+
   it("does not retry other failures", async () => {
     const { deps } = setup();
     const execute = vi.fn().mockRejectedValue(new WithdrawError("rejected"));

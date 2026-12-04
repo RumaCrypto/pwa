@@ -83,8 +83,13 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
   // What was there before sending: caps the leftover if the read after it is stale.
   const preSend = onChain ?? balance.amount;
   let amount = onChain ?? spendableAmount(balance);
+  // The gas shortfall that lowered `amount`, kept as the cause if nothing is left to send.
+  let shortfall: unknown;
   for (let attempt = 0; ; attempt++) {
-    if (amount <= 0n) throw new WithdrawError("balance");
+    if (amount <= 0n) {
+      if (shortfall !== undefined) console.error("Nothing left to convert after holding back the gas", shortfall);
+      throw new WithdrawError("balance", undefined, shortfall === undefined ? undefined : { cause: shortfall });
+    }
     const request = buildConversionQuoteRequest({ assetId: deps.assetId, amount, owner: deps.owner, dry: false, now: deps.now() });
     const quote = await deps.quote(request);
     const refusal = quoteRefusal(quote, balance.token, deps.priceUsd, deps.shown);
@@ -96,6 +101,7 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
       const short = gasShortfall(err);
       if (short !== null && attempt === 0) {
         amount = holdBackGas(amount, short);
+        shortfall = err;
         continue;
       }
       if (err instanceof WithdrawError && err.code === "busy") {

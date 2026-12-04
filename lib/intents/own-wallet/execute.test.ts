@@ -138,4 +138,29 @@ describe("executeConversion", () => {
     expect(getConversion(deps.storage, DEPOSIT)?.transferTxHash).toBe(HASH);
     err.mockRestore();
   });
+
+  it("keeps and logs the original error of every failure it maps", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cases: [string, Error, Partial<ConversionDeps>][] = [
+      ["reverted", Object.assign(new Error("wrong chain"), { name: "ChainMismatchError" }), {}],
+      ["rejected", Object.assign(new Error("no"), { name: "UserRejectedRequestError" }), {}],
+      ["gas", Object.assign(new Error("x"), { name: "InsufficientFundsError" }), {}],
+      ["unconfirmed", new Error("timeout"), {}],
+    ];
+    for (const [code, cause] of cases) {
+      log.mockClear();
+      const deps = setup({ transfer: vi.fn(async () => { throw cause; }) });
+      const err = await executeConversion(input(), deps).catch((e) => e);
+      expect(err).toMatchObject({ code, cause });
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]).toContain(cause);
+    }
+
+    log.mockClear();
+    const noReceipt = new Error("rpc");
+    const deps = setup({ waitForReceipt: vi.fn(async () => { throw noReceipt; }) });
+    await expect(executeConversion(input(), deps)).rejects.toMatchObject({ code: "unconfirmed", cause: noReceipt });
+    expect(log).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
 });
