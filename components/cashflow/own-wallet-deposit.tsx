@@ -18,7 +18,17 @@ import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { Network } from "@/lib/intents/networks";
-import { canReturnBelowMin, classifyOwnBalance, formatTokenAmount, heldBelowMin, isBelowMin, type BalanceStatus, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import {
+  canReturnBelowMin,
+  classifyOwnBalance,
+  formatTokenAmount,
+  heldBelowMin,
+  heldConvertible,
+  isBelowMin,
+  shownAmount,
+  type BalanceStatus,
+  type OwnWalletBalance,
+} from "@/lib/intents/own-wallet/balances";
 import { CONVERT_MODE, OWN_WALLET_TOKENS, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { arrivals, claimAutoAttempt } from "@/lib/intents/own-wallet/run-conversion";
 import { isLeftover } from "@/lib/intents/own-wallet/conversions";
@@ -126,12 +136,13 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
   };
 
   const params = { network: network.name };
-  // An arrival wins; else a balance already under the minimum (the baseline stays, so top-ups still arrive).
-  const shown =
-    small ??
-    (initial && tokens && sponsorship && owner
-      ? heldBelowMin(initial, network.id, (b) => classifyOwnBalance(b, tokens, sponsorship, gasPrices), (b) => isLeftover(localStorage, owner, b))
-      : null);
+  // What was there on open (the baseline stays, so top-ups still arrive): a convertible balance is offered, else one under the minimum shown.
+  const classifyHere = (b: OwnWalletBalance) => classifyOwnBalance(b, tokens!, sponsorship!, gasPrices);
+  const ours = (b: OwnWalletBalance) => isLeftover(localStorage, owner!, b);
+  const canClassify = initial && tokens && sponsorship && owner;
+  // An arrival wins over both.
+  const held = !small && canClassify ? heldConvertible(initial, network.id, classifyHere, ours) : null;
+  const shown = small ?? (canClassify && !held ? heldBelowMin(initial, network.id, classifyHere, ours) : null);
 
   return (
     <Screen
@@ -187,6 +198,8 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
               ? t("intents.own.address.starting")
               : shown
                 ? t("intents.own.belowMin.arrived", { amount: formatTokenAmount(shown.balance.amount, shown.balance.token.decimals, language), symbol: shown.balance.token.symbol })
+                : held
+                ? t("intents.own.belowMin.arrived", { amount: formatTokenAmount(shownAmount(held.balance, held.status), held.balance.token.decimals, language), symbol: held.balance.token.symbol })
                 : arrived
                 ? t("intents.own.address.arrived", { symbol: arrived.token.symbol })
                 : t("intents.own.address.waiting")}
@@ -205,6 +218,20 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
                   {t("intents.own.review.return")}
                 </button>
               )}
+            </Callout>
+          )}
+
+          {held && !starting && (
+            <Callout className="mt-4">
+              {t("intents.own.convert.body", params)}
+              <button
+                type="button"
+                style={typography.body4}
+                className="mt-2 block text-primary"
+                onClick={() => router.push(ownBalancePath(network.id, held.balance.token.symbol))}
+              >
+                {t("intents.own.convert.confirm")}
+              </button>
             </Callout>
           )}
 

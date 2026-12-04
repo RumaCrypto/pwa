@@ -18,6 +18,7 @@ import {
   formatMinUsd,
   formatTokenAmount,
   heldBelowMin,
+  heldConvertible,
   isBelowMin,
   minConvertUsd,
   readGasPrices,
@@ -262,6 +263,18 @@ describe("below the minimum is shown, never hidden", () => {
     expect(heldBelowMin([big, small], "op", classify, () => false)).toBeNull();
     expect(heldBelowMin([big, small], "arb", classify, (b) => b === small)).toBeNull();
     expect(heldBelowMin([big], "arb", classify, () => false)).toBeNull();
+  });
+
+  it("finds a convertible balance already there on this network, skipping our leftovers", () => {
+    // 0.20 USDC on Arbitrum is convertible at today's cost: the screen used to say "waiting".
+    const convertible = { kind: "convertible" as const, assetId: "x", priceUsd: 1 };
+    const held = bal("arb", "USDC", 200_000n);
+    const small = bal("arb", "USDT0", 1_000n);
+    const classify = (b: OwnWalletBalance) => (b === small ? ({ kind: "below_min", minUsd: 0.1, canReturn: false } as const) : convertible);
+    expect(heldConvertible([small, held], "arb", classify, () => false)).toEqual({ balance: held, status: convertible });
+    expect(heldConvertible([small, held], "op", classify, () => false)).toBeNull();
+    expect(heldConvertible([small, held], "arb", classify, (b) => b === held)).toBeNull();
+    expect(heldConvertible([small], "arb", classify, () => false)).toBeNull();
   });
 
   it("keeps review and convert rows as they were", () => {
