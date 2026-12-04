@@ -1,7 +1,7 @@
 import { erc20Abi, hexToBigInt, http, maxUint256, toHex, type Address, type Chain, type Hex, type PublicClient, type SignedAuthorization, type Transport } from "viem";
 import { UserOperationReceiptNotFoundError, createBundlerClient, createPaymasterClient, toSimple7702SmartAccount } from "viem/account-abstraction";
 import type { RpcTransaction } from "../client";
-import { maxCostInToken, parseTokenQuote, treasuryOf, usdcPaidTo, usdcTransferredBy, withPaymasterApproval, type TokenQuote } from "./erc20";
+import { maxCostInToken, parseTokenQuote, treasuryOf, usdcPaidTo, usdcTransferredBy, withPaymasterApproval, withTransferAmount, type TokenQuote } from "./erc20";
 import type { GasMode } from "./gas-mode";
 import { DELEGATED_TO_SIMPLE_7702, ENTRY_POINT_08, SIMPLE_7702_IMPLEMENTATION, callGasLimitFor, type AaCall } from "./policy";
 
@@ -171,9 +171,10 @@ async function prepareErc20<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: 
     try {
       estimated = await deps.prepare(withPaymasterApproval([call], { token, paymaster: quote.paymaster, amount: maxUint256, allowance: 0n, resetFirst: deps.resetApproval }));
     } catch (error) {
-      // A wallet that cannot pay fails the simulation itself, so judge its USDC by an upper bound instead.
-      const bound = ((FALLBACK_CALL_GAS + quote.postOpGas) * (await deps.maxFeePerGas()) * quote.exchangeRate) / 10n ** 18n;
-      if ((await left()) < bound) throw new NotEnoughUsdcForGas(bound);
+      // A wallet that cannot pay fails the simulation itself: price the same send of one unit,
+      // which leaves gas as a hold-back would. The upper bound only if that fails too.
+      const needed = (await probeCost(deps, call, quote)) ?? ((FALLBACK_CALL_GAS + quote.postOpGas) * (await deps.maxFeePerGas()) * quote.exchangeRate) / 10n ** 18n;
+      if ((await left()) < needed) throw new NotEnoughUsdcForGas(needed);
       throw refusal(error, "USDC gas estimate failed");
     }
 
@@ -204,6 +205,18 @@ async function prepareErc20<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: 
   } catch (error) {
     if (error instanceof NotEnoughUsdcForGas) throw error;
     throw refusal(error, "USDC gas failed");
+  }
+}
+
+/** What `call` costs in gas when it sends one unit of the token, or null when that cannot be estimated. */
+async function probeCost<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: AaCall, quote: TokenQuote): Promise<bigint | null> {
+  const probe = withTransferAmount(call, deps.token, 1n);
+  if (!probe) return null;
+  try {
+    const op = await deps.prepare(withPaymasterApproval([probe], { token: deps.token, paymaster: quote.paymaster, amount: maxUint256, allowance: 0n, resetFirst: deps.resetApproval }));
+    return maxCostInToken({ ...op, callGasLimit: callGasLimitFor(op.callGasLimit, [call], deps.diamond) }, quote);
+  } catch {
+    return null;
   }
 }
 

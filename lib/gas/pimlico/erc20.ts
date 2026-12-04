@@ -78,6 +78,18 @@ export function usdcTransferredBy(calls: AaCall[], token: Address): bigint {
   return total;
 }
 
+/** `call` with its `transfer` of `token` set to `amount`; null when it is no such transfer. */
+export function withTransferAmount(call: AaCall, token: Address, amount: bigint): AaCall | null {
+  if (call.to.toLowerCase() !== token.toLowerCase()) return null;
+  try {
+    const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: call.data });
+    if (functionName !== "transfer") return null;
+    return { ...call, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [args[0], amount] }) };
+  } catch {
+    return null;
+  }
+}
+
 /** Pimlico's ERC-20 paymasterData: mode byte, flags byte, then fixed fields; the treasury is bytes 98..117. */
 const TREASURY_OFFSET = 98;
 const TREASURY_END = 118;

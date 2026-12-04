@@ -3,6 +3,7 @@ import { RpcRequestError, decodeFunctionData, encodeEventTopics, encodeFunctionD
 import { base, optimism } from "viem/chains";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import type { GasMode } from "./gas-mode";
+import { usdcTransferredBy } from "./erc20";
 import type { AaCall } from "./policy";
 import {
   NotEnoughUsdcForGas,
@@ -238,7 +239,37 @@ describe("prepareGasOperation", () => {
     const error = await prepareGasOperation(deps, transfer(1_000_000n)).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NotEnoughUsdcForGas);
     expect((error as NotEnoughUsdcForGas).neededUsdc).toBe(((3_000_000n + 30_000n) * 5_000_000n * 3_000_000_000n) / 10n ** 18n);
-    expect(deps.prepare).toHaveBeenCalledTimes(1);
+    // The whole send, then the probe that could not be estimated either.
+    expect(deps.prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for the real cost, not the 3M-gas bound, when the whole balance cannot pay", async () => {
+    // Arbitrum, 0.20 USDC: the whole-balance send fails simulation (AA50). The bound
+    // asked 0.1286 USDC and left 0.0457 to convert, under Aurora's quote floor.
+    const { deps } = fakeDeps({ modes: ["erc20"], balance: vi.fn(async () => 1_000_000n) });
+    const echo = deps.prepare;
+    deps.prepare = vi.fn(async (calls: AaCall[], limits?: GasLimits) => {
+      const sent = usdcTransferredBy(calls, USDC_ADDRESS_BASE);
+      if (sent === 1_000_000n) throw new Error("AA50 postOp reverted");
+      return echo(calls, limits);
+    });
+    const error = await prepareGasOperation(deps, transfer(1_000_000n)).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NotEnoughUsdcForGas);
+    // The same limits as an operation that can pay (see "leaves too little USDC" above).
+    expect((error as NotEnoughUsdcForGas).neededUsdc).toBe((390_000n * 10_000_000n * 3_000_000_000n) / 10n ** 18n);
+  });
+
+  it("calls a failed erc20 estimate a refusal when a send that can pay estimates fine and the balance covers it", async () => {
+    const cause = new Error("UserOperation reverted during simulation");
+    const { deps } = fakeDeps({ modes: ["erc20"] });
+    const echo = deps.prepare;
+    deps.prepare = vi.fn(async (calls: AaCall[], limits?: GasLimits) => {
+      if (usdcTransferredBy(calls, USDC_ADDRESS_BASE) === 1_000_000n) throw cause;
+      return echo(calls, limits);
+    });
+    const error = await prepareGasOperation(deps, transfer(1_000_000n)).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SponsorshipRefused);
+    expect((error as Error).cause).toBe(cause);
   });
 
   it("calls a failed erc20 estimate a refusal when the balance covers the gas", async () => {
