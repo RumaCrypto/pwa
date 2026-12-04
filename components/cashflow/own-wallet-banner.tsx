@@ -13,7 +13,7 @@ import { NetworkLogo } from "@/components/ui/network-logos";
 import { FLAGS } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { findNetwork } from "@/lib/intents/networks";
-import { classifyOwnBalance, formatTokenAmount, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { balanceRow, classifyOwnBalance, formatTokenAmount, isBelowMin, shownAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
 import { claimAutoAttempt, wasAutoAttempted } from "@/lib/intents/own-wallet/run-conversion";
@@ -68,8 +68,8 @@ function Banner() {
       ? balances
           .map((balance) => ({ balance, status: classifyOwnBalance(balance, tokens, sponsorship, gasPrices) }))
           .filter(({ balance, status }) => {
-            if (status.kind === "dust") return false;
-            if (status.kind === "review" || status.kind === "below_min") return true;
+            // Every balance that arrived is shown; below the minimum only to inform.
+            if (balanceRow(status) !== "convert") return true;
             if (starting.has(keyOf(balance))) return false;
             if (activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date())) return false;
             // Auto shows a convertible balance only after its attempt failed, so the user can retry.
@@ -80,7 +80,7 @@ function Banner() {
   useEffect(() => {
     if (CONVERT_MODE !== "auto" || !balances || !tokens || !sponsorship || !settled) return;
     for (const balance of balances) {
-      // Never below_min: auto converts only what is worth converting today.
+      // Never below the minimum: auto converts only what is worth converting today.
       const status = classifyOwnBalance(balance, tokens, sponsorship, gasPrices);
       if (status.kind !== "convertible") continue;
       if (activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date())) continue;
@@ -118,12 +118,12 @@ function Banner() {
         const params = {
           network: findNetwork(balance.network).name,
           symbol: balance.token.symbol,
-          amount: formatTokenAmount(spendableAmount(balance), balance.token.decimals),
+          amount: formatTokenAmount(shownAmount(balance, status), balance.token.decimals),
         };
         const view = status.kind !== "convertible";
         const subtitle =
           status.kind === "review" ? t("intents.own.banner.review")
-          : status.kind === "below_min" ? t("intents.own.banner.belowMin")
+          : isBelowMin(status) ? t("intents.own.banner.belowMin")
           : t("intents.own.banner.convertible");
         return (
           <ListRow

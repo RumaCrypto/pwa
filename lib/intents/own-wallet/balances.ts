@@ -57,9 +57,31 @@ export function canPayGas(network: OwnWalletNetwork, token: OwnWalletToken, spon
 export type BalanceStatus =
   | { kind: "convertible"; assetId: string; priceUsd: number }
   | { kind: "review" }
-  /** Over USD 1 but under the network's minimum; minUsd null when the cost could not be estimated. */
+  /** Over USD 1 but under the network's minimum; minUsd null when the cost could not be estimated. Can be returned. */
   | { kind: "below_min"; minUsd: number | null }
-  | { kind: "dust" };
+  /** Under USD 1 (or ETH under its gas reserve): still shown, but neither converted nor returned. */
+  | { kind: "dust"; minUsd: number | null };
+
+/** Shown as "below the minimum": arrived, but not offered for conversion. */
+export function isBelowMin(status: BalanceStatus): status is Extract<BalanceStatus, { kind: "below_min" | "dust" }> {
+  return status.kind === "below_min" || status.kind === "dust";
+}
+
+/** How a balance is listed (banner, history): every status has a row; below the minimum only informs. */
+export function balanceRow(status: BalanceStatus): "convert" | "review" | "below_min" {
+  if (status.kind === "convertible") return "convert";
+  return status.kind === "review" ? "review" : "below_min";
+}
+
+/** Returning is offered only from USD 1: under it the gas would eat it. */
+export function canReturnBelowMin(status: BalanceStatus): boolean {
+  return status.kind === "below_min";
+}
+
+/** What the user sees: the whole balance when below the minimum (even ETH under its reserve), else what can leave. */
+export function shownAmount(balance: OwnWalletBalance, status: BalanceStatus): bigint {
+  return isBelowMin(status) ? balance.amount : spendableAmount(balance);
+}
 
 /** Gas price read per network with the balances (Ethereum only). */
 export type GasPrices = Partial<Record<OwnWalletNetwork, bigint | null>>;
@@ -123,15 +145,16 @@ export function classifyBalance(
 ): BalanceStatus {
   const { token } = balance;
   const listed = listedToken(balance.network, token, tokens);
+  const min = minConvertUsd(balance.network, gasCostUsd);
+  const minUsd = Number.isFinite(min) ? min : null;
   const spendable = token.address === null ? balance.amount - reserve : balance.amount;
-  if (spendable <= 0n) return { kind: "dust" };
+  if (spendable <= 0n) return { kind: "dust", minUsd };
   // Stablecoins are worth $1 even when Aurora does not list them, so small ones are still dust.
   const price = listed?.price ?? (token.address === null ? undefined : 1);
   const valueUsd = price === undefined ? undefined : Number(formatUnits(spendable, token.decimals)) * price;
-  if (valueUsd !== undefined && valueUsd < MIN_CONVERT_USD) return { kind: "dust" };
+  if (valueUsd !== undefined && valueUsd < MIN_CONVERT_USD) return { kind: "dust", minUsd };
   if (!listed || !canPayGas(balance.network, token, sponsorship)) return { kind: "review" };
-  const min = minConvertUsd(balance.network, gasCostUsd);
-  if (valueUsd! < min) return { kind: "below_min", minUsd: Number.isFinite(min) ? min : null };
+  if (valueUsd! < min) return { kind: "below_min", minUsd };
   return { kind: "convertible", assetId: listed.assetId, priceUsd: listed.price };
 }
 

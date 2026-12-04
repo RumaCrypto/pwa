@@ -15,7 +15,7 @@ import { FLAGS } from "@/lib/flags";
 import { relativeDay } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { findNetwork } from "@/lib/intents/networks";
-import { classifyOwnBalance, formatTokenAmount, spendableAmount } from "@/lib/intents/own-wallet/balances";
+import { balanceRow, classifyOwnBalance, formatTokenAmount, isBelowMin, shownAmount } from "@/lib/intents/own-wallet/balances";
 import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor, listConversions, type OwnWalletConversion } from "@/lib/intents/own-wallet/conversions";
 import { historyConversions } from "@/lib/intents/own-wallet/history";
@@ -51,8 +51,8 @@ function History() {
   const pending = (balances && tokens && sponsorship ? balances : [])
     .map((balance) => ({ balance, status: classifyOwnBalance(balance, tokens!, sponsorship!, gasPrices) }))
     .filter(({ balance, status }) => {
-      if (status.kind === "dust") return false;
-      if (status.kind === "review" || status.kind === "below_min") return true;
+      // Every balance that arrived is listed; below the minimum only to inform.
+      if (balanceRow(status) !== "convert") return true;
       return CONVERT_MODE === "manual" && !activeConversionFor(localStorage, balance.network, balance.token.symbol, now);
     });
 
@@ -100,13 +100,13 @@ function History() {
             {pending.map(({ balance, status }) => {
               const badge =
                 status.kind === "review" ? t("intents.own.history.toReview")
-                : status.kind === "below_min" ? t("intents.own.history.belowMin")
+                : isBelowMin(status) ? t("intents.own.history.belowMin")
                 : t("intents.own.history.toConvert");
               return (
                 <ListRow
                   key={`${balance.network}:${balance.token.symbol}`}
                   leading={logo(balance.network)}
-                  title={`${formatTokenAmount(spendableAmount(balance), balance.token.decimals)} ${balance.token.symbol}`}
+                  title={`${formatTokenAmount(shownAmount(balance, status), balance.token.decimals)} ${balance.token.symbol}`}
                   subtitle={findNetwork(balance.network).name}
                   trailing={<Badge variant="outline">{badge}</Badge>}
                   onClick={() => router.push(ownBalancePath(balance.network, balance.token.symbol))}

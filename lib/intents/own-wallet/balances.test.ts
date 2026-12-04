@@ -4,14 +4,18 @@ import type { Address } from "viem";
 import type { IntentsToken } from "../networks";
 import {
   ETH_CONVERSION_GAS_UNITS,
+  balanceRow,
   canPayGas,
+  canReturnBelowMin,
   classifyBalance,
   classifyOwnBalance,
   estimateConversionGasUsd,
   ethGasReserve,
   formatTokenAmount,
+  isBelowMin,
   minConvertUsd,
   readOwnWalletBalances,
+  shownAmount,
   spendableAmount,
   type OwnWalletBalance,
   type Sponsorship,
@@ -74,7 +78,7 @@ describe("classifyBalance", () => {
     expect(classifyBalance(bal("op", "USDT0", 5_000_000n), opUsdt0, reserve, NONE)).toEqual({ kind: "review" });
   });
   it("keeps an unsponsored token's dust as dust", () => {
-    expect(classifyBalance(bal("op", "USDT0", 300_000n), opUsdt0, reserve, NONE)).toEqual({ kind: "dust" });
+    expect(classifyBalance(bal("op", "USDT0", 300_000n), opUsdt0, reserve, NONE)).toMatchObject({ kind: "dust" });
   });
   it("is convertible when Aurora lists it, matched by contract", () => {
     expect(classifyBalance(bal("arb", "USDT0", 50_000_000n), aurora, reserve, NONE)).toEqual({ kind: "convertible", assetId: "usdt0-arb", priceUsd: 1 });
@@ -83,17 +87,17 @@ describe("classifyBalance", () => {
     expect(classifyBalance(bal("op", "USDT", 80_000_000n), aurora, reserve, NONE)).toEqual({ kind: "review" });
   });
   it("is dust, not review, for a tiny unlisted stablecoin balance", () => {
-    expect(classifyBalance(bal("op", "USDT", 300_000n), aurora, reserve, NONE)).toEqual({ kind: "dust" });
+    expect(classifyBalance(bal("op", "USDT", 300_000n), aurora, reserve, NONE)).toMatchObject({ kind: "dust" });
   });
   it("treats unlisted ETH as dust under the reserve and review above it", () => {
-    expect(classifyBalance(bal("op", "ETH", parseEther("0.0004")), aurora, reserve, NONE)).toEqual({ kind: "dust" });
+    expect(classifyBalance(bal("op", "ETH", parseEther("0.0004")), aurora, reserve, NONE)).toMatchObject({ kind: "dust" });
     expect(classifyBalance(bal("op", "ETH", parseEther("0.01")), aurora, reserve, NONE)).toEqual({ kind: "review" });
   });
   it("is dust below the minimum", () => {
-    expect(classifyBalance(bal("op", "USDC", 300_000n), aurora, reserve, NONE)).toEqual({ kind: "dust" });
+    expect(classifyBalance(bal("op", "USDC", 300_000n), aurora, reserve, NONE)).toMatchObject({ kind: "dust" });
   });
   it("subtracts the gas reserve from ETH before valuing", () => {
-    expect(classifyBalance(bal("arb", "ETH", parseEther("0.0004")), aurora, reserve, NONE)).toEqual({ kind: "dust" });
+    expect(classifyBalance(bal("arb", "ETH", parseEther("0.0004")), aurora, reserve, NONE)).toMatchObject({ kind: "dust" });
     expect(classifyBalance(bal("arb", "ETH", parseEther("0.01")), aurora, reserve, NONE)).toMatchObject({ kind: "convertible", assetId: "eth-arb" });
   });
 });
@@ -139,7 +143,7 @@ describe("classifyBalance on Ethereum", () => {
   it("is below the minimum under ten times the gas, convertible over it, dust under USD 1", () => {
     expect(classifyBalance(bal("eth", "USDC", 15_000_000n), eth, ethGasReserve("eth"), NONE, 2)).toEqual({ kind: "below_min", minUsd: 20 });
     expect(classifyBalance(bal("eth", "USDC", 25_000_000n), eth, ethGasReserve("eth"), NONE, 2)).toEqual({ kind: "convertible", assetId: "usdc-eth", priceUsd: 1 });
-    expect(classifyBalance(bal("eth", "USDC", 500_000n), eth, ethGasReserve("eth"), NONE, 2)).toEqual({ kind: "dust" });
+    expect(classifyBalance(bal("eth", "USDC", 500_000n), eth, ethGasReserve("eth"), NONE, 2)).toMatchObject({ kind: "dust" });
   });
   it("never offers to convert without a gas estimate", () => {
     expect(classifyBalance(bal("eth", "USDC", 500_000_000n), eth, ethGasReserve("eth"), NONE, null)).toEqual({ kind: "below_min", minUsd: null });
@@ -149,12 +153,55 @@ describe("classifyBalance on Ethereum", () => {
     expect(classifyOwnBalance(bal("eth", "ETH", parseEther("0.0125")), eth, NONE, {})).toEqual({ kind: "below_min", minUsd: null });
     expect(classifyBalance(bal("eth", "ETH", parseEther("0.0125")), eth, ethGasReserve("eth"), NONE, 2)).toMatchObject({ kind: "convertible" });
     expect(classifyBalance(bal("eth", "ETH", parseEther("0.011")), eth, ethGasReserve("eth"), NONE, 2)).toEqual({ kind: "below_min", minUsd: 20 });
-    expect(classifyBalance(bal("eth", "ETH", parseEther("0.0019")), eth, ethGasReserve("eth"), NONE, 2)).toEqual({ kind: "dust" });
+    expect(classifyBalance(bal("eth", "ETH", parseEther("0.0019")), eth, ethGasReserve("eth"), NONE, 2)).toMatchObject({ kind: "dust" });
   });
   it("reads the gas price from the balances read", () => {
     // 1 gwei × 250k × $2000 = $0.50 → minimum $5
     expect(classifyOwnBalance(bal("eth", "USDC", 4_000_000n), eth, NONE, { eth: 1_000_000_000n })).toEqual({ kind: "below_min", minUsd: 5 });
     expect(classifyOwnBalance(bal("eth", "USDC", 6_000_000n), eth, NONE, { eth: 1_000_000_000n })).toMatchObject({ kind: "convertible" });
+  });
+});
+
+describe("below the minimum is shown, never hidden", () => {
+  const arbList: IntentsToken[] = [
+    listed("arb", "USDC", "usdc-arb", tok("arb", "USDC").address!.toLowerCase()),
+    listed("arb", "ETH", "eth-arb", null, 3000),
+  ];
+  const eth: IntentsToken[] = [listed("eth", "USDC", "usdc-eth", tok("eth", "USDC").address!.toLowerCase()), listed("eth", "ETH", "eth-eth", null, 2000)];
+
+  it("lists 0.20 USDC on Arbitrum as below the minimum of USD 1, with its whole amount and no return", () => {
+    const b = bal("arb", "USDC", 200_000n);
+    const status = classifyOwnBalance(b, arbList, NONE, {});
+    expect(status).toEqual({ kind: "dust", minUsd: 1 });
+    expect(isBelowMin(status)).toBe(true);
+    expect(balanceRow(status)).toBe("below_min");
+    expect(canReturnBelowMin(status)).toBe(false);
+    expect(shownAmount(b, status)).toBe(200_000n);
+  });
+
+  it("counts ETH under its gas reserve as arrived, shown in full", () => {
+    const b = bal("arb", "ETH", parseEther("0.0001"));
+    const status = classifyOwnBalance(b, arbList, NONE, {});
+    expect(status).toEqual({ kind: "dust", minUsd: 1 });
+    expect(balanceRow(status)).toBe("below_min");
+    expect(shownAmount(b, status)).toBe(parseEther("0.0001"));
+  });
+
+  it("presents Ethereum's dust and below_min the same way, returning only from USD 1", () => {
+    const gas = { eth: 1_000_000_000n }; // $0.50 → minimum $5
+    const dust = classifyOwnBalance(bal("eth", "USDC", 500_000n), eth, NONE, gas);
+    const under = classifyOwnBalance(bal("eth", "USDC", 3_000_000n), eth, NONE, gas);
+    expect(dust).toEqual({ kind: "dust", minUsd: 5 });
+    expect(under).toEqual({ kind: "below_min", minUsd: 5 });
+    expect([balanceRow(dust), balanceRow(under)]).toEqual(["below_min", "below_min"]);
+    expect([canReturnBelowMin(dust), canReturnBelowMin(under)]).toEqual([false, true]);
+  });
+
+  it("keeps review and convert rows as they were", () => {
+    expect(balanceRow({ kind: "review" })).toBe("review");
+    expect(balanceRow({ kind: "convertible", assetId: "x", priceUsd: 1 })).toBe("convert");
+    const b = bal("arb", "ETH", parseEther("0.01"));
+    expect(shownAmount(b, { kind: "convertible", assetId: "x", priceUsd: 1 })).toBe(spendableAmount(b));
   });
 });
 

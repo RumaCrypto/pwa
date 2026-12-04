@@ -1046,9 +1046,12 @@
   "intents.own.return.upTo": "Up to {amount} {symbol}",
   "intents.own.return.confirmUpTo": "Send up to {amount} {symbol}",
   "intents.own.belowMin.title": "Amount below the minimum",
-  "intents.own.belowMin.body": "At today's network cost on {network}, converting this amount would cost too much of it. Your money is safe in your own wallet: you can send more {symbol} or wait for the cost to drop.",
+  "intents.own.belowMin.body": "It's less than the minimum to convert on {network}. It's safe in your own wallet: if you send more {symbol}, the amounts add up and you can convert it.",
   "intents.own.belowMin.from": "At today's network cost, from ~USD {min}.",
-  "intents.own.banner.belowMin": "Amount below the minimum",
+  "intents.own.banner.belowMin": "Less than the minimum to convert",
   "intents.own.history.belowMin": "Below the minimum",
-  "intents.own.highCost": "On {network} the network cost is higher: it can be several dollars."
+  "intents.own.highCost": "On {network} the network cost is higher: it can be several dollars.",
+  "intents.own.belowMin.arrived": "{amount} {symbol} arrived",
+  "intents.own.belowMin.minFixed": "The minimum is USD {min}.",
+  "intents.own.belowMin.waitCost": "On {network} the minimum depends on the network cost: you can also wait for it to drop."
 }

@@ -10,13 +10,14 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { DetailRow } from "@/components/ui/detail-row";
+import { useBelowMinText } from "@/components/cashflow/own-wallet-below-min";
 import { typography } from "@/constants/typography";
 
 import { FLAGS } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { requestWithdrawEstimate } from "@/lib/intents/api";
 import { findNetwork } from "@/lib/intents/networks";
-import { canPayGas, classifyOwnBalance, formatTokenAmount, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { canPayGas, canReturnBelowMin, classifyOwnBalance, formatTokenAmount, isBelowMin, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
 import { buildConversionQuoteRequest } from "@/lib/intents/own-wallet/quote";
@@ -56,12 +57,12 @@ function OwnBalance({ network, token }: { network: OwnWalletNetwork; token: OwnW
 
   if (status?.kind === "convertible" && balance && owner) return <Convert balance={balance} convertible={status} owner={owner} />;
   if (status?.kind === "review" && balance && sponsorship) return <Review balance={balance} canSend={canPayGas(balance.network, balance.token, sponsorship)} />;
-  if (status?.kind === "below_min" && balance) return <Review balance={balance} canSend belowMin={{ minUsd: status.minUsd }} />;
+  if (status && isBelowMin(status) && balance) return <Review balance={balance} canSend={canReturnBelowMin(status)} belowMin={{ minUsd: status.minUsd }} />;
 
   const message =
     !owner ? t("cashflow.receive.noWallet")
     : failed ? t("intents.own.tokensFailed")
-    : balances && (!balance || status?.kind === "dust") ? t("intents.own.convert.empty", params)
+    : balances && !balance ? t("intents.own.convert.empty", params)
     : t("common.loading");
   return (
     <Screen title={t("intents.own.convert.title")} backLabel={t("common.back")}>
@@ -180,16 +181,18 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
 }
 
 /**
- * `canSend` false: nothing pays this token's gas, so "Devolver" would fail too; support is the way.
- * `belowMin`: convertible, but not at today's network cost.
+ * `canSend` false: "Devolver" would fail (nothing pays its gas) or not be worth it (under USD 1); support is the way.
+ * `belowMin`: arrived, but under the minimum to convert.
  */
 function Review({ balance, canSend, belowMin }: { balance: OwnWalletBalance; canSend: boolean; belowMin?: { minUsd: number | null } }) {
   const router = useRouter();
   const { t } = useI18n();
+  const belowMinText = useBelowMinText();
   const params = {
     network: findNetwork(balance.network).name,
     symbol: balance.token.symbol,
-    amount: formatTokenAmount(spendableAmount(balance), balance.token.decimals),
+    // Below the minimum shows everything that arrived, ETH's reserve included.
+    amount: formatTokenAmount(belowMin ? balance.amount : spendableAmount(balance), balance.token.decimals),
   };
 
   return (
@@ -225,10 +228,7 @@ function Review({ balance, canSend, belowMin }: { balance: OwnWalletBalance; can
         </p>
       </div>
       {belowMin ? (
-        <Callout tone="warning">
-          {t("intents.own.belowMin.body", params)}
-          {belowMin.minUsd !== null && ` ${t("intents.own.belowMin.from", { min: String(Math.ceil(belowMin.minUsd)) })}`}
-        </Callout>
+        <Callout tone="warning">{belowMinText(balance.network, balance.token.symbol, belowMin.minUsd)}</Callout>
       ) : (
         <Callout tone="warning">{t(canSend ? "intents.own.review.body" : "intents.own.review.noGas", params)}</Callout>
       )}
