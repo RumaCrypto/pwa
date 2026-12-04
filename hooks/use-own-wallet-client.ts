@@ -2,13 +2,14 @@
 
 import { useCallback } from "react";
 import { toViemAccount, usePrivy, useSign7702Authorization, useWallets } from "@privy-io/react-auth";
-import { createWalletClient, custom, type Address, type EIP1193Provider, type Transport, type WalletClient } from "viem";
+import { createWalletClient, custom, type Address, type Transport, type WalletClient } from "viem";
 import { FLAGS } from "@/lib/flags";
 import { serializableOwner } from "@/lib/gas/pimlico/owner";
 import { createPimlicoSender, type GasCharge, type PimlicoOwner } from "@/lib/gas/pimlico/sender";
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
 import { OWN_WALLET_TOKENS, ownWalletChain, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { ownWalletClient } from "@/lib/viem";
+import { providerOnChain } from "@/lib/wallet/chain";
 
 /**
  * A signer for the user's Privy wallet on Ethereum, Arbitrum or Optimism. A token send
@@ -30,8 +31,8 @@ export function useOwnWalletClient() {
       if (!wallet) throw new Error("No wallet connected");
 
       const chain = ownWalletChain(network);
-      await wallet.switchChain(chain.id);
-      const provider = (await wallet.getEthereumProvider()) as EIP1193Provider;
+      // Not wallet.switchChain: Privy's leaves this wallet's provider on Base (see providerOnChain).
+      const provider = await providerOnChain(wallet, chain.id);
       const charges: GasCharge[] = [];
       const onCharge = (charge: GasCharge) => charges.push(charge);
 

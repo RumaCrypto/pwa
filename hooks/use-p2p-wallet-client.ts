@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import { toViemAccount, usePrivy, useSign7702Authorization, useWallets } from "@privy-io/react-auth";
-import { createWalletClient, custom, isAddress, type Address, type EIP1193Provider, type Transport, type WalletClient } from "viem";
+import { createWalletClient, custom, isAddress, type Address, type Transport, type WalletClient } from "viem";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
 import { serializableOwner } from "@/lib/gas/pimlico/owner";
@@ -10,6 +10,7 @@ import { createPimlicoSender, type GasCharge, type PimlicoOwner } from "@/lib/ga
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import { baseClient } from "@/lib/viem";
+import { providerOnChain } from "@/lib/wallet/chain";
 
 const DIAMOND = process.env.NEXT_PUBLIC_DIAMOND_ADDRESS;
 const DIAMOND_ADDRESS: Address | null = DIAMOND && isAddress(DIAMOND) ? DIAMOND : null;
@@ -31,11 +32,9 @@ export function useP2pWalletClient() {
     const wallet = wallets.find((candidate) => candidate.address === address) ?? wallets[0];
     if (!wallet) throw new Error("No wallet connected");
 
-    // Embedded wallets default to Ethereum mainnet; without switching first,
-    // Privy's provider rejects a Base request at the provider level before
-    // ever opening the approval modal.
-    await wallet.switchChain(DEFAULT_SETTLEMENT_NETWORK.id);
-    const provider = (await wallet.getEthereumProvider()) as EIP1193Provider;
+    // Privy's provider rejects a request for another chain before opening its
+    // modal; switched on the provider itself, as wallet.switchChain may not reach it.
+    const provider = await providerOnChain(wallet, DEFAULT_SETTLEMENT_NETWORK.id);
     const charges: GasCharge[] = [];
     const onCharge = (charge: GasCharge) => charges.push(charge);
 
