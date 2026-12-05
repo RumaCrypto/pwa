@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEPOSIT_NETWORKS, NETWORKS, acceptsDeposits, assetsForNetwork, isOpenDepositAsset, findNetwork, isNetworkId, withdrawAssetsForNetwork, allWithdrawAssets, tokenList, type IntentsToken } from "./networks";
+import { depositNetworks, quoteNetworks, NETWORKS, acceptsDeposits, assetsForNetwork, isOpenDepositAsset, findNetwork, isNetworkId, withdrawAssetsForNetwork, allWithdrawAssets, tokenList, type IntentsToken } from "./networks";
 
 const token = (blockchain: string, symbol: string, assetId: string, decimals = 6): IntentsToken => ({
   assetId,
@@ -43,14 +43,34 @@ describe("network catalogue", () => {
 
 describe("paused deposit networks", () => {
   it("takes deposits only on Ethereum, Tron and NEAR", () => {
-    expect(DEPOSIT_NETWORKS.map((n) => n.id)).toEqual(["eth", "tron", "near"]);
-    expect(acceptsDeposits("op")).toBe(false);
-    expect(acceptsDeposits("arb")).toBe(false);
-    expect(acceptsDeposits("btc")).toBe(false);
+    expect(depositNetworks(false).map((n) => n.id)).toEqual(["eth", "tron", "near"]);
+    expect(acceptsDeposits("op", false)).toBe(false);
+    expect(acceptsDeposits("arb", false)).toBe(false);
+    expect(acceptsDeposits("btc", false)).toBe(false);
+  });
+
+  it("also lists Arbitrum and Optimism for own-wallet deposits", () => {
+    expect(depositNetworks(true).map((n) => n.id)).toEqual(["eth", "arb", "op", "tron", "near"]);
+    expect(acceptsDeposits("arb", true)).toBe(true);
+    expect(acceptsDeposits("op", true)).toBe(true);
+    expect(acceptsDeposits("btc", true)).toBe(false);
+  });
+
+  it("moves Ethereum from quotes to the own wallet with the flag, and keeps it quoting without", () => {
+    expect(acceptsDeposits("eth", true)).toBe(true);
+    expect(quoteNetworks(true).map((n) => n.id)).toEqual(["tron", "near"]);
+    expect(quoteNetworks(false).map((n) => n.id)).toEqual(["eth", "tron", "near"]);
+    const ethUsdt = "nep141:eth-0xdac17f958d2ee523a2206206994597c13d831ec7.omft.near";
+    expect(isOpenDepositAsset(TOKENS, ethUsdt, true)).toBe(false);
+    expect(isOpenDepositAsset(TOKENS, ethUsdt, false)).toBe(true);
+  });
+
+  it("keeps refusing quotes from Arbitrum even with the own-wallet flag", () => {
+    expect(isOpenDepositAsset(TOKENS, "nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near")).toBe(false);
   });
 
   it("accepts an offered asset of an open network", () => {
-    expect(isOpenDepositAsset(TOKENS, "nep141:eth-0xdac17f958d2ee523a2206206994597c13d831ec7.omft.near")).toBe(true);
+    expect(isOpenDepositAsset(TOKENS, "nep141:eth-0xdac17f958d2ee523a2206206994597c13d831ec7.omft.near", false)).toBe(true);
     expect(isOpenDepositAsset(TOKENS, "nep141:tron.omft.near")).toBe(true);
   });
 

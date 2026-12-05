@@ -4,6 +4,8 @@ import { auroraApiKey, auroraUrl, fetchAuroraTokens } from "./aurora";
 import { intentsGuard } from "./guard";
 import { nearAccountExists } from "./near-account";
 import { userOwnsWallet } from "./privy-server";
+import { checkConversionRequest, isConversionBody } from "./own-wallet/quote";
+import { FLAGS } from "@/lib/flags";
 import { checkDepositAsset } from "./deposit-check";
 import { isWithdrawalBody, refundModeFrom, validateQuoteRequest } from "./quote";
 import { checkWithdrawRequest, type WithdrawCheck } from "./withdraw-check";
@@ -40,6 +42,23 @@ export async function handleQuote(request: NextRequest, mode: "live" | "dry"): P
       // Never log the request: it holds the user's addresses and amount.
       console.error("Withdrawal check failed", err instanceof Error ? err.name : "unknown");
       return NextResponse.json({ error: "Could not verify the withdrawal" }, { status: 502 });
+    }
+    if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status });
+    forward = check.request;
+  } else if (isConversionBody(body)) {
+    if (!FLAGS.ownWalletDeposits) return NextResponse.json({ error: "Conversions are not available" }, { status: 503 });
+    let check: WithdrawCheck;
+    try {
+      check = await checkConversionRequest(body, {
+        userId: caller.userId,
+        dry: mode === "dry",
+        tokens: () => fetchAuroraTokens(apiKey),
+        ownsWallet: userOwnsWallet,
+      });
+    } catch (err) {
+      // Never log the request: it holds the user's address and amount.
+      console.error("Conversion check failed", err instanceof Error ? err.name : "unknown");
+      return NextResponse.json({ error: "Could not verify the conversion" }, { status: 502 });
     }
     if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status });
     forward = check.request;

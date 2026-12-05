@@ -31,13 +31,6 @@ export function enabledMethods(
   return methods.filter((method) => method !== "cash" || flags.cashPoints);
 }
 
-export function defaultMethod(
-  methods: readonly CashflowMethod[],
-  flags: Flags = FLAGS
-): CashflowMethod {
-  return enabledMethods(methods, flags)[0];
-}
-
 export function withdrawTotal(amount: Money): Money {
   return add(amount, WITHDRAW_FEE);
 }

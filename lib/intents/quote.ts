@@ -8,7 +8,7 @@ export const DEPOSIT_SLIPPAGE_BPS = 100;
 /** How long the one-time address accepts a deposit before Aurora starts refunding. */
 export const DEPOSIT_WINDOW_MS = 60 * 60 * 1000;
 /** The route accepts some clock skew over DEPOSIT_WINDOW_MS, but not addresses that live for days. */
-const MAX_DEADLINE_MS = 2 * 60 * 60 * 1000;
+export const MAX_DEADLINE_MS = 2 * 60 * 60 * 1000;
 
 export interface QuoteRequest {
   dry: false;

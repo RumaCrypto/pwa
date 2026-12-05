@@ -11,6 +11,8 @@ import { fromNumber } from "@/lib/money/money";
 import { COUNTRIES, countryName } from "@/lib/contacts/contacts";
 import { useResidency } from "@/lib/settings/residency-context";
 import { useUsername } from "@/lib/settings/use-username";
+import { FLAGS } from "@/lib/flags";
+import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
 import { USERNAME_MAX_LENGTH, emailName, normalizeUsername } from "@/lib/settings/username";
 import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
@@ -80,12 +82,46 @@ export default function SettingsPage() {
         </Card>
       </Section>
 
+      {FLAGS.ownWalletDeposits && <ConvertModeSection />}
+
       <Section title={t("settings.security")}>
         <Card divided>
           <ListRow title={t("settings.signOut")} className="text-danger" onClick={handleSignOut} />
         </Card>
       </Section>
     </Screen>
+  );
+}
+
+function ConvertModeSection() {
+  const { t } = useI18n();
+  const [mode, setMode] = useConvertMode();
+  const on = mode === "auto";
+
+  return (
+    <Section title={t("settings.ownWallet")}>
+      <Card>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          onClick={() => setMode(on ? "manual" : "auto")}
+          className="flex w-full items-center gap-3 px-4 py-3.5 text-left"
+        >
+          <span className="min-w-0 flex-1">
+            <span style={typography.body1} className="block">
+              {t("settings.ownWallet.autoConvert")}
+            </span>
+            <span style={typography.body4} className="mt-0.5 block text-text-secondary">
+              {t("settings.ownWallet.autoConvertHint")}
+            </span>
+          </span>
+          <span aria-hidden className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${on ? "bg-primary" : "bg-border-light"}`}>
+            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-[18px]" : "translate-x-0.5"}`} />
+          </span>
+        </button>
+      </Card>
+    </Section>
   );
 }
 

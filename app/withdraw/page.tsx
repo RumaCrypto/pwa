@@ -1,12 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 
 import { Screen } from "@/components/ui/screen";
-import { Button } from "@/components/ui/button";
-import { RadioCard } from "@/components/ui/radio-card";
+import { OptionCard } from "@/components/ui/option-card";
 import { DetailRow } from "@/components/ui/detail-row";
 import { PriceBadge } from "@/components/price/price-badge";
 import { typography } from "@/constants/typography";
@@ -18,17 +15,13 @@ import { fromDecimalString, fromMinor } from "@/lib/money/money";
 import {
   OUT_METHODS,
   WITHDRAW_FEE,
-  defaultMethod,
   enabledMethods,
   isAdvanced,
-  type CashflowMethod,
 } from "@/lib/cashflow/methods";
 
 export default function WithdrawScreen() {
-  const router = useRouter();
   const { t } = useI18n();
   const { format } = useMoney();
-  const [method, setMethod] = useState<CashflowMethod>(defaultMethod(OUT_METHODS));
   const methods = enabledMethods(OUT_METHODS);
 
   const { user } = usePrivy();
@@ -40,11 +33,6 @@ export default function WithdrawScreen() {
     <Screen
       title={t("cashflow.out.title")}
       backLabel={t("common.back")}
-      footer={
-        <Button variant="black" onClick={() => router.push(`/withdraw/${method}`)}>
-          {t("cashflow.continue")}
-        </Button>
-      }
     >
       <h2 style={typography.display3} className="mb-6">
         {t("cashflow.out.question")}
@@ -52,15 +40,14 @@ export default function WithdrawScreen() {
 
       <PriceBadge side="sell" href="/withdraw/price" className="mb-6" />
 
-      <div role="radiogroup" className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3">
         {methods.map((option) => (
-          <RadioCard
+          <OptionCard
             key={option}
             title={t(`cashflow.out.${option}` as "cashflow.out.bank")}
             description={t(`cashflow.out.${option}Hint` as "cashflow.out.bankHint")}
             tag={isAdvanced(option) ? t("cashflow.advanced") : undefined}
-            selected={option === method}
-            onSelect={() => setMethod(option)}
+            href={`/withdraw/${option}`}
           />
         ))}
       </div>

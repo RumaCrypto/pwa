@@ -6,11 +6,18 @@ interface CalloutProps {
   children: ReactNode;
   title?: ReactNode;
   className?: string;
+  tone?: "info" | "warning";
 }
 
-export function Callout({ children, title, className }: CalloutProps) {
+export function Callout({ children, title, className, tone = "info" }: CalloutProps) {
   return (
-    <div className={clsx("rounded-2xl bg-primary-light px-4 py-4 text-primary-dark", className)}>
+    <div
+      className={clsx(
+        "rounded-2xl px-4 py-4",
+        tone === "warning" ? "border border-warning-border bg-warning-background text-text" : "bg-primary-light text-primary-dark",
+        className
+      )}
+    >
       {title && (
         <p style={typography.heading4} className="mb-1">
           {title}
