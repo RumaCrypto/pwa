@@ -16,6 +16,7 @@ import { AddressChunks } from "@/components/cashflow/address-chunks";
 import { useBelowMinText } from "@/components/cashflow/own-wallet-below-min";
 import { typography } from "@/constants/typography";
 
+import { describeCauses } from "@/lib/gas/gas-error";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { Network } from "@/lib/intents/networks";
 import {
@@ -114,7 +115,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
           .catch((err) => {
             const tracked = conversionToTrack(err, balance);
             if (tracked) return router.replace(trackPath(tracked));
-            console.error("Own-wallet conversion failed", err);
+            console.error(`Own-wallet conversion failed\n${describeCauses(err)}`, err);
             setError({ err: err ?? new Error("Unknown error"), balance });
             setStarting(false);
             // The failed amount is now the baseline; a later arrival is handled again.

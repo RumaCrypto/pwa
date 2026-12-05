@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toNumber, type Money } from "@/lib/money/money";
-import { gasErrorMessage } from "./gas-error";
+import { describeCauses, gasErrorMessage } from "./gas-error";
 import { NotEnoughUsdcForGas, SponsorshipRefused } from "./pimlico/sender";
 
 const t = (key: string, values?: Record<string, string | number>) => `${key}|${JSON.stringify(values ?? {})}`;
@@ -33,5 +33,35 @@ describe("gasErrorMessage", () => {
     const b = new Error("b", { cause: a });
     (a as { cause?: unknown }).cause = b;
     expect(gasErrorMessage(a, t as never, format, { kind: "usdc" })).toBeNull();
+  });
+});
+
+describe("describeCauses", () => {
+  it("lists every error in the chain down to the innermost reason, one line each", () => {
+    // The arb failure: viem's wrappers over the transport's wrapper over Pimlico's refusal.
+    const pimlico = Object.assign(new Error("maxPriorityFeePerGas must be at least 132000 (current maxPriorityFeePerGas: 0)"), { code: -32602 });
+    const refused = new SponsorshipRefused("maxPriorityFeePerGas must be at least 132000 (current maxPriorityFeePerGas: 0)", { cause: pimlico });
+    const wrapped = new Error("The network cost could not be covered", { cause: refused });
+    const viem = Object.assign(new Error("An unknown RPC error occurred.\n\nDetails: The network cost could not be covered\nVersion: viem@2"), {
+      name: "ContractFunctionExecutionError",
+      shortMessage: "An unknown RPC error occurred.",
+      cause: wrapped,
+    });
+    expect(describeCauses(viem)).toBe(
+      [
+        "ContractFunctionExecutionError: An unknown RPC error occurred.",
+        "← Error: The network cost could not be covered",
+        "← SponsorshipRefused: maxPriorityFeePerGas must be at least 132000 (current maxPriorityFeePerGas: 0)",
+        "← Error (-32602): maxPriorityFeePerGas must be at least 132000 (current maxPriorityFeePerGas: 0)",
+      ].join("\n"),
+    );
+  });
+
+  it("stops on a cycle and copes with non-errors", () => {
+    const a = new Error("a");
+    const b = new Error("b", { cause: a });
+    (a as { cause?: unknown }).cause = b;
+    expect(describeCauses(b)).toBe("Error: b\n← Error: a");
+    expect(describeCauses("plain")).toBe("plain");
   });
 });

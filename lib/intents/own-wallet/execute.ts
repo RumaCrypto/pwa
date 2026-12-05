@@ -1,4 +1,4 @@
-import { isUncoveredGas } from "@/lib/gas/gas-error";
+import { describeCauses, isUncoveredGas } from "@/lib/gas/gas-error";
 import type { Address } from "viem";
 import type { DepositStorage } from "../deposits";
 import { SIGN_MARGIN_MS, type WithdrawQuote, type WithdrawQuoteRequest } from "../quote";
@@ -58,11 +58,11 @@ export async function executeConversion(
   } catch (err) {
     if (isUncoveredGas(err) || isUserRejection(err) || failedBeforeBroadcast(err)) {
       const code = isUncoveredGas(err) ? "reverted" : isUserRejection(err) ? "rejected" : isMissingGas(err) ? "gas" : "reverted";
-      console.error(`Conversion transfer not sent (${code})`, err);
+      console.error(`Conversion transfer not sent (${code})\n${describeCauses(err)}`, err);
       updateConversion(deps.storage, address, { phase: "transfer_failed" });
       throw new WithdrawError(code, undefined, { cause: err });
     }
-    console.error("Conversion transfer failed in an unknown state", err);
+    console.error(`Conversion transfer failed in an unknown state\n${describeCauses(err)}`, err);
     throw new WithdrawError("unconfirmed", undefined, { cause: err });
   }
 
@@ -72,7 +72,7 @@ export async function executeConversion(
     updateConversion(deps.storage, address, { transferTxHash: hash });
     ({ status } = await deps.waitForReceipt({ hash }));
   } catch (err) {
-    console.error("No receipt for the conversion transfer", err);
+    console.error(`No receipt for the conversion transfer\n${describeCauses(err)}`, err);
     throw new WithdrawError("unconfirmed", undefined, { cause: err });
   }
   if (status !== "success") {

@@ -11,6 +11,7 @@ import { ListRow } from "@/components/ui/list-row";
 import { NetworkLogo } from "@/components/ui/network-logos";
 
 import { FLAGS } from "@/lib/flags";
+import { describeCauses } from "@/lib/gas/gas-error";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { findNetwork } from "@/lib/intents/networks";
 import { autoConvertCandidates, balanceRow, classifyOwnBalance, formatTokenAmount, isBelowMin, shownAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
@@ -103,7 +104,7 @@ function Banner() {
         .catch((err) => {
           const tracked = conversionToTrack(err, balance);
           if (tracked) return open(trackPath(tracked));
-          console.error("Own-wallet auto conversion failed", err);
+          console.error(`Own-wallet auto conversion failed\n${describeCauses(err)}`, err);
         })
         .finally(() =>
           setStarting((s) => {

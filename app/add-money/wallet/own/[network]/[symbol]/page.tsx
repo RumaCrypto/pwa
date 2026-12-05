@@ -14,6 +14,7 @@ import { useBelowMinText } from "@/components/cashflow/own-wallet-below-min";
 import { typography } from "@/constants/typography";
 
 import { FLAGS } from "@/lib/flags";
+import { describeCauses } from "@/lib/gas/gas-error";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { requestWithdrawEstimate } from "@/lib/intents/api";
 import { findNetwork } from "@/lib/intents/networks";
@@ -124,7 +125,7 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
     } catch (err) {
       const tracked = conversionToTrack(err, balance);
       if (tracked) return router.replace(trackPath(tracked));
-      console.error("Own-wallet conversion failed", err);
+      console.error(`Own-wallet conversion failed\n${describeCauses(err)}`, err);
       setError(err ?? new Error("Unknown error"));
       // The price moved: show the new estimate before the user confirms again.
       if (err instanceof ConversionPriceRefused && err.reason === "moved") {

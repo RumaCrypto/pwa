@@ -1,4 +1,5 @@
 import type { Address } from "viem";
+import { describeCauses } from "@/lib/gas/gas-error";
 import type { TranslationKey } from "@/lib/i18n/translations";
 import type { DepositStorage } from "../deposits";
 import { IntentsApiError } from "../api";
@@ -94,7 +95,7 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
   let shortfall: unknown;
   for (let attempt = 0; ; attempt++) {
     if (amount <= 0n) {
-      if (shortfall !== undefined) console.error("Nothing left to convert after holding back the gas", shortfall);
+      if (shortfall !== undefined) console.error(`Nothing left to convert after holding back the gas\n${describeCauses(shortfall)}`, shortfall);
       throw new WithdrawError("balance", undefined, shortfall === undefined ? undefined : { cause: shortfall });
     }
     const request = buildConversionQuoteRequest({ assetId: deps.assetId, amount, owner: deps.owner, dry: false, now: deps.now() });

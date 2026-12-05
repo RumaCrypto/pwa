@@ -16,6 +16,7 @@ import { typography } from "@/constants/typography";
 
 import { useOwnWalletClient } from "@/hooks/use-own-wallet-client";
 import { FLAGS } from "@/lib/flags";
+import { describeCauses } from "@/lib/gas/gas-error";
 import { networkCostFrom, type NetworkCost } from "@/lib/gas/operating-costs";
 import type { GasCharge } from "@/lib/gas/pimlico/sender";
 import { truncateAddress } from "@/lib/format";
@@ -100,7 +101,7 @@ function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalle
       }
       setSent({ hash: outcome.hash, amount: outcome.amount, to: outcome.to, cost: networkCostFrom(charges()) });
     } catch (err) {
-      console.error("Own-wallet return failed", err);
+      console.error(`Own-wallet return failed\n${describeCauses(err)}`, err);
       setError(err ?? new Error("Unknown error"));
       locked.current = false;
       setBusy(false);
