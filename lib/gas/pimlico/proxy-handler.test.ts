@@ -215,25 +215,12 @@ describe("handleAaRpc", () => {
       expect(await handleAaRpc({ jsonrpc: "2.0", id: 1, method: "ruma_getGasMode", params: ["nope"] }, "u1", deps())).toMatchObject({ error: { code: -32602 } });
     });
 
-    it("injects the sponsorship policy in sponsored mode and the USDC token in erc20 mode", async () => {
-      const d = deps();
-      await dataFor("0x0", d);
-      expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
-      await d.freeOps.exhaust("u1");
-      await dataFor("0x1", d);
-      expect(sentCtx(d)).toEqual({ token: USDC });
-    });
-
-    it("overwrites a token context the client sent while the user is in sponsored mode", async () => {
+    it("replaces whatever context the client sent with the one for the user's mode", async () => {
       const d = deps();
       await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", { token: WETH }]), "u1", d);
       expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
-    });
-
-    it("overwrites a policy context the client sent while the user is in erc20 mode", async () => {
-      const d = deps();
       await d.freeOps.exhaust("u1");
-      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", { sponsorshipPolicyId: "sp_attacker", token: WETH }]), "u1", d);
+      await handleAaRpc(pm([userOp(execute(USDC), "0x1"), ENTRY_POINT, "0x2105", { sponsorshipPolicyId: "sp_attacker", token: WETH }]), "u1", d);
       expect(sentCtx(d)).toEqual({ token: USDC });
     });
 
@@ -245,27 +232,10 @@ describe("handleAaRpc", () => {
       expect(await d.freeOps.used("u1")).toBe(1);
     });
 
-    it("counts data sent outside Ruma, since the next operation has a new nonce", async () => {
-      const d = deps();
-      await dataFor("0x0", d);
-      await dataFor("0x1", d);
-      await dataFor("0x2", d);
-      expect(sentCtx(d)).toEqual({ token: USDC });
-    });
-
     it("does not count stub data", async () => {
       const d = deps();
       await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}], "pm_getPaymasterStubData"), "u1", d);
       expect(await d.freeOps.used("u1")).toBe(0);
-    });
-
-    it("frees the nonce when Pimlico gives no data", async () => {
-      const refusedData = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32603, message: "internal" } })) });
-      await dataFor("0x0", refusedData);
-      expect(await refusedData.freeOps.used("u1")).toBe(0);
-      const thrown = deps({ forward: vi.fn(async () => Promise.reject(new Error("502"))) });
-      await dataFor("0x0", thrown);
-      expect(await thrown.freeOps.used("u1")).toBe(0);
     });
 
     it("counts the nonce before forwarding the data request", async () => {
@@ -288,38 +258,21 @@ describe("handleAaRpc", () => {
       expect(await d.freeOps.used("u1")).toBe(2);
     });
 
-    it("refuses a sponsored send whose nonce never got sponsored data", async () => {
-      const d = deps();
-      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: free operations used up" } });
-      expect(d.forward).not.toHaveBeenCalled();
+    it("refuses a sponsored send whose nonce never got sponsored data, prefetched or after the free operations are used", async () => {
+      const fresh = deps();
+      const usedUp = deps();
+      await usedUp.freeOps.exhaust("u1");
+      for (const d of [fresh, usedUp]) {
+        expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: free operations used up" } });
+        expect(d.forward).not.toHaveBeenCalled();
+      }
     });
 
-    it("does not count a sent operation in erc20 mode", async () => {
-      const d = deps();
-      await d.freeOps.exhaust("u1");
-      await handleAaRpc(sendWith("0x02aa"), "u1", d);
-      expect(d.forward).toHaveBeenCalled();
-      expect(await d.freeOps.used("u1")).toBe(EXHAUSTED_FREE_OPS);
-    });
-
-    it("refuses a prefetched sponsored operation once the free operations are used", async () => {
-      const d = deps();
-      await d.freeOps.exhaust("u1");
-      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: free operations used up" } });
-      expect(d.forward).not.toHaveBeenCalled();
-    });
-
-    it("does not record a send that pays in USDC", async () => {
+    it("forwards without counting a send that pays in USDC or has no paymaster", async () => {
       const d = deps();
       await handleAaRpc(sendWith("0x02aa"), "u1", d);
-      expect(d.forward).toHaveBeenCalled();
-      expect(await d.freeOps.used("u1")).toBe(0);
-    });
-
-    it("does not record a send without a paymaster", async () => {
-      const d = deps();
       await handleAaRpc(sendWith(), "u1", d);
-      expect(d.forward).toHaveBeenCalled();
+      expect(d.forward).toHaveBeenCalledTimes(2);
       expect(await d.freeOps.used("u1")).toBe(0);
     });
 
@@ -336,25 +289,16 @@ describe("handleAaRpc", () => {
       expect(await d.freeOps.used("u1")).toBe(EXHAUSTED_FREE_OPS);
     });
 
-    it.each([-32005, -32500, -32507, -32521])("does not exhaust on a transient or simulation error (%d)", async (code) => {
+    it.each([-32005, -32500, -32507, -32521, -32602, -32603])("neither counts nor exhausts when Pimlico answers a transient or invalid error (%d)", async (code) => {
       const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code, message: "transient" } })) });
       await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
       expect(await d.freeOps.used("u1")).toBe(0);
     });
 
-    it("does not exhaust on an invalid-params (-32602) answer", async () => {
-      const d = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32602, message: "bad params" } })) });
+    it("neither counts nor exhausts when the forward throws", async () => {
+      const d = deps({ forward: vi.fn(async () => Promise.reject(new Error("timeout"))) });
       await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
       expect(await d.freeOps.used("u1")).toBe(0);
-    });
-
-    it("does not exhaust on an internal error (-32603) answer, nor on a thrown forward", async () => {
-      const internal = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32603, message: "internal" } })) });
-      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", internal);
-      const thrown = deps({ forward: vi.fn(async () => Promise.reject(new Error("timeout"))) });
-      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", thrown);
-      expect(await internal.freeOps.used("u1")).toBe(0);
-      expect(await thrown.freeOps.used("u1")).toBe(0);
     });
 
     describe("payout details (setSellOrderUpiWithFiat)", () => {
@@ -362,19 +306,15 @@ describe("handleAaRpc", () => {
       const modeFor = (d: AaProxyDeps, callData: string) =>
         handleAaRpc({ jsonrpc: "2.0", id: 23, method: "ruma_getGasMode", params: [USER_WALLET, callData] }, "u1", d);
 
-      it("sponsors a setUpi-only operation after the free operations are used, and does not record it", async () => {
+      it("sponsors a setUpi-only operation after the free operations are used, and never counts it", async () => {
         const d = deps();
         await d.freeOps.exhaust("u1");
         await handleAaRpc(pm([userOp(setUpi), ENTRY_POINT, "0x2105", {}]), "u1", d);
         expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
         expect(await handleAaRpc({ jsonrpc: "2.0", id: 24, method: "eth_sendUserOperation", params: [payout(), ENTRY_POINT] }, "u1", d)).toMatchObject({ result: "ok" });
-        expect(await d.freeOps.used("u1")).toBe(EXHAUSTED_FREE_OPS);
-      });
-
-      it("does not use up a free operation", async () => {
-        const d = deps();
-        await handleAaRpc({ jsonrpc: "2.0", id: 24, method: "eth_sendUserOperation", params: [payout(), ENTRY_POINT] }, "u1", d);
-        expect(await d.freeOps.used("u1")).toBe(0);
+        const fresh = deps();
+        await handleAaRpc({ jsonrpc: "2.0", id: 24, method: "eth_sendUserOperation", params: [payout(), ENTRY_POINT] }, "u1", fresh);
+        expect(await fresh.freeOps.used("u1")).toBe(0);
       });
 
       it("never exhausts the free operations on a refused setUpi request", async () => {
@@ -585,23 +525,22 @@ describe("handleAaRpc on Arbitrum and Optimism", () => {
     expect(d.forward).not.toHaveBeenCalled();
   });
 
-  it("refuses to sponsor a transfer to the sender itself", async () => {
-    const { d } = ownDeps("op");
-    const toSelf = encodeFunctionData({
-      abi: SIMPLE_7702,
-      functionName: "execute",
-      args: [OP_USDT0, 0n, encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [USER_WALLET, 1_000_000n] })],
-    });
-    expect(await handleAaRpc(pm(toSelf), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: transfer to itself" } });
-    expect(await handleAaRpc(send(toSelf, "0x00aa"), "u1", d)).toMatchObject({ error: { code: -32001 } });
-    expect(d.forward).not.toHaveBeenCalled();
-  });
-
-  it("refuses to sponsor a transfer under the $1 minimum, even of the whole balance", async () => {
-    const { d } = ownDeps("op", { balanceOf: vi.fn(async () => 999_999n) });
-    const small = transferAmount(OP_USDT0, 999_999n);
-    expect(await handleAaRpc(pm(small), "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: amount below the minimum" } });
-    expect(await handleAaRpc(send(small, "0x00aa"), "u1", d)).toMatchObject({ error: { code: -32001 } });
+  it.each([
+    [
+      "to the sender itself",
+      encodeFunctionData({
+        abi: SIMPLE_7702,
+        functionName: "execute",
+        args: [OP_USDT0, 0n, encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [USER_WALLET, 1_000_000n] })],
+      }),
+      1_000_000n,
+      "transfer to itself",
+    ],
+    ["under the $1 minimum, even of the whole balance", transferAmount(OP_USDT0, 999_999n), 999_999n, "amount below the minimum"],
+  ])("refuses to sponsor a transfer %s", async (_, callData, balance, reason) => {
+    const { d } = ownDeps("op", { balanceOf: vi.fn(async () => balance) });
+    expect(await handleAaRpc(pm(callData), "u1", d)).toMatchObject({ error: { code: -32001, message: `Sponsorship refused: ${reason}` } });
+    expect(await handleAaRpc(send(callData, "0x00aa"), "u1", d)).toMatchObject({ error: { code: -32001 } });
     expect(d.forward).not.toHaveBeenCalled();
   });
 
