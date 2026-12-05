@@ -98,14 +98,11 @@ async function settlePaymaster(method: string, answer: unknown, userId: string, 
   if (error) {
     if (typeof error.code === "number" && NOT_A_POLICY_REFUSAL.has(error.code)) return;
     await quietly("exhausting free operations", () => freeOps.exhaust(userId));
-  } else if (method === "pm_getPaymasterData" && (answer as RpcAnswer)?.result !== undefined) {
-    await quietly("counting issued paymaster data", () => freeOps.recordIssued(userId));
   }
 }
 
 async function gasModeOf(userId: string, freeOps: FreeOpsStore, limit: number) {
-  const [used, issued] = await Promise.all([freeOps.used(userId), freeOps.issued(userId)]);
-  return gasModeFor(used, issued, limit);
+  return gasModeFor(await freeOps.used(userId), limit);
 }
 
 /**

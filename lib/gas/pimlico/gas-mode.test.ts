@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   EXHAUSTED_FREE_OPS,
   FREE_SPONSORED_OPS,
-  MAX_SPONSORED_ISSUANCE,
   createMemoryFreeOps,
   createRedisFreeOps,
   gasModeFor,
@@ -19,16 +18,10 @@ describe("gasModeFor", () => {
     expect(gasModeFor(5)).toBe("erc20");
   });
 
-  it("charges USDC once Ruma has issued too much sponsored paymaster data, whatever was sent", () => {
-    expect(MAX_SPONSORED_ISSUANCE).toBe(20);
-    expect(gasModeFor(0, 19)).toBe("sponsored");
-    expect(gasModeFor(0, 20)).toBe("erc20");
-  });
-
   it("follows the configured number of free operations", () => {
-    expect(gasModeFor(0, 0, 0)).toBe("erc20");
-    expect(gasModeFor(2, 0, 3)).toBe("sponsored");
-    expect(gasModeFor(3, 0, 3)).toBe("erc20");
+    expect(gasModeFor(0, 0)).toBe("erc20");
+    expect(gasModeFor(2, 3)).toBe("sponsored");
+    expect(gasModeFor(3, 3)).toBe("erc20");
   });
 });
 
@@ -66,19 +59,11 @@ describe("memory free ops", () => {
     expect(await store.used("u1")).toBe(0);
   });
 
-  it("counts issued sponsored paymaster data per user", async () => {
-    const store = createMemoryFreeOps();
-    await store.recordIssued("u1");
-    await store.recordIssued("u1");
-    expect(await store.issued("u1")).toBe(2);
-    expect(await store.issued("u2")).toBe(0);
-  });
-
   it("exhaust uses up the free operations of a fresh user", async () => {
     const store = createMemoryFreeOps();
     await store.exhaust("u1");
     expect(await store.used("u1")).toBe(EXHAUSTED_FREE_OPS);
-    expect(gasModeFor(await store.used("u1"), 0, 10)).toBe("erc20");
+    expect(gasModeFor(await store.used("u1"), 10)).toBe("erc20");
   });
 });
 
@@ -126,15 +111,6 @@ describe("redis free ops", () => {
     await store.release("u1");
     expect(await store.used("u1")).toBe(0);
     await store.release("u1");
-    expect(await store.used("u1")).toBe(0);
-  });
-
-  it("counts issued paymaster data under its own key", async () => {
-    const redis = fakeRedis();
-    const store = createRedisFreeOps(redis);
-    await store.recordIssued("u1");
-    expect(redis.calls).toEqual(["incr:ruma:gas:free-ops-issued:u1"]);
-    expect(await store.issued("u1")).toBe(1);
     expect(await store.used("u1")).toBe(0);
   });
 

@@ -256,27 +256,12 @@ describe("handleAaRpc", () => {
       expect(await d.freeOps.used("u1")).toBe(2);
     });
 
-    it("charges USDC once twenty sponsored paymaster data answers were issued, except for payout details", async () => {
+    it("keeps the free operation however many attempts fetched data without sending", async () => {
       const d = deps();
-      for (let i = 0; i < 20; i++) await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
-      expect(await d.freeOps.issued("u1")).toBe(20);
-      expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "erc20" } });
-      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
-      expect(sentCtx(d)).toEqual({ token: USDC });
-      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ error: { message: "Sponsorship refused: free operations used up" } });
-      await handleAaRpc(pm([userOp(setUpi), ENTRY_POINT, "0x2105", {}]), "u1", d);
-      expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
-    });
-
-    it("counts neither stub data, nor erc20 data, nor a refused answer as issued", async () => {
-      const d = deps();
-      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}], "pm_getPaymasterStubData"), "u1", d);
-      vi.mocked(d.forward).mockResolvedValueOnce({ jsonrpc: "2.0", id: 20, error: { code: -32603, message: "internal" } });
-      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
-      await handleAaRpc(pm([userOp(setUpi), ENTRY_POINT, "0x2105", {}]), "u1", d);
-      await d.freeOps.exhaust("u1");
-      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
-      expect(await d.freeOps.issued("u1")).toBe(0);
+      for (let i = 0; i < 30; i++) await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await mode(d)).toMatchObject({ result: { mode: "sponsored" } });
+      expect(await handleAaRpc(sendOp, "u1", d)).not.toHaveProperty("error");
+      expect(await d.freeOps.used("u1")).toBe(1);
     });
 
     it("does not count a sent operation in erc20 mode", async () => {
@@ -535,7 +520,6 @@ describe("handleAaRpc on Arbitrum and Optimism", () => {
     expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_own" });
     expect(await handleAaRpc(send(transferOf(OP_USDT0), "0x00aa"), "u1", d)).toMatchObject({ result: "ok" });
     expect(await freeOps.used("u1")).toBe(0);
-    expect(await freeOps.issued("u1")).toBe(0);
   });
 
   it("never sponsors a gas token's transfer", async () => {
