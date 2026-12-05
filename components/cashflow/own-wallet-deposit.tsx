@@ -172,8 +172,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
       ) : (
         <>
           <Callout>
-            {t("intents.own.address.intro", params)}{" "}
-            {CONVERT_MODE === "auto" ? t("intents.own.address.modeAuto") : t("intents.own.address.modeManual")}
+            {t("intents.own.address.intro", params)}
           </Callout>
 
           <p style={typography.body5} className="mt-4 flex items-center justify-center gap-2 text-text-tertiary" role="status">
@@ -230,7 +229,10 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
             <AddressChunks address={owner} />
           </Card>
 
-          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+            <span style={typography.body4} className="mr-1 text-text-secondary">
+              {t("intents.own.address.canSend")}
+            </span>
             {OWN_WALLET_TOKENS[network.id].map((token) => (
               <Badge key={token.symbol}>{token.symbol}</Badge>
             ))}
