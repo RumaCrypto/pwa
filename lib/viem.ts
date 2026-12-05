@@ -12,9 +12,16 @@ export const baseClient = createPublicClient({
 // Same for Ethereum, Arbitrum and Optimism (own-wallet deposit balances).
 // Pimlico's endpoint does not serve eth_getCode/eth_call, so mainnet falls back across public RPCs
 // to survive one rate-limiting (the /api/aa/rpc server reads all come from one IP).
+const ethereumRpcUrl = process.env.NEXT_PUBLIC_ETHEREUM_RPC_URL;
+
 export const ethereumClient = createPublicClient({
   chain: mainnet,
-  transport: fallback([http(), http("https://ethereum-rpc.publicnode.com"), http("https://eth.drpc.org")]),
+  transport: fallback([
+    ...(ethereumRpcUrl ? [http(ethereumRpcUrl)] : []),
+    http(),
+    http("https://ethereum-rpc.publicnode.com"),
+    http("https://eth.drpc.org"),
+  ]),
 });
 
 export const arbitrumClient = createPublicClient({
