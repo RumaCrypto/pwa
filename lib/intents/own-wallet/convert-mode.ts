@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
+import { usePrivy } from "@privy-io/react-auth";
 import { CONVERT_MODE, type ConvertMode } from "./config";
 
-/** The user's choice in Settings; unset follows NEXT_PUBLIC_OWN_WALLET_CONVERT_MODE. */
-export const CONVERT_MODE_KEY = "ruma-own-wallet-convert-mode";
+/** Where a user's choice in Settings lives; unset follows NEXT_PUBLIC_OWN_WALLET_CONVERT_MODE. */
+export function convertModeKey(userId: string): string {
+  return `ruma-own-wallet-convert-mode:${userId}`;
+}
 const CHANGED = "ruma-own-wallet-convert-mode-changed";
 
 /** What was stored, or `fallback` when nothing valid was. */
@@ -23,14 +26,19 @@ function subscribe(onChange: () => void) {
 
 /** The convert mode in effect for this user, and a setter for Settings. */
 export function useConvertMode(): [ConvertMode, (mode: ConvertMode) => void] {
+  const userId = usePrivy().user?.id;
   const mode = useSyncExternalStore(
     subscribe,
-    () => convertModeStored(localStorage.getItem(CONVERT_MODE_KEY)),
+    () => convertModeStored(userId ? localStorage.getItem(convertModeKey(userId)) : null),
     () => CONVERT_MODE,
   );
-  const setMode = useCallback((next: ConvertMode) => {
-    localStorage.setItem(CONVERT_MODE_KEY, next);
-    window.dispatchEvent(new Event(CHANGED));
-  }, []);
+  const setMode = useCallback(
+    (next: ConvertMode) => {
+      if (!userId) return;
+      localStorage.setItem(convertModeKey(userId), next);
+      window.dispatchEvent(new Event(CHANGED));
+    },
+    [userId],
+  );
   return [mode, setMode];
 }
