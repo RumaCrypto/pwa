@@ -28,7 +28,7 @@ const bundlerStub = vi.hoisted(() => ({ prepareCalls: [] as PrepareArgs[], reque
 vi.mock("viem/account-abstraction", async (importOriginal) => ({
   ...(await importOriginal<typeof import("viem/account-abstraction")>()),
   createPaymasterClient: () => ({}),
-  toSimple7702SmartAccount: async () => ({ encodeCalls: async () => "0x", entryPoint: { address: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" } }),
+  toSimple7702SmartAccount: async () => ({ encodeCalls: async () => "0x", getNonce: async () => 0n, entryPoint: { address: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" } }),
   createBundlerClient: (config: unknown) => (bundlerStub.config = config, {
     request: (args: unknown) => (bundlerStub.request as (a: unknown) => unknown)(args),
     prepareUserOperation: async (args: PrepareArgs) => {

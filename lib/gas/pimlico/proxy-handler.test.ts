@@ -31,7 +31,7 @@ const setUpiWithApproval = encodeFunctionData({
   functionName: "executeBatch",
   args: [[{ target: USDC, value: 0n, data: "0x" }, { target: DIAMOND, value: 0n, data: setUpiData }]],
 });
-const userOp = (callData = execute(USDC)) => ({ sender: USER_WALLET, callData, nonce: "0x0" });
+const userOp = (callData = execute(USDC), nonce = "0x0") => ({ sender: USER_WALLET, callData, nonce });
 
 function deps(overrides: Partial<AaProxyDeps> = {}): AaProxyDeps {
   return {
@@ -114,7 +114,7 @@ describe("handleAaRpc", () => {
 
     it("accepts a delegation the sender signed for its current nonce", async () => {
       const d = deps({ getCode: vi.fn(async () => undefined) });
-      await send({ sender: signer.address, callData: execute(USDC), eip7702Auth: await delegation() }, d);
+      await send({ sender: signer.address, callData: execute(USDC), nonce: "0x0", eip7702Auth: await delegation() }, d);
       expect(d.forward).toHaveBeenCalled();
     });
 
@@ -164,13 +164,31 @@ describe("handleAaRpc", () => {
     const sendOp = sendWith("0x00aa");
     const mode = (d: AaProxyDeps) => handleAaRpc({ jsonrpc: "2.0", id: 22, method: "ruma_getGasMode", params: [USER_WALLET] }, "u1", d);
 
-    it("answers ruma_getGasMode with sponsored, then erc20 after two sent operations", async () => {
+    const dataFor = (nonce: string, d: AaProxyDeps) => handleAaRpc(pm([userOp(execute(USDC), nonce), ENTRY_POINT, "0x2105", {}]), "u1", d);
+    const modeAt = (nonce: string, d: AaProxyDeps) => handleAaRpc({ jsonrpc: "2.0", id: 22, method: "ruma_getGasMode", params: [USER_WALLET, execute(USDC), nonce] }, "u1", d);
+
+    it("answers ruma_getGasMode with sponsored, then erc20 once two nonces got sponsored data", async () => {
       const d = deps();
       expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "sponsored" } });
-      await handleAaRpc(sendOp, "u1", d);
-      await handleAaRpc(sendOp, "u1", d);
+      await dataFor("0x0", d);
+      await dataFor("0x1", d);
       expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "erc20" } });
-      expect(d.forward).toHaveBeenCalledTimes(2);
+      expect(await modeAt("0x2", d)).toMatchObject({ result: { mode: "erc20" } });
+    });
+
+    it("keeps a retry of an already counted nonce sponsored after the free operations are used", async () => {
+      const d = deps();
+      await dataFor("0x0", d);
+      await dataFor("0x1", d);
+      expect(await modeAt("0x1", d)).toMatchObject({ result: { mode: "sponsored" } });
+      await dataFor("0x1", d);
+      expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
+      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ result: "ok" });
+    });
+
+    it("refuses a malformed nonce", async () => {
+      expect(await modeAt("7", deps())).toMatchObject({ error: { code: -32602, message: "Invalid nonce" } });
+      expect(await dataFor("nope", deps())).toMatchObject({ error: { code: -32602, message: "Invalid nonce" } });
     });
 
     it("charges USDC from the first operation when no free operations are configured", async () => {
@@ -183,9 +201,12 @@ describe("handleAaRpc", () => {
 
     it("sponsors as many operations as configured", async () => {
       const d = deps({ freeOpsLimit: 3 });
-      for (let i = 0; i < 3; i += 1) await handleAaRpc(sendOp, "u1", d);
-      expect(d.forward).toHaveBeenCalledTimes(3);
-      expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "erc20" } });
+      for (const nonce of ["0x0", "0x1", "0x2"]) {
+        await dataFor(nonce, d);
+        expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
+      }
+      await dataFor("0x3", d);
+      expect(sentCtx(d)).toEqual({ token: USDC });
     });
 
     it("checks the wallet and the address for ruma_getGasMode", async () => {
@@ -196,10 +217,10 @@ describe("handleAaRpc", () => {
 
     it("injects the sponsorship policy in sponsored mode and the USDC token in erc20 mode", async () => {
       const d = deps();
-      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      await dataFor("0x0", d);
       expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
       await d.freeOps.exhaust("u1");
-      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      await dataFor("0x1", d);
       expect(sentCtx(d)).toEqual({ token: USDC });
     });
 
@@ -216,52 +237,61 @@ describe("handleAaRpc", () => {
       expect(sentCtx(d)).toEqual({ token: USDC });
     });
 
-    it("does not count paymaster requests, only a sent operation", async () => {
+    it("counts a nonce once, however many attempts fetched data for it", async () => {
       const d = deps();
-      for (let i = 0; i < 3; i++) await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
-      expect(await d.freeOps.used("u1")).toBe(0);
-      await handleAaRpc(sendOp, "u1", d);
+      for (let i = 0; i < 30; i++) await dataFor("0x0", d);
+      expect(await d.freeOps.used("u1")).toBe(1);
+      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ result: "ok" });
       expect(await d.freeOps.used("u1")).toBe(1);
     });
 
-    it("releases the free operation of a send Pimlico refused", async () => {
-      const refusedSend = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32500, message: "no" } })) });
-      await handleAaRpc(sendOp, "u1", refusedSend);
-      expect(await refusedSend.freeOps.used("u1")).toBe(0);
+    it("counts data sent outside Ruma, since the next operation has a new nonce", async () => {
+      const d = deps();
+      await dataFor("0x0", d);
+      await dataFor("0x1", d);
+      await dataFor("0x2", d);
+      expect(sentCtx(d)).toEqual({ token: USDC });
     });
 
-    it("keeps the free operation of a send whose outcome is unknown, since it may have gone out", async () => {
+    it("does not count stub data", async () => {
+      const d = deps();
+      await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}], "pm_getPaymasterStubData"), "u1", d);
+      expect(await d.freeOps.used("u1")).toBe(0);
+    });
+
+    it("frees the nonce when Pimlico gives no data", async () => {
+      const refusedData = deps({ forward: vi.fn(async (b) => ({ jsonrpc: "2.0", id: b.id, error: { code: -32603, message: "internal" } })) });
+      await dataFor("0x0", refusedData);
+      expect(await refusedData.freeOps.used("u1")).toBe(0);
       const thrown = deps({ forward: vi.fn(async () => Promise.reject(new Error("502"))) });
-      await handleAaRpc(sendOp, "u1", thrown);
-      expect(await thrown.freeOps.used("u1")).toBe(1);
+      await dataFor("0x0", thrown);
+      expect(await thrown.freeOps.used("u1")).toBe(0);
     });
 
-    it("reserves the free operation before forwarding the send", async () => {
+    it("counts the nonce before forwarding the data request", async () => {
       const d = deps();
       let seen: number | undefined;
       vi.mocked(d.forward).mockImplementation(async (b) => {
         seen = await d.freeOps.used("u1");
         return { jsonrpc: "2.0", id: b.id, result: "ok" };
       });
-      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ result: "ok" });
+      await dataFor("0x0", d);
       expect(seen).toBe(1);
     });
 
-    it("lets only one of two concurrent sends use the last free operation", async () => {
+    it("lets only one of two concurrent new nonces take the last free operation", async () => {
       const d = deps();
-      await d.freeOps.reserve("u1");
-      const answers = await Promise.all([handleAaRpc(sendOp, "u1", d), handleAaRpc(sendOp, "u1", d)]);
+      await d.freeOps.claim("u1", "5");
+      const answers = await Promise.all([dataFor("0x6", d), dataFor("0x7", d)]);
       expect(answers.filter((a) => (a as { error?: { message?: string } }).error?.message === "Sponsorship refused: free operations used up")).toHaveLength(1);
       expect(d.forward).toHaveBeenCalledTimes(1);
       expect(await d.freeOps.used("u1")).toBe(2);
     });
 
-    it("keeps the free operation however many attempts fetched data without sending", async () => {
+    it("refuses a sponsored send whose nonce never got sponsored data", async () => {
       const d = deps();
-      for (let i = 0; i < 30; i++) await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
-      expect(await mode(d)).toMatchObject({ result: { mode: "sponsored" } });
-      expect(await handleAaRpc(sendOp, "u1", d)).not.toHaveProperty("error");
-      expect(await d.freeOps.used("u1")).toBe(1);
+      expect(await handleAaRpc(sendOp, "u1", d)).toMatchObject({ error: { code: -32001, message: "Sponsorship refused: free operations used up" } });
+      expect(d.forward).not.toHaveBeenCalled();
     });
 
     it("does not count a sent operation in erc20 mode", async () => {

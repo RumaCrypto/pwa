@@ -101,8 +101,15 @@ async function settlePaymaster(method: string, answer: unknown, userId: string, 
   }
 }
 
-async function gasModeOf(userId: string, freeOps: FreeOpsStore, limit: number) {
+/** Sponsored for a nonce that already got sponsored data, or while free operations are left. */
+async function gasModeOf(userId: string, freeOps: FreeOpsStore, limit: number, nonce: string | null) {
+  if (nonce !== null && (await freeOps.has(userId, nonce))) return "sponsored";
   return gasModeFor(await freeOps.used(userId), limit);
+}
+
+/** A user operation nonce as a canonical decimal string, or null. */
+function nonceOf(value: unknown): string | null {
+  return typeof value === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(value) ? BigInt(value).toString() : null;
 }
 
 /**
@@ -124,8 +131,12 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     // Optional: the operation's callData, so an always-sponsored operation can say so.
     const callData = request.params?.[1];
     if (callData !== undefined && (typeof callData !== "string" || !isHex(callData))) return rpcError(request.id, -32602, "Invalid call data");
+    // Optional: the operation's nonce, so a retry of an operation already counted stays free.
+    const nonce = request.params?.[2];
+    if (nonce !== undefined && nonceOf(nonce) === null) return rpcError(request.id, -32602, "Invalid nonce");
     if (!(await deps.ownsWallet(userId, sender))) return refused(request.id, "not your wallet");
-    const mode = callData !== undefined && isPayoutDetailsOnly(callData, deps.diamond) ? "sponsored" : await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit);
+    const mode =
+      callData !== undefined && isPayoutDetailsOnly(callData, deps.diamond) ? "sponsored" : await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit, nonceOf(nonce));
     return { jsonrpc: "2.0" as const, id: request.id, result: { mode } };
   }
 
@@ -140,10 +151,10 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
 
   let forwarded = request;
   let sponsored = false;
-  let sendIsSponsored = false;
   let exempt = false;
+  let nonce: string | null = null;
   if (SPONSORED_METHODS.has(request.method)) {
-    const op = request.params?.[0] as { sender?: unknown; callData?: unknown } | undefined;
+    const op = request.params?.[0] as { sender?: unknown; callData?: unknown; nonce?: unknown } | undefined;
     if (!op || typeof op.sender !== "string" || !isAddress(op.sender) || typeof op.callData !== "string" || !isHex(op.callData)) {
       return rpcError(request.id, -32602, "Invalid user operation");
     }
@@ -159,13 +170,14 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     // Decided here, never by the client: free operations are sponsored, later ones paid in USDC.
     // Payout details are always sponsored and never count as a free operation.
     exempt = isPayoutDetailsOnly(op.callData, deps.diamond);
-    sponsored = exempt || (await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit)) === "sponsored";
+    nonce = nonceOf(op.nonce);
+    if (!exempt && nonce === null) return rpcError(request.id, -32602, "Invalid nonce");
+    sponsored = exempt || (await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit, nonce)) === "sponsored";
     if (request.method === "eth_sendUserOperation") {
-      // Paymaster data fetched while free could otherwise be sent after the allowance is gone.
+      // Sponsored data is only ever given for a counted nonce; the send must be that one.
       const paid = paymasterModeOf(op as Record<string, unknown>);
       if (paid === "unknown") return refused(request.id, "unsupported paymaster");
-      if (paid === "sponsored" && !sponsored) return refused(request.id, "free operations used up");
-      sendIsSponsored = paid === "sponsored";
+      if (paid === "sponsored" && !exempt && !(await deps.freeOps.has(userId, nonce!))) return refused(request.id, "free operations used up");
     }
     if (PAYMASTER_METHODS.has(request.method)) {
       const params = [...(request.params ?? [])];
@@ -174,30 +186,32 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     }
   }
 
-  // A sponsored send takes its free operation first, atomically, so concurrent sends cannot share the last one.
-  const reserves = sendIsSponsored && !exempt;
-  if (reserves) {
-    let count: number;
+  // Signed sponsored data counts its nonce first, atomically, so concurrent requests cannot share the last free operation.
+  let claimed = false;
+  if (sponsored && !exempt && request.method === "pm_getPaymasterData") {
+    let claim: { added: boolean; used: number };
     try {
-      count = await deps.freeOps.reserve(userId);
+      claim = await deps.freeOps.claim(userId, nonce!);
     } catch (error) {
-      console.error("[aa-proxy] reserving a free operation failed:", error instanceof Error ? error.message : "unknown");
+      console.error("[aa-proxy] counting a free operation failed:", error instanceof Error ? error.message : "unknown");
       return refused(request.id, "could not check free operations");
     }
-    if (count > deps.freeOpsLimit) {
-      await quietly("releasing a free operation", () => deps.freeOps.release(userId));
+    claimed = claim.added;
+    if (claimed && claim.used > deps.freeOpsLimit) {
+      await quietly("undoing a free operation", () => deps.freeOps.unclaim(userId, nonce!));
       return refused(request.id, "free operations used up");
     }
   }
 
   try {
     const answer = await deps.forward(forwarded);
-    // Refused, so nothing went out. A result, or no answer at all, keeps the reservation.
-    if (reserves && errorOf(answer)) await quietly("releasing a free operation", () => deps.freeOps.release(userId));
+    // No data was given, so the nonce stays free for a retry.
+    if (claimed && errorOf(answer)) await quietly("undoing a free operation", () => deps.freeOps.unclaim(userId, nonce!));
     if (sponsored && !exempt && PAYMASTER_METHODS.has(request.method)) await settlePaymaster(request.method, answer, userId, deps.freeOps);
     return answer;
   } catch (error) {
     console.error("[aa-proxy] forwarding to Pimlico failed:", error instanceof Error ? error.message : "unknown");
+    if (claimed) await quietly("undoing a free operation", () => deps.freeOps.unclaim(userId, nonce!));
     if (request.method === "eth_sendUserOperation") return rpcError(request.id, OUTCOME_UNKNOWN_CODE, "Bundler outcome unknown");
     return rpcError(request.id, -32603, "Bundler unavailable");
   }

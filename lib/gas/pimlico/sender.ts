@@ -306,7 +306,9 @@ export function createPimlicoSender<C extends Chain>(deps: {
           getMode: async (c) => {
             // The operation's callData, so the proxy can tell an always-sponsored operation.
             const callData = await smartAccount.encodeCalls([c]);
-            const answer = (await request({ method: "ruma_getGasMode", params: [owner.address, callData] })) as { mode?: unknown } | null;
+            // And its nonce: a retry of an operation already counted stays free.
+            const nonce = toHex(await smartAccount.getNonce());
+            const answer = (await request({ method: "ruma_getGasMode", params: [owner.address, callData, nonce] })) as { mode?: unknown } | null;
             if (answer?.mode !== "sponsored" && answer?.mode !== "erc20") throw new Error("Unknown gas mode");
             return answer.mode;
           },
