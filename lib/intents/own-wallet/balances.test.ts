@@ -17,7 +17,6 @@ import {
   ethGasReserve,
   formatMinUsd,
   formatTokenAmount,
-  heldBelowMin,
   heldConvertible,
   isBelowMin,
   minConvertUsd,
@@ -255,15 +254,6 @@ describe("below the minimum is shown, never hidden", () => {
     expect(canReturnBelowMin({ kind: "dust", minUsd: 5 })).toBe(false);
   });
 
-  it("finds a balance already under the minimum on this network, skipping our leftovers", () => {
-    const classify = (b: OwnWalletBalance) => classifyOwnBalance(b, arbList, NONE, gas);
-    const small = bal("arb", "USDC", 200_000n);
-    const big = bal("arb", "ETH", parseEther("0.01"));
-    expect(heldBelowMin([big, small], "arb", classify, () => false)).toMatchObject({ balance: small, status: { kind: "below_min" } });
-    expect(heldBelowMin([big, small], "op", classify, () => false)).toBeNull();
-    expect(heldBelowMin([big, small], "arb", classify, (b) => b === small)).toBeNull();
-    expect(heldBelowMin([big], "arb", classify, () => false)).toBeNull();
-  });
 
   it("finds a convertible balance already there on this network, skipping our leftovers", () => {
     // 0.20 USDC on Arbitrum is convertible at today's cost: the screen used to say "waiting".

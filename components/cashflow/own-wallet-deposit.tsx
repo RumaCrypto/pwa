@@ -23,10 +23,8 @@ import {
   canReturnBelowMin,
   classifyOwnBalance,
   formatTokenAmount,
-  heldBelowMin,
   heldConvertible,
   isBelowMin,
-  shownAmount,
   type BalanceStatus,
   type OwnWalletBalance,
 } from "@/lib/intents/own-wallet/balances";
@@ -137,13 +135,14 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
   };
 
   const params = { network: network.name };
-  // What was there on open (the baseline stays, so top-ups still arrive): a convertible balance is offered, else one under the minimum shown.
+  // What was there on open (the baseline stays, so top-ups still arrive): a convertible balance is offered.
   const classifyHere = (b: OwnWalletBalance) => classifyOwnBalance(b, tokens!, sponsorship!, gasPrices);
   const ours = (b: OwnWalletBalance) => isLeftover(localStorage, owner!, b);
   const canClassify = initial && tokens && sponsorship && owner;
   // An arrival wins over both.
   const held = !small && canClassify ? heldConvertible(initial, network.id, classifyHere, ours) : null;
-  const shown = small ?? (canClassify && !held ? heldBelowMin(initial, network.id, classifyHere, ours) : null);
+  // Only what arrives during the visit is announced; what was already there shows on home.
+  const shown = small;
 
   return (
     <Screen
@@ -181,8 +180,6 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
               ? t("intents.own.address.starting")
               : shown
                 ? t("intents.own.belowMin.arrived", { amount: formatTokenAmount(shown.balance.amount, shown.balance.token.decimals, language), symbol: shown.balance.token.symbol })
-                : held
-                ? t("intents.own.belowMin.arrived", { amount: formatTokenAmount(shownAmount(held.balance, held.status), held.balance.token.decimals, language), symbol: held.balance.token.symbol })
                 : arrived
                 ? t("intents.own.address.arrived", { symbol: arrived.token.symbol })
                 : t("intents.own.address.waiting")}

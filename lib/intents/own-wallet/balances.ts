@@ -109,20 +109,6 @@ export function balanceRow(status: BalanceStatus): "convert" | "review" | "below
   return status.kind === "review" ? "review" : "below_min";
 }
 
-/** A balance of `network` already under the minimum (not one of our leftovers), to show instead of "waiting". */
-export function heldBelowMin(
-  balances: readonly OwnWalletBalance[],
-  network: OwnWalletNetwork,
-  classify: (balance: OwnWalletBalance) => BalanceStatus,
-  isLeftover: (balance: OwnWalletBalance) => boolean,
-): { balance: OwnWalletBalance; status: Extract<BalanceStatus, { kind: "below_min" | "dust" }> } | null {
-  for (const balance of balances) {
-    if (balance.network !== network || isLeftover(balance)) continue;
-    const status = classify(balance);
-    if (isBelowMin(status)) return { balance, status };
-  }
-  return null;
-}
 
 /** A balance of `network` already convertible (not one of our leftovers), to offer instead of "waiting". */
 export function heldConvertible(

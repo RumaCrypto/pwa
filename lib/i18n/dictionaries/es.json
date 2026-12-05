@@ -1046,11 +1046,10 @@
   "intents.own.return.upTo": "Hasta {amount} {symbol}",
   "intents.own.return.confirmUpTo": "Enviar hasta {amount} {symbol}",
   "intents.own.belowMin.title": "Monto bajo el mínimo",
-  "intents.own.belowMin.body": "Es menos del mínimo para convertir en {network}. Está seguro en tu propia wallet: si envías más {symbol}, los montos se suman y podrás convertirlo.",
-  "intents.own.belowMin.from": "Con el costo de red actual, desde ~USD {min}.",
+  "intents.own.belowMin.body": "Es menos del mínimo para convertir. Si envías más {symbol}, se suma.",
+  "intents.own.belowMin.from": "Es menos del mínimo para convertir (desde ~USD {min}). Si envías más {symbol}, se suma.",
   "intents.own.banner.belowMin": "Menos del mínimo para convertir",
   "intents.own.history.belowMin": "Menos del mínimo",
   "intents.own.highCost": "En {network} el costo de red es más alto: puede ser de varios dólares.",
-  "intents.own.belowMin.arrived": "Llegó {amount} {symbol}",
-  "intents.own.belowMin.waitCost": "En {network} el mínimo depende del costo de red: también puedes esperar a que baje."
+  "intents.own.belowMin.arrived": "Llegó {amount} {symbol}"
 }
