@@ -134,7 +134,7 @@ function ConversionProgress({ conversion, onHome }: { conversion: OwnWalletConve
       </p>
 
       <div className="mt-6">
-        <Step state="done" title={t("intents.own.track.arrived", params)} hint={t("intents.own.track.arrivedHint")} />
+        <Step state="done" title={t("intents.own.track.arrived")} hint={t("intents.own.track.arrivedHint")} />
         <Step
           state="active"
           title={unconfirmed ? t("intents.own.track.unconfirmed") : t("intents.own.track.converting")}

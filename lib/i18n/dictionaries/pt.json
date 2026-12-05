@@ -975,7 +975,7 @@
   "intents.own.track.heading": "Recebemos {amount} {symbol}",
   "intents.own.track.leadAuto": "Detectamos e estamos convertendo para USDC na Base. Você não precisa fazer nada.",
   "intents.own.track.leadManual": "Você confirmou a conversão. Estará no seu saldo em instantes.",
-  "intents.own.track.arrived": "Chegou à sua wallet na {network}",
+  "intents.own.track.arrived": "Seus ativos chegaram",
   "intents.own.track.arrivedHint": "Já é seu",
   "intents.own.track.converting": "Convertendo para USDC",
   "intents.own.track.convertingHint": "Costuma levar menos de 2 minutos",
