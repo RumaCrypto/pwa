@@ -476,6 +476,7 @@
   "sendFlow.rumaStage.confirmedHint": "{name} já tem os USDC na carteira.",
   "sendFlow.rumaStage.confirmedPendingHint": "Esperando a rede confirmar.",
   "payFlow.amount.title": "Pagar com QR",
+  "payFlow.amount.warning": "NÃO PEÇA UM QR AINDA",
   "payFlow.amount.hint": "Digite o que o negócio está cobrando. Você vai escanear o QR dele assim que encontrarmos um pagador.",
   "payFlow.amount.needsCountry": "Defina seu país de residência em Ajustes primeiro — ele decide em qual moeda isso é pago.",
   "payFlow.amount.setCountry": "Ir para Ajustes",
