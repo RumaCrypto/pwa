@@ -235,6 +235,14 @@ describe("conversion quote floor", () => {
     expect(quoteRefusal({ ...retry, amountIn: "200000", minAmountOut: "195400" }, ARB_USDC, 1, shown)).toBeNull();
     expect(quoteRefusal({ ...retry, amountIn: "200000", minAmountOut: "195300" }, ARB_USDC, 1, shown)).toBe("moved");
   });
+
+  it("judges ETH by the shown minimum scaled to the amount, as wei and USDC units differ", () => {
+    // 0.01 ETH at $3000: shown min 29.40; a live 28.50 is 3% worse, above the floor.
+    const shown = { amount: 10n ** 16n, estimate: { minAmountOut: "29400000" } };
+    const quote = { ...quoteFor({ amount: (10n ** 16n).toString() } as WithdrawQuoteRequest), minAmountOut: "29400000" };
+    expect(quoteRefusal(quote, ETH, 3000, shown)).toBeNull();
+    expect(quoteRefusal({ ...quote, minAmountOut: "28500000" }, ETH, 3000, shown)).toBe("moved");
+  });
 });
 
 describe("sponsored tokens", () => {

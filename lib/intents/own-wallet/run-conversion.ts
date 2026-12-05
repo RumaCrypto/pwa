@@ -5,7 +5,7 @@ import type { DepositStorage } from "../deposits";
 import { IntentsApiError } from "../api";
 import { errorKey, withdrawErrorKey } from "../errors";
 import { isMissingGas, isUserRejection } from "../withdraw-execution";
-import { QUOTE_DRIFT_BPS, WITHDRAW_SLIPPAGE_BPS, type WithdrawEstimate, type WithdrawQuote, type WithdrawQuoteRequest } from "../quote";
+import { QUOTE_DRIFT_BPS, WITHDRAW_SLIPPAGE_BPS, quoteStillHolds, type WithdrawEstimate, type WithdrawQuote, type WithdrawQuoteRequest } from "../quote";
 import { WithdrawError } from "../withdraw-errors";
 import { CONVERSION_FEE_MARGIN_BPS, spendableAmount, type OwnWalletBalance } from "./balances";
 import type { OwnWalletNetwork, OwnWalletToken } from "./config";
@@ -43,16 +43,23 @@ export function conversionFloor(amountIn: bigint, token: OwnWalletToken, priceUs
  * (amount in less the minimum out) may not exceed what the user saw it keep,
  * plus QUOTE_DRIFT_BPS of the amount. Its fee is mostly fixed, so a gas
  * hold-back that lowers the amount must not scale the shown minimum down.
+ * That needs one unit for both sides: ETH (wei vs USDC) is scaled instead.
  */
 export function quoteRefusal(quote: WithdrawQuote, token: OwnWalletToken, priceUsd: number, shown?: ShownEstimate): "floor" | "moved" | null {
   const amountIn = BigInt(quote.amountIn);
   const floor = conversionFloor(amountIn, token, priceUsd);
   if (floor === null || BigInt(quote.minAmountOut) < floor) return "floor";
   if (shown && shown.amount > 0n) {
-    const shownKept = shown.amount - BigInt(shown.estimate.minAmountOut);
-    // More than shown (more arrived) may keep proportionally more: slippage scales with the amount.
-    const allowed = (amountIn > shown.amount ? (shownKept * amountIn) / shown.amount : shownKept) + (amountIn * QUOTE_DRIFT_BPS) / 10_000n;
-    if (amountIn - BigInt(quote.minAmountOut) > allowed) return "moved";
+    if (token.address === null) {
+      // ETH: wei in, USDC out, so scale the shown minimum to the amount. It never holds back gas.
+      const minAmountOut = (BigInt(shown.estimate.minAmountOut) * amountIn) / shown.amount;
+      if (!quoteStillHolds({ ...quote, minAmountOut: minAmountOut.toString() }, quote)) return "moved";
+    } else {
+      const shownKept = shown.amount - BigInt(shown.estimate.minAmountOut);
+      // More than shown (more arrived) may keep proportionally more: slippage scales with the amount.
+      const allowed = (amountIn > shown.amount ? (shownKept * amountIn) / shown.amount : shownKept) + (amountIn * QUOTE_DRIFT_BPS) / 10_000n;
+      if (amountIn - BigInt(quote.minAmountOut) > allowed) return "moved";
+    }
   }
   return null;
 }
