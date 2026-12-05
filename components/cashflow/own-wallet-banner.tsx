@@ -8,7 +8,7 @@ import { isAddress, type Address } from "viem";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ListRow } from "@/components/ui/list-row";
-import { NetworkLogo } from "@/components/ui/network-logos";
+import { NetworkLogo, NetworkLogoStack } from "@/components/ui/network-logos";
 
 import { FLAGS } from "@/lib/flags";
 import { describeCauses } from "@/lib/gas/gas-error";
@@ -118,6 +118,23 @@ function Banner() {
   }, [convertMode, balances, gasPrices, tokens, sponsorship, settled, owner, convert, router]);
 
   if (items.length === 0) return null;
+
+  // Several: one summary row to the full list, so the main actions keep their place.
+  if (items.length > 1) {
+    const networks = [...new Set(items.map(({ balance }) => balance.network))].map(findNetwork);
+    const ready = items.filter(({ status }) => status.kind === "convertible").length;
+    return (
+      <Card className="mt-4">
+        <ListRow
+          leading={<NetworkLogoStack networks={networks} max={3} />}
+          title={t("intents.own.banner.many", { count: items.length })}
+          subtitle={ready === 0 ? undefined : ready === 1 ? t("intents.own.banner.readyOne") : t("intents.own.banner.ready", { count: ready })}
+          trailing={<Badge variant={ready > 0 ? "dark" : "outline"}>{t("intents.own.banner.view")}</Badge>}
+          onClick={() => router.push("/add-money/wallet/own/history")}
+        />
+      </Card>
+    );
+  }
 
   return (
     <Card divided className="mt-4">
