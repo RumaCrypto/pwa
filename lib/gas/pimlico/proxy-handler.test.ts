@@ -256,10 +256,10 @@ describe("handleAaRpc", () => {
       expect(await d.freeOps.used("u1")).toBe(2);
     });
 
-    it("charges USDC once six sponsored paymaster data answers were issued, except for payout details", async () => {
+    it("charges USDC once twenty sponsored paymaster data answers were issued, except for payout details", async () => {
       const d = deps();
-      for (let i = 0; i < 6; i++) await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
-      expect(await d.freeOps.issued("u1")).toBe(6);
+      for (let i = 0; i < 20; i++) await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
+      expect(await d.freeOps.issued("u1")).toBe(20);
       expect(await mode(d)).toEqual({ jsonrpc: "2.0", id: 22, result: { mode: "erc20" } });
       await handleAaRpc(pm([userOp(), ENTRY_POINT, "0x2105", {}]), "u1", d);
       expect(sentCtx(d)).toEqual({ token: USDC });

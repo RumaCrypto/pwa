@@ -32,7 +32,7 @@ export function readFreeSponsoredOps(env: Record<string, string | undefined> = p
  * was sent: signed data alone can be sent elsewhere, so the free-op count
  * cannot be the only limit. Leaves room for retries of the free operations.
  */
-export const MAX_SPONSORED_ISSUANCE = 6;
+export const MAX_SPONSORED_ISSUANCE = 20;
 
 export type GasMode = "sponsored" | "erc20";
 

@@ -20,9 +20,9 @@ describe("gasModeFor", () => {
   });
 
   it("charges USDC once Ruma has issued too much sponsored paymaster data, whatever was sent", () => {
-    expect(MAX_SPONSORED_ISSUANCE).toBe(6);
-    expect(gasModeFor(0, 5)).toBe("sponsored");
-    expect(gasModeFor(0, 6)).toBe("erc20");
+    expect(MAX_SPONSORED_ISSUANCE).toBe(20);
+    expect(gasModeFor(0, 19)).toBe("sponsored");
+    expect(gasModeFor(0, 20)).toBe("erc20");
   });
 
   it("follows the configured number of free operations", () => {
