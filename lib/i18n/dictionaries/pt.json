@@ -996,7 +996,7 @@
   "intents.own.track.transfer": "Transferência",
   "intents.own.track.view": "Ver no explorador",
   "intents.own.done.title": "Depósito",
-  "intents.own.done.subtitle": "Já está no seu saldo",
+  "intents.own.done.subtitle": "Já está disponível para enviar ou gastar na Ruma",
   "intents.own.done.button": "Pronto",
   "intents.own.review.title": "Depósito para revisar",
   "intents.own.review.where": "na sua wallet da {network}",
