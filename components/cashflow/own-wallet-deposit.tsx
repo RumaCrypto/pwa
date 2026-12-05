@@ -176,23 +176,6 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
             {CONVERT_MODE === "auto" ? t("intents.own.address.modeAuto") : t("intents.own.address.modeManual")}
           </Callout>
 
-          <div className="mt-5 flex justify-center">
-            <QrCode value={owner} size={180} label={t("intents.own.address.label", params)} />
-          </div>
-
-          <Card className="mt-4 px-5 py-5">
-            <p style={typography.body3} className="mb-2 text-text-tertiary">
-              {t("intents.own.address.label", params)}
-            </p>
-            <AddressChunks address={owner} />
-          </Card>
-
-          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-            {OWN_WALLET_TOKENS[network.id].map((token) => (
-              <Badge key={token.symbol}>{token.symbol}</Badge>
-            ))}
-          </div>
-
           <p style={typography.body5} className="mt-4 flex items-center justify-center gap-2 text-text-tertiary" role="status">
             <span className="h-2 w-2 rounded-full bg-success motion-safe:animate-pulse" aria-hidden />
             {starting
@@ -235,6 +218,23 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
               </button>
             </Callout>
           )}
+
+          <div className="mt-5 flex justify-center">
+            <QrCode value={owner} size={180} label={t("intents.own.address.label", params)} />
+          </div>
+
+          <Card className="mt-4 px-5 py-5">
+            <p style={typography.body3} className="mb-2 text-text-tertiary">
+              {t("intents.own.address.label", params)}
+            </p>
+            <AddressChunks address={owner} />
+          </Card>
+
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            {OWN_WALLET_TOKENS[network.id].map((token) => (
+              <Badge key={token.symbol}>{token.symbol}</Badge>
+            ))}
+          </div>
 
           <Callout tone="warning" className="mt-4">
             {t("intents.own.address.warning")}
