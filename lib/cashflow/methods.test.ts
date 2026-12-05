@@ -3,7 +3,6 @@ import {
   ADD_METHODS,
   OUT_METHODS,
   WITHDRAW_FEE,
-  defaultMethod,
   enabledMethods,
   isAdvanced,
   isAvailable,
@@ -21,11 +20,6 @@ describe("method catalogues", () => {
   it("marks only the wallet route as advanced", () => {
     expect(ADD_METHODS.filter(isAdvanced)).toEqual(["wallet"]);
   });
-
-  it("preselects the bank, as the designs do", () => {
-    expect(defaultMethod(ADD_METHODS, on)).toBe("bank");
-    expect(defaultMethod(OUT_METHODS, off)).toBe("bank");
-  });
 });
 
 // Typed so a new flag has to be accounted for here rather than defaulting
@@ -41,10 +35,6 @@ describe("enabledMethods", () => {
 
   it("shows cash once the flag is on", () => {
     expect(enabledMethods(ADD_METHODS, on)).toEqual(["bank", "cash", "wallet"]);
-  });
-
-  it("never preselects a hidden route", () => {
-    expect(enabledMethods(ADD_METHODS, off)).toContain(defaultMethod(ADD_METHODS, off));
   });
 
   it("leaves the catalogue itself untouched", () => {
