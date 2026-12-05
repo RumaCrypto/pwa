@@ -1,4 +1,4 @@
-import { erc20Abi, hexToBigInt, http, maxUint256, toHex, type Address, type Chain, type Hex, type PublicClient, type SignedAuthorization, type Transport } from "viem";
+import { erc20Abi, hexToBigInt, http, isHex, maxUint256, toHex, type Address, type Chain, type Hex, type PublicClient, type SignedAuthorization, type Transport } from "viem";
 import { UserOperationReceiptNotFoundError, createBundlerClient, createPaymasterClient, toSimple7702SmartAccount } from "viem/account-abstraction";
 import type { RpcTransaction } from "../client";
 import { maxCostInToken, parseTokenQuote, treasuryOf, usdcPaidTo, usdcTransferredBy, withPaymasterApproval, withTransferAmount, type TokenQuote } from "./erc20";
@@ -220,6 +220,15 @@ async function probeCost<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: AaC
   }
 }
 
+/** Pimlico's "fast" fees from pimlico_getUserOperationGasPrice; throws on anything else. */
+function pimlicoFees(answer: unknown): { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint } {
+  const fast = (answer as { fast?: { maxFeePerGas?: unknown; maxPriorityFeePerGas?: unknown } } | null)?.fast;
+  const fee = fast?.maxFeePerGas;
+  const tip = fast?.maxPriorityFeePerGas;
+  if (typeof fee !== "string" || !isHex(fee) || typeof tip !== "string" || !isHex(tip)) throw new Error("Pimlico gave no gas price");
+  return { maxFeePerGas: hexToBigInt(fee), maxPriorityFeePerGas: hexToBigInt(tip) };
+}
+
 /** The signer of the user's EOA, as viem's Simple7702 account takes it (Privy's `toViemAccount`). */
 export type PimlicoOwner = Parameters<typeof toSimple7702SmartAccount>[0]["owner"];
 
@@ -267,6 +276,8 @@ export function createPimlicoSender<C extends Chain>(deps: {
     chain,
     transport,
     paymaster: createPaymasterClient({ transport }),
+    // Not the node's fees: Arbitrum's priority fee is 0, under Pimlico's minimum, so the send is refused.
+    userOperation: { estimateFeesPerGas: async () => pimlicoFees(await request({ method: "pimlico_getUserOperationGasPrice", params: [] })) },
   });
   // Ruma's own methods (and Pimlico's quotes) are outside viem's bundler schema.
   const request = bundler.request as unknown as (args: { method: string; params: unknown[] }) => Promise<unknown>;

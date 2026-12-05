@@ -477,6 +477,15 @@ describe("handleAaRpc on Arbitrum and Optimism", () => {
   });
   const sentCtx = (d: OwnWalletAaProxyDeps) => (vi.mocked(d.forward).mock.calls.at(-1)![0].params as unknown[])[3];
 
+  it("forwards Pimlico's gas price, which the sender now prices operations with", async () => {
+    const { d } = ownDeps("arb");
+    const ask = { jsonrpc: "2.0" as const, id: 46, method: "pimlico_getUserOperationGasPrice", params: [] };
+    expect(await handleAaRpc(ask, "u1", d)).toEqual({ jsonrpc: "2.0", id: 46, result: "ok" });
+    expect(d.forward).toHaveBeenCalledWith(ask);
+    const onBase = deps();
+    expect(await handleAaRpc(ask, "u1", onBase)).toEqual({ jsonrpc: "2.0", id: 46, result: "ok" });
+  });
+
   it("answers erc20 for a gas token's transfer though no free operation was used", async () => {
     const { d, freeOps } = ownDeps("arb");
     expect(await modeFor(d, transferOf(ARB_USDC))).toEqual({ jsonrpc: "2.0", id: 40, result: { mode: "erc20" } });

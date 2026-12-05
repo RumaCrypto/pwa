@@ -23,13 +23,13 @@ import {
 
 type PrepareArgs = { calls: AaCall[]; authorization?: { chainId: number; nonce: number } };
 /** Records every bundler `prepareUserOperation`; `failWhen` makes a matching one fail simulation. */
-const bundlerStub = vi.hoisted(() => ({ prepareCalls: [] as PrepareArgs[], request: undefined as unknown, failWhen: (_: PrepareArgs): boolean => false }));
+const bundlerStub = vi.hoisted(() => ({ prepareCalls: [] as PrepareArgs[], request: undefined as unknown, failWhen: (_: PrepareArgs): boolean => false, config: undefined as unknown }));
 
 vi.mock("viem/account-abstraction", async (importOriginal) => ({
   ...(await importOriginal<typeof import("viem/account-abstraction")>()),
   createPaymasterClient: () => ({}),
   toSimple7702SmartAccount: async () => ({ encodeCalls: async () => "0x", entryPoint: { address: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" } }),
-  createBundlerClient: () => ({
+  createBundlerClient: (config: unknown) => (bundlerStub.config = config, {
     request: (args: unknown) => (bundlerStub.request as (a: unknown) => unknown)(args),
     prepareUserOperation: async (args: PrepareArgs) => {
       bundlerStub.prepareCalls.push(args);
@@ -407,5 +407,35 @@ describe("createPimlicoSender", () => {
     const approve = decodeFunctionData({ abi: erc20Abi, data: probe.calls[0].data });
     expect(approve.functionName).toBe("approve");
     expect(approve.args).toEqual([PAYMASTER, maxUint256]);
+  });
+
+  it("prices user operations at Pimlico's gas price, never the node's zero priority fee", async () => {
+    // Arbitrum's eth_maxPriorityFeePerGas is 0, so viem's default fees made Pimlico refuse the send:
+    // "maxPriorityFeePerGas must be at least 132000 (current maxPriorityFeePerGas: 0)".
+    const asked: string[] = [];
+    bundlerStub.request = async ({ method }: { method: string }) => {
+      asked.push(method);
+      return {
+        slow: { maxFeePerGas: toHex(26_580_000n), maxPriorityFeePerGas: toHex(132_000n) },
+        standard: { maxFeePerGas: toHex(27_908_496n), maxPriorityFeePerGas: toHex(138_600n) },
+        fast: { maxFeePerGas: toHex(29_237_472n), maxPriorityFeePerGas: toHex(145_200n) },
+      };
+    };
+    createPimlicoSender({
+      owner: { address: OWNER } as never,
+      client: {} as never,
+      chain: base,
+      gasToken: USDC_ADDRESS_BASE,
+      rpcUrl: "http://localhost/api/aa/rpc",
+      getToken: async () => null,
+      signAuthorization: vi.fn(),
+      diamond: null,
+    });
+    const estimate = (bundlerStub.config as { userOperation?: { estimateFeesPerGas?: () => Promise<unknown> } }).userOperation?.estimateFeesPerGas;
+    expect(await estimate?.()).toEqual({ maxFeePerGas: 29_237_472n, maxPriorityFeePerGas: 145_200n });
+    expect(asked).toEqual(["pimlico_getUserOperationGasPrice"]);
+
+    bundlerStub.request = async () => ({ fast: { maxFeePerGas: "nope" } });
+    await expect(estimate?.()).rejects.toThrow(/gas price/);
   });
 });
