@@ -9,9 +9,9 @@ export function gasShortfall(err: unknown): bigint | null {
   return findInCauses(err, (e): e is NotEnoughUsdcForGas => e instanceof NotEnoughUsdcForGas)?.neededUsdc ?? null;
 }
 
-/** What to send after a shortfall: the gas it asked for, plus 20% in case fees move. */
+/** What to send after a shortfall: less exactly the gas it asked for (already its most at the max fee). */
 export function holdBackGas(amount: bigint, shortfall: bigint): bigint {
-  return amount - (shortfall * 6n) / 5n;
+  return amount - shortfall;
 }
 
 /**

@@ -11,8 +11,8 @@ describe("gas hold-back", () => {
     expect(gasShortfall(new Error("other"))).toBeNull();
   });
 
-  it("holds back the shortfall plus 20%", () => {
-    expect(holdBackGas(1_000_000n, 100_000n)).toBe(880_000n);
+  it("holds back exactly the shortfall", () => {
+    expect(holdBackGas(1_000_000n, 100_000n)).toBe(900_000n);
   });
 
   it("only gas-paying ERC-20s, with Pimlico on, pay their own gas", () => {

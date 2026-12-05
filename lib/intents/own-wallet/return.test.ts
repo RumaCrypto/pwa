@@ -156,9 +156,9 @@ describe("runReturn", () => {
   it("retries once holding back the gas the token pays", async () => {
     const transfer = vi.fn().mockRejectedValueOnce(short()).mockResolvedValueOnce(HASH);
     const { deps } = setup({}, transfer);
-    await expect(runReturn(deps)).resolves.toMatchObject({ ok: true, amount: 10_000_000n - 120_000n });
+    await expect(runReturn(deps)).resolves.toMatchObject({ ok: true, amount: 10_000_000n - 100_000n });
     expect(transfer).toHaveBeenCalledTimes(2);
-    expect(transfer).toHaveBeenLastCalledWith(getAddress(eoa), 10_000_000n - 120_000n);
+    expect(transfer).toHaveBeenLastCalledWith(getAddress(eoa), 10_000_000n - 100_000n);
   });
 
   it("gives up after the one retry", async () => {
@@ -183,7 +183,7 @@ describe("runReturn", () => {
     await expect(runReturn(empty.deps)).rejects.toMatchObject({ code: "balance" });
 
     // The gas to hold back eats the whole balance: the shortfall is reported, not a zero send.
-    const err = new Error("wrapped", { cause: new NotEnoughUsdcForGas(9_000_000n) });
+    const err = new Error("wrapped", { cause: new NotEnoughUsdcForGas(10_000_000n) });
     const transfer = vi.fn().mockRejectedValue(err);
     const { deps } = setup({}, transfer);
     await expect(runReturn(deps)).rejects.toBe(err);

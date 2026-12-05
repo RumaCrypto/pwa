@@ -141,7 +141,7 @@ describe("runConversion", () => {
       .mockResolvedValueOnce(conversion({ depositAddress: DEPOSIT }));
     await runConversion(BALANCE, { ...deps, execute });
     expect(execute).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(deps.quote).mock.calls[1][0].amount).toBe(String(20_000_000n - 60_000n));
+    expect(vi.mocked(deps.quote).mock.calls[1][0].amount).toBe(String(20_000_000n - 50_000n));
   });
 
   it("gives up after the one gas retry", async () => {

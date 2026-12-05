@@ -84,7 +84,7 @@ export interface RunConversionDeps {
  * Quotes and sends a balance to Aurora. An active conversion of the token is
  * returned as is (also when `executeConversion` says "busy"). When the token
  * pays its own gas and the full balance leaves none for it, retries once with
- * that gas (plus 20%) kept back. A quote under the floor is never signed.
+ * that gas kept back. A quote under the floor is never signed.
  */
 export async function runConversion(balance: OwnWalletBalance, deps: RunConversionDeps): Promise<OwnWalletConversion> {
   const active = () => activeConversionFor(deps.storage, balance.network, balance.token.symbol, deps.now());
