@@ -20,7 +20,7 @@ import { parseNetworkCost } from "@/lib/gas/operating-costs";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { explorerTxUrl } from "@/lib/intents/explorers";
 import { findNetwork } from "@/lib/intents/networks";
-import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
+import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
 import { getConversion, isLapsedSigning, type OwnWalletConversion } from "@/lib/intents/own-wallet/conversions";
 import { ownBalancePath, useConversionStatus } from "@/lib/intents/own-wallet/use-conversion";
 
@@ -107,6 +107,7 @@ function Step({ state, title, hint }: { state: "done" | "active" | "todo"; title
 
 function ConversionProgress({ conversion, onHome }: { conversion: OwnWalletConversion; onHome: () => void }) {
   const { t } = useI18n();
+  const [convertMode] = useConvertMode();
   const params = { network: findNetwork(conversion.network).name, symbol: conversion.symbol, amount: conversion.amountFormatted };
   // Still "signing": the transfer may have gone out but is not confirmed yet.
   const unconfirmed = conversion.phase === "signing";
@@ -128,7 +129,7 @@ function ConversionProgress({ conversion, onHome }: { conversion: OwnWalletConve
       <p style={typography.body3} className="text-text-tertiary">
         {unconfirmed
           ? t("intents.own.track.unconfirmedHint")
-          : CONVERT_MODE === "auto"
+          : convertMode === "auto"
             ? t("intents.own.track.leadAuto")
             : t("intents.own.track.leadManual")}
       </p>

@@ -28,7 +28,8 @@ import {
   type BalanceStatus,
   type OwnWalletBalance,
 } from "@/lib/intents/own-wallet/balances";
-import { CONVERT_MODE, OWN_WALLET_TOKENS, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
+import { OWN_WALLET_TOKENS, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
+import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
 import { arrivals, claimAutoAttempt } from "@/lib/intents/own-wallet/run-conversion";
 import { isLeftover } from "@/lib/intents/own-wallet/conversions";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
@@ -50,6 +51,7 @@ import {
  */
 export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWalletNetwork } }) {
   const router = useRouter();
+  const [convertMode] = useConvertMode();
   const { t, language } = useI18n();
   const { user } = usePrivy();
   const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
@@ -104,7 +106,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
         continue;
       }
       acting.current = true;
-      if (status.kind === "convertible" && CONVERT_MODE === "auto" && claimAutoAttempt(balance)) {
+      if (status.kind === "convertible" && convertMode === "auto" && claimAutoAttempt(balance)) {
         /* eslint-disable-next-line react-hooks/set-state-in-effect -- shows progress while the arrival converts */
         setStarting(true);
         setError(null);
@@ -125,7 +127,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
       }
       return;
     }
-  }, [balances, gasPrices, tokens, tokensFailed, sponsorship, network.id, convert, router]);
+  }, [convertMode, balances, gasPrices, tokens, tokensFailed, sponsorship, network.id, convert, router]);
 
   const copy = async () => {
     if (!owner) return;
@@ -156,9 +158,20 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
               {copied ? t("cashflow.receive.copied") : t("cashflow.receive.copy")}
             </Button>
             {error && (
-              <p style={typography.body5} className="mt-3 text-center text-danger">
-                {errorText(error.err, network.id, error.balance.token)}
-              </p>
+              <>
+                <p style={typography.body5} className="mt-3 text-center text-danger">
+                  {errorText(error.err, network.id, error.balance.token)}
+                </p>
+                {/* A failed automatic conversion can still be done by hand. */}
+                <button
+                  type="button"
+                  style={typography.body4}
+                  className="mt-2 block w-full text-center text-primary"
+                  onClick={() => router.push(ownBalancePath(network.id, error.balance.token.symbol))}
+                >
+                  {t("intents.own.convert.confirm")}
+                </button>
+              </>
             )}
           </>
         ) : undefined

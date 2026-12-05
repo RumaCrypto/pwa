@@ -15,7 +15,7 @@ import { describeCauses } from "@/lib/gas/gas-error";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { findNetwork } from "@/lib/intents/networks";
 import { autoConvertCandidates, balanceRow, classifyOwnBalance, formatTokenAmount, isBelowMin, shownAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
-import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
+import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
 import { activeConversionFor, isLeftover } from "@/lib/intents/own-wallet/conversions";
 import { claimAutoAttempt, wasAutoAttempted } from "@/lib/intents/own-wallet/run-conversion";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
@@ -39,6 +39,7 @@ export function OwnWalletBanner() {
 }
 
 function Banner() {
+  const [convertMode] = useConvertMode();
   const router = useRouter();
   const { t, language } = useI18n();
   const { user, getAccessToken } = usePrivy();
@@ -76,12 +77,12 @@ function Banner() {
             if (starting.has(keyOf(balance))) return false;
             if (activeConversionFor(localStorage, balance.network, balance.token.symbol, new Date())) return false;
             // Auto shows a convertible balance only after its attempt failed, so the user can retry.
-            return CONVERT_MODE === "manual" || wasAutoAttempted(balance);
+            return convertMode === "manual" || wasAutoAttempted(balance);
           })
       : [];
 
   useEffect(() => {
-    if (CONVERT_MODE !== "auto" || !balances || !tokens || !sponsorship || !settled) return;
+    if (convertMode !== "auto" || !balances || !tokens || !sponsorship || !settled) return;
     const candidates = autoConvertCandidates(
       balances,
       (balance) => classifyOwnBalance(balance, tokens, sponsorship, gasPrices),
@@ -114,7 +115,7 @@ function Banner() {
           })
         );
     }
-  }, [balances, gasPrices, tokens, sponsorship, settled, owner, convert, router]);
+  }, [convertMode, balances, gasPrices, tokens, sponsorship, settled, owner, convert, router]);
 
   if (items.length === 0) return null;
 

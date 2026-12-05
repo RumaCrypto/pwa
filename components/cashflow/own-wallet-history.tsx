@@ -16,7 +16,8 @@ import { relativeDay } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { findNetwork } from "@/lib/intents/networks";
 import { balanceRow, classifyOwnBalance, formatTokenAmount, isBelowMin, shownAmount } from "@/lib/intents/own-wallet/balances";
-import { CONVERT_MODE } from "@/lib/intents/own-wallet/config";
+import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
+import { wasAutoAttempted } from "@/lib/intents/own-wallet/run-conversion";
 import { activeConversionFor, listConversions, type OwnWalletConversion } from "@/lib/intents/own-wallet/conversions";
 import { historyConversions } from "@/lib/intents/own-wallet/history";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
@@ -30,6 +31,7 @@ export function OwnWalletHistory() {
 }
 
 function History() {
+  const [convertMode] = useConvertMode();
   const router = useRouter();
   const { t, language } = useI18n();
   const { user } = usePrivy();
@@ -53,7 +55,8 @@ function History() {
     .filter(({ balance, status }) => {
       // Every balance that arrived is listed; below the minimum only to inform.
       if (balanceRow(status) !== "convert") return true;
-      return CONVERT_MODE === "manual" && !activeConversionFor(localStorage, balance.network, balance.token.symbol, now);
+      // Auto lists a convertible balance once its attempt failed, so it can be converted by hand.
+      return (convertMode === "manual" || wasAutoAttempted(balance)) && !activeConversionFor(localStorage, balance.network, balance.token.symbol, now);
     });
 
   const logo = (c: OwnWalletConversion["network"]) => <NetworkLogo network={findNetwork(c)} />;
