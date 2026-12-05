@@ -16,6 +16,7 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { findNetwork } from "@/lib/intents/networks";
 import { autoConvertCandidates, balanceRow, classifyOwnBalance, formatTokenAmount, isBelowMin, shownAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
+import { pendingSummary } from "@/lib/intents/own-wallet/pending-summary";
 import { activeConversionFor, isLeftover } from "@/lib/intents/own-wallet/conversions";
 import { claimAutoAttempt, wasAutoAttempted } from "@/lib/intents/own-wallet/run-conversion";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
@@ -120,14 +121,14 @@ function Banner() {
   if (items.length === 0) return null;
 
   // Several: one summary row to the full list, so the main actions keep their place.
-  if (items.length > 1) {
-    const networks = [...new Set(items.map(({ balance }) => balance.network))].map(findNetwork);
-    const ready = items.filter(({ status }) => status.kind === "convertible").length;
+  const summary = pendingSummary(items);
+  if (summary) {
+    const { ready } = summary;
     return (
       <Card className="mt-4">
         <ListRow
-          leading={<NetworkLogoStack networks={networks} max={3} />}
-          title={t("intents.own.banner.many", { count: items.length })}
+          leading={<NetworkLogoStack networks={summary.networks.map(findNetwork)} max={3} />}
+          title={t("intents.own.banner.many", { count: summary.count })}
           subtitle={ready === 0 ? undefined : ready === 1 ? t("intents.own.banner.readyOne") : t("intents.own.banner.ready", { count: ready })}
           trailing={<Badge variant={ready > 0 ? "dark" : "outline"}>{t("intents.own.banner.view")}</Badge>}
           onClick={() => router.push("/add-money/wallet/own/history")}
