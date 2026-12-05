@@ -28,7 +28,7 @@ describe("ownsWallet", () => {
 });
 
 describe("ownsEmbeddedWallet", () => {
-  const embedded = { type: "wallet", chain_type: "ethereum", wallet_client_type: "privy", address: "0xAbC0000000000000000000000000000000000001" };
+  const embedded = { type: "wallet", chain_type: "ethereum", wallet_client_type: "privy", wallet_index: 0, address: "0xAbC0000000000000000000000000000000000001" };
   const external = { type: "wallet", chain_type: "ethereum", wallet_client_type: "metamask", address: "0xAbC0000000000000000000000000000000000002" };
 
   it("matches the user's Privy embedded wallet, regardless of case", () => {
@@ -37,5 +37,12 @@ describe("ownsEmbeddedWallet", () => {
 
   it("does not count an external wallet the user linked", () => {
     expect(ownsEmbeddedWallet([embedded, external], external.address)).toBe(false);
+  });
+
+  it("does not count an additional embedded wallet, nor one whose index is unknown", () => {
+    const additional = { ...embedded, wallet_index: 1, address: "0xAbC0000000000000000000000000000000000003" };
+    const unindexed = { ...embedded, wallet_index: undefined, address: "0xAbC0000000000000000000000000000000000004" };
+    expect(ownsEmbeddedWallet([embedded, additional, unindexed], additional.address)).toBe(false);
+    expect(ownsEmbeddedWallet([embedded, additional, unindexed], unindexed.address)).toBe(false);
   });
 });
