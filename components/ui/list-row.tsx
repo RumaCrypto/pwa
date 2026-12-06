@@ -13,6 +13,8 @@ interface ListRowProps {
   chevron?: boolean;
   selected?: boolean;
   onClick?: () => void;
+  /** Smaller text, for rows that sit loose on a screen. */
+  compact?: boolean;
   className?: string;
 }
 
@@ -24,6 +26,7 @@ export function ListRow({
   chevron,
   selected,
   onClick,
+  compact,
   className,
 }: ListRowProps) {
   const Tag = onClick ? "button" : "div";
@@ -39,12 +42,12 @@ export function ListRow({
     >
       {leading}
       <span className="min-w-0 flex-1">
-        <span style={typography.body1} className="line-clamp-2 block">
+        <span style={compact ? typography.body3 : typography.body1} className="line-clamp-2 block">
           {title}
         </span>
         {subtitle && (
           // Wraps to a second line, as the designs do, before it ellipsizes.
-          <span style={typography.body4} className="mt-0.5 line-clamp-2 block text-text-secondary">
+          <span style={compact ? typography.body5 : typography.body4} className={clsx("mt-0.5 line-clamp-2 block", compact ? "text-text-tertiary" : "text-text-secondary")}>
             {subtitle}
           </span>
         )}
