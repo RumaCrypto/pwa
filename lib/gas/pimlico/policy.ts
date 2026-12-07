@@ -1,6 +1,6 @@
 import { decodeFunctionData, isAddress, isHex, parseAbi, toFunctionSelector, type Address, type Hex } from "viem";
 import { recoverAuthorizationAddress } from "viem/utils";
-import { USDC_ADDRESS_BASE } from "@/lib/usdc";
+import { USDC_ADDRESS_BASE, erc20TransferAbi } from "@/lib/usdc";
 
 /**
  * What Ruma lets Pimlico sponsor. The dashboard's "Allowed contracts" filters
@@ -93,6 +93,12 @@ export function diamondAddress(env: Record<string, string | undefined> = process
   return diamond && isAddress(diamond) ? (diamond as Address) : null;
 }
 
+/** Ruma's treasury, where its fees go, or null. */
+export function treasuryAddress(env: Record<string, string | undefined> = process.env): Address | null {
+  const treasury = env.NEXT_PUBLIC_RUMA_TREASURY_ADDRESS?.trim();
+  return treasury && isAddress(treasury) ? (treasury as Address) : null;
+}
+
 /** The diamond (when configured) and Base's USDC. */
 export function allowedTargets(env: Record<string, string | undefined> = process.env): Address[] {
   const diamond = diamondAddress(env);
@@ -117,17 +123,30 @@ const SET_SELL_ORDER_UPI_WITH_FIAT = {
 export const SET_SELL_ORDER_UPI_SELECTOR: Hex = toFunctionSelector(SET_SELL_ORDER_UPI_WITH_FIAT);
 
 /**
- * Whether a user operation only sends a sell order's payout details: exactly
- * one call, to the diamond, with `setSellOrderUpiWithFiat`. Ruma always
- * sponsors it, since a merchant has already accepted the order and charging
- * USDC the user may not have would strand it.
+ * Whether a user operation sends a sell order's payout details: one
+ * `setSellOrderUpiWithFiat` call to the diamond, optionally preceded by a
+ * USDC transfer of Ruma's fee to the treasury. Ruma always sponsors it, since
+ * a merchant has already accepted the order and charging USDC the user may
+ * not have would strand it.
  */
-export function isPayoutDetailsOnly(callData: Hex, diamond: Address | null): boolean {
+export function isPayoutDetailsCall(callData: Hex, diamond: Address | null, treasury: Address | null): boolean {
   if (!diamond) return false;
   const calls = callsOfUserOperation(callData);
-  if (!calls || calls.length !== 1) return false;
-  const [call] = calls;
-  return call.to.toLowerCase() === diamond.toLowerCase() && call.value === 0n && call.data.slice(0, 10).toLowerCase() === SET_SELL_ORDER_UPI_SELECTOR;
+  if (!calls || calls.length === 0 || calls.length > 2) return false;
+  const upi = calls[calls.length - 1];
+  const isUpi = upi.to.toLowerCase() === diamond.toLowerCase() && upi.value === 0n && upi.data.slice(0, 10).toLowerCase() === SET_SELL_ORDER_UPI_SELECTOR;
+  if (!isUpi) return false;
+  return calls.length === 1 || isFeeToTreasury(calls[0], treasury);
+}
+
+function isFeeToTreasury(call: AaCall, treasury: Address | null): boolean {
+  if (!treasury || call.to.toLowerCase() !== USDC_ADDRESS_BASE.toLowerCase() || call.value !== 0n) return false;
+  try {
+    const { functionName, args } = decodeFunctionData({ abi: erc20TransferAbi, data: call.data });
+    return functionName === "transfer" && args[0].toLowerCase() === treasury.toLowerCase() && args[1] > 0n;
+  } catch {
+    return false;
+  }
 }
 
 /** The calls a Simple7702 user operation makes, or null for calldata it does not recognize. */

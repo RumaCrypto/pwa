@@ -169,7 +169,7 @@ export default function SendTrackingScreen() {
 
       {order.phase === "completed" && (
         <OperatingCosts
-          serviceFee={order.quote.fee}
+          serviceFee={order.rumaFeeCharged ? order.quote.fee : null}
           network={parseNetworkCost(order.networkCost)}
           display={{ kind: "local", currency: order.quote.receive.currency, rate: order.quote.rate }}
         />

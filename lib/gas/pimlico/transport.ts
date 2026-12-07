@@ -1,6 +1,7 @@
 import { custom, type Address, type EIP1193Provider, type Hex } from "viem";
 import { isShortOfGas, type RpcTransaction } from "../client";
-import { SponsorshipRefused, type GasCharge, type SendStage } from "./sender";
+import type { AaCall } from "./policy";
+import { SponsorshipRefused, toAaCall, type GasCharge, type SendStage } from "./sender";
 
 /**
  * Wraps the wallet's provider so a transaction the wallet cannot pay for in
@@ -12,8 +13,8 @@ import { SponsorshipRefused, type GasCharge, type SendStage } from "./sender";
 export function pimlicoTransport(deps: {
   provider: EIP1193Provider;
   address: Address;
-  /** Sends the transaction as a user operation; resolves with the on-chain tx hash and what the gas cost (null when unknown). */
-  send: (tx: RpcTransaction, onStage?: (stage: SendStage) => void) => Promise<{ hash: Hex; charge: GasCharge | null }>;
+  /** Sends the calls as one user operation; resolves with the on-chain tx hash and what the gas cost (null when unknown). */
+  send: (calls: AaCall[], onStage?: (stage: SendStage) => void) => Promise<{ hash: Hex; charge: GasCharge | null }>;
   onCharge?: (charge: GasCharge) => void;
   /** Who hears the current send's stages; read per request. */
   onStage?: () => ((stage: SendStage) => void) | undefined;
@@ -28,7 +29,7 @@ export function pimlicoTransport(deps: {
         if (!(await isShortOfGas(provider, address, tx))) return provider.request({ method, params } as never);
 
         try {
-          const { hash, charge } = await deps.send(tx, deps.onStage?.());
+          const { hash, charge } = await deps.send([toAaCall(tx)], deps.onStage?.());
           if (charge) deps.onCharge?.(charge);
           return hash;
         } catch (error) {

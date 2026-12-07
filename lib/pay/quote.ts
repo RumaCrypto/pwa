@@ -3,10 +3,8 @@ import type { SupportedCurrency } from "@p2pdotme/sdk/qr-parsers";
 import type { CurrencyCode } from "@/lib/money/currencies";
 import { currencyForCountry } from "@/lib/money/currencies";
 import { sdkCurrencyForCountry } from "@/lib/contacts/contacts";
-import { add, convert, fromMinor, type Money } from "@/lib/money/money";
-
-/** 1% — matches the fee shown in the original designs for a $20 QR payment. */
-export const PAY_FEE_RATE = 0.01;
+import { RAMP_FEE, rampFeeOn } from "@/lib/fees/ramp-fee";
+import { add, convert, type Money } from "@/lib/money/money";
 
 export interface PayQuote {
   /** What the business is asking for, in its local currency. */
@@ -19,11 +17,8 @@ export interface PayQuote {
   /** 1 USDC = `rate` units of `local.currency`, locked in at order placement. */
   rate: number;
   country: string;
-}
-
-function feeOn(amount: Money): Money {
-  const cents = BigInt(Math.round(Number(amount.amount) * PAY_FEE_RATE));
-  return fromMinor(cents, amount.currency);
+  /** The fee is charged on chain; orders stored before that only showed it. */
+  feeOnChain?: boolean;
 }
 
 export function localCurrencyForCountry(country: string): CurrencyCode {
@@ -43,7 +38,7 @@ export function payCurrencyForCountry(country: string): SupportedCurrency {
 /** `rate` is local units per USDC, so converting `local` -> USDC divides by it. */
 export function buildPayQuote(local: Money, rate: number, country: string): PayQuote {
   const usdc = convert(local, 1 / rate, "USD");
-  const fee = feeOn(usdc);
+  const fee = rampFeeOn(usdc, RAMP_FEE);
 
   return {
     local,
@@ -52,5 +47,6 @@ export function buildPayQuote(local: Money, rate: number, country: string): PayQ
     total: add(usdc, fee),
     rate,
     country,
+    feeOnChain: true,
   };
 }

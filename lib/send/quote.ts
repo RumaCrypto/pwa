@@ -1,8 +1,6 @@
+import { RAMP_FEE, rampFeeOn } from "@/lib/fees/ramp-fee";
 import type { CurrencyCode } from "@/lib/money/currencies";
 import { add, convert, fromMinor, type Money } from "@/lib/money/money";
-
-/** 0.6% — $1.20 on the $200 send shown in the designs. */
-export const FEE_RATE = 0.006;
 
 /** The designs promise the recipient a fixed amount for fifteen minutes. */
 export const LOCK_MS = 15 * 60_000;
@@ -17,20 +15,24 @@ export interface Quote {
   receive: Money;
   lockedAt: Date;
   expiresAt: Date;
+  /** The fee is charged on chain; orders stored before that only showed it. */
+  feeOnChain?: boolean;
 }
 
+/** Ruma's fee on a sale through p2p.me. */
 export function feeOn(amount: Money): Money {
-  const cents = BigInt(Math.round(Number(amount.amount) * FEE_RATE));
-  return fromMinor(cents, amount.currency);
+  return rampFeeOn(amount, RAMP_FEE);
 }
 
+/** `fee: "none"` for a plain USDC transfer to a Ruma contact, which is free. */
 export function buildQuote(
   send: Money,
   rate: number,
   to: CurrencyCode,
-  at: Date = new Date()
+  at: Date = new Date(),
+  opts: { fee?: "ramp" | "none" } = {}
 ): Quote {
-  const fee = feeOn(send);
+  const fee = opts.fee === "none" ? fromMinor(0n, send.currency) : feeOn(send);
 
   return {
     send,
@@ -41,6 +43,7 @@ export function buildQuote(
     receive: convert(send, rate, to),
     lockedAt: at,
     expiresAt: new Date(at.getTime() + LOCK_MS),
+    feeOnChain: true,
   };
 }
 

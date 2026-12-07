@@ -21,6 +21,7 @@ import { countryName, formatLocalPayoutReference, localPayoutLabel } from "@/lib
 import { useMoney } from "@/lib/money/money-context";
 import { useDeposit } from "@/lib/deposit/deposit-context";
 import { useOrderTracking } from "@/lib/deposit/use-order-tracking";
+import { useBuyFeeCollection } from "@/lib/deposit/use-buy-fee-collection";
 import { STAGES, progressFor, stageState, type Order } from "@/lib/deposit/orders";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 import { formatDayAndTime } from "@/lib/datetime";
@@ -51,6 +52,7 @@ export default function DepositTrackingScreen() {
   );
 
   useOrderTracking(order, handleOrderUpdate);
+  useBuyFeeCollection(order, handleOrderUpdate);
 
   if (order === undefined) return null;
 
@@ -284,7 +286,7 @@ function DepositReceipt({ order }: { order: Order }) {
       </Card>
 
       <OperatingCosts
-        serviceFee={null}
+        serviceFee={order.rumaFeeCharged ? order.quote.fee : null}
         network={parseNetworkCost(order.networkCost)}
         display={{ kind: "local", currency: order.quote.local.currency, rate: order.quote.rate }}
       />

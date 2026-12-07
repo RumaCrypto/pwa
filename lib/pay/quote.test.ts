@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { buildPayQuote, PAY_FEE_RATE } from "./quote";
+import { describe, expect, it, vi } from "vitest";
+import { buildPayQuote } from "./quote";
 import { fromNumber } from "@/lib/money/money";
+
+vi.mock("@/lib/fees/ramp-fee", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/fees/ramp-fee")>()),
+  RAMP_FEE: { enabled: true, bps: 50, minCents: 10n, treasury: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" },
+}));
 
 describe("buildPayQuote", () => {
   it("converts the local amount to pay into USDC at the given rate", () => {
@@ -9,8 +14,8 @@ describe("buildPayQuote", () => {
 
     expect(quote.local).toEqual(fromNumber(108, "BRL"));
     expect(quote.usdc).toEqual(fromNumber(20, "USD"));
-    expect(quote.fee).toEqual(fromNumber(0.2, "USD"));
-    expect(quote.total).toEqual(fromNumber(20.2, "USD"));
+    expect(quote.fee).toEqual(fromNumber(0.1, "USD"));
+    expect(quote.total).toEqual(fromNumber(20.1, "USD"));
     expect(quote.country).toBe("BR");
   });
 
@@ -20,7 +25,8 @@ describe("buildPayQuote", () => {
     expect(quote.total.amount).toBe(0n);
   });
 
-  it("uses the agreed fee rate", () => {
-    expect(PAY_FEE_RATE).toBeCloseTo(0.01, 10);
+  it("charges Ruma's rate above the minimum", () => {
+    // R$1080 is 200 USDC; 0.5% of it is 1.
+    expect(buildPayQuote(fromNumber(1080, "BRL"), 5.4, "BR").fee).toEqual(fromNumber(1, "USD"));
   });
 });

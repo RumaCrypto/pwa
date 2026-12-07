@@ -42,6 +42,9 @@ export type SendStage = "pricing" | "sending" | "submitted";
 /** What a sent operation cost the user: nothing (a free operation) or the gas token (USDC on Base) the paymaster kept. */
 export type GasCharge = { kind: "free" } | { kind: "paid"; usdc: bigint };
 
+/** Sends calls as one Pimlico user operation and resolves with the on-chain tx hash. */
+export type SendBatch = (calls: AaCall[]) => Promise<Hex>;
+
 /** The wallet's USDC, less what the transaction itself moves, cannot cover the gas. Nothing was signed or sent. */
 export class NotEnoughUsdcForGas extends Error {
   constructor(public readonly neededUsdc: bigint) {
@@ -117,8 +120,8 @@ export interface PrepareDeps<Op extends PreparedOp = PreparedOp> {
   token: Address;
   /** The token needs its approval reset to 0 first (USDT on Ethereum). */
   resetApproval?: boolean;
-  /** The user's gas mode for an operation making `call`; the proxy always sponsors some calls. */
-  getMode(call: AaCall): Promise<GasMode>;
+  /** The user's gas mode for an operation making `calls`; the proxy always sponsors some calls. */
+  getMode(calls: AaCall[]): Promise<GasMode>;
   getQuote(): Promise<TokenQuote | null>;
   estimate(calls: AaCall[]): Promise<GasEstimate>;
   prepare(calls: AaCall[], limits?: GasLimits): Promise<Op>;
@@ -143,49 +146,49 @@ const refusal = (error: unknown, message: string) =>
  */
 export async function prepareGasOperation<Op extends PreparedOp>(
   deps: PrepareDeps<Op>,
-  call: AaCall,
+  calls: AaCall[],
   retried = false,
 ): Promise<{ prepared: Op; mode: GasMode; quote: TokenQuote | null }> {
-  const mode = await deps.getMode(call).catch((error: unknown) => Promise.reject(refusal(error, "Could not read the gas mode")));
-  if (mode === "erc20") return { ...(await prepareErc20(deps, call)), mode };
+  const mode = await deps.getMode(calls).catch((error: unknown) => Promise.reject(refusal(error, "Could not read the gas mode")));
+  if (mode === "erc20") return { ...(await prepareErc20(deps, calls)), mode };
   try {
-    const gas = await deps.estimate([call]);
-    const prepared = await deps.prepare([call], {
-      callGasLimit: callGasLimitFor(gas.callGasLimit, [call], deps.diamond),
+    const gas = await deps.estimate(calls);
+    const prepared = await deps.prepare(calls, {
+      callGasLimit: callGasLimitFor(gas.callGasLimit, calls, deps.diamond),
       verificationGasLimit: gas.verificationGasLimit,
       preVerificationGas: gas.preVerificationGas,
     });
     return { prepared, mode, quote: null };
   } catch (error) {
     if (retried) throw refusal(error, "Sponsorship failed");
-    return prepareGasOperation(deps, call, true);
+    return prepareGasOperation(deps, calls, true);
   }
 }
 
-/** What the wallet's gas token holds besides what `call` moves. */
-async function usdcLeft<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: AaCall): Promise<bigint> {
-  return (await deps.balance()) - usdcTransferredBy([call], deps.token);
+/** What the wallet's gas token holds besides what `calls` move. */
+async function usdcLeft<Op extends PreparedOp>(deps: PrepareDeps<Op>, calls: AaCall[]): Promise<bigint> {
+  return (await deps.balance()) - usdcTransferredBy(calls, deps.token);
 }
 
 /**
- * The erc20 gas limits for `call`, fees fixed, and the most they can cost.
+ * The erc20 gas limits for `calls`, fees fixed, and the most they can cost.
  * Throws NotEnoughUsdcForGas when what the wallet keeps can't pay it.
  */
-async function erc20Limits<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: AaCall, quote: TokenQuote): Promise<{ limits: GasLimits & { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }; cost: bigint }> {
+async function erc20Limits<Op extends PreparedOp>(deps: PrepareDeps<Op>, calls: AaCall[], quote: TokenQuote): Promise<{ limits: GasLimits & { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }; cost: bigint }> {
   const token = deps.token;
   // Pimlico will not estimate an erc20 operation, only prepare one; approving the maximum keeps it valid.
   let estimated: Op;
   try {
-    estimated = await deps.prepare(withPaymasterApproval([call], { token, paymaster: quote.paymaster, amount: maxUint256, allowance: 0n, resetFirst: deps.resetApproval }));
+    estimated = await deps.prepare(withPaymasterApproval(calls, { token, paymaster: quote.paymaster, amount: maxUint256, allowance: 0n, resetFirst: deps.resetApproval }));
   } catch (error) {
     // A wallet that cannot pay fails the simulation itself: price the same send of one unit,
     // which leaves gas as a hold-back would. The upper bound only if that fails too.
-    const needed = (await probeCost(deps, call, quote)) ?? ((FALLBACK_CALL_GAS + quote.postOpGas) * (await deps.maxFeePerGas()) * quote.exchangeRate) / 10n ** 18n;
-    if ((await usdcLeft(deps, call)) < needed) throw new NotEnoughUsdcForGas(needed);
+    const needed = (await probeCost(deps, calls, quote)) ?? ((FALLBACK_CALL_GAS + quote.postOpGas) * (await deps.maxFeePerGas()) * quote.exchangeRate) / 10n ** 18n;
+    if ((await usdcLeft(deps, calls)) < needed) throw new NotEnoughUsdcForGas(needed);
     throw refusal(error, "USDC gas estimate failed");
   }
   const limits = {
-    callGasLimit: callGasLimitFor(estimated.callGasLimit, [call], deps.diamond),
+    callGasLimit: callGasLimitFor(estimated.callGasLimit, calls, deps.diamond),
     verificationGasLimit: estimated.verificationGasLimit,
     preVerificationGas: estimated.preVerificationGas,
     paymasterVerificationGasLimit: estimated.paymasterVerificationGasLimit,
@@ -195,7 +198,7 @@ async function erc20Limits<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: A
     maxPriorityFeePerGas: estimated.maxPriorityFeePerGas,
   };
   const cost = maxCostInToken(limits, quote);
-  if ((await usdcLeft(deps, call)) < cost) throw new NotEnoughUsdcForGas(cost);
+  if ((await usdcLeft(deps, calls)) < cost) throw new NotEnoughUsdcForGas(cost);
   return { limits, cost };
 }
 
@@ -205,18 +208,18 @@ async function erc20Quote<Op extends PreparedOp>(deps: PrepareDeps<Op>): Promise
   return quote;
 }
 
-async function prepareErc20<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: AaCall): Promise<{ prepared: Op; quote: TokenQuote }> {
+async function prepareErc20<Op extends PreparedOp>(deps: PrepareDeps<Op>, calls: AaCall[]): Promise<{ prepared: Op; quote: TokenQuote }> {
   try {
     const quote = await erc20Quote(deps);
-    const { limits, cost } = await erc20Limits(deps, call, quote);
-    const calls = withPaymasterApproval([call], {
+    const { limits, cost } = await erc20Limits(deps, calls, quote);
+    const approved = withPaymasterApproval(calls, {
       token: deps.token,
       paymaster: quote.paymaster,
       amount: cost,
       allowance: await deps.allowance(quote.paymaster),
       resetFirst: deps.resetApproval,
     });
-    const prepared = await deps.prepare(calls, limits);
+    const prepared = await deps.prepare(approved, limits);
     // The paymaster sets its own gas limits; one above the approval would revert after the user signed.
     if (maxCostInToken(prepared, quote) > cost) throw new SponsorshipRefused("The USDC network fee rose while preparing");
     return { prepared, quote };
@@ -227,27 +230,28 @@ async function prepareErc20<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: 
 }
 
 /**
- * The most `call` can cost in the gas token, from one prepare and without
+ * The most `calls` can cost in the gas token, from one prepare and without
  * signing: 0 when sponsored. Throws as prepareGasOperation does.
  */
-export async function priceGasOperation<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: AaCall): Promise<bigint> {
-  const mode = await deps.getMode(call).catch((error: unknown) => Promise.reject(refusal(error, "Could not read the gas mode")));
+export async function priceGasOperation<Op extends PreparedOp>(deps: PrepareDeps<Op>, calls: AaCall[]): Promise<bigint> {
+  const mode = await deps.getMode(calls).catch((error: unknown) => Promise.reject(refusal(error, "Could not read the gas mode")));
   if (mode !== "erc20") return 0n;
   try {
-    return (await erc20Limits(deps, call, await erc20Quote(deps))).cost;
+    return (await erc20Limits(deps, calls, await erc20Quote(deps))).cost;
   } catch (error) {
     if (error instanceof NotEnoughUsdcForGas) throw error;
     throw refusal(error, "USDC gas failed");
   }
 }
 
-/** What `call` costs in gas when it sends one unit of the token, or null when that cannot be estimated. */
-async function probeCost<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: AaCall, quote: TokenQuote): Promise<bigint | null> {
-  const probe = withTransferAmount(call, deps.token, 1n);
-  if (!probe) return null;
+/** What `calls` cost in gas when each token transfer sends one unit, or null when that cannot be estimated. */
+async function probeCost<Op extends PreparedOp>(deps: PrepareDeps<Op>, calls: AaCall[], quote: TokenQuote): Promise<bigint | null> {
+  const probes = calls.map((call) => withTransferAmount(call, deps.token, 1n));
+  if (probes.every((probe) => probe === null)) return null;
+  const probe = probes.map((p, i) => p ?? calls[i]);
   try {
-    const op = await deps.prepare(withPaymasterApproval([probe], { token: deps.token, paymaster: quote.paymaster, amount: maxUint256, allowance: 0n, resetFirst: deps.resetApproval }));
-    return maxCostInToken({ ...op, callGasLimit: callGasLimitFor(op.callGasLimit, [call], deps.diamond) }, quote);
+    const op = await deps.prepare(withPaymasterApproval(probe, { token: deps.token, paymaster: quote.paymaster, amount: maxUint256, allowance: 0n, resetFirst: deps.resetApproval }));
+    return maxCostInToken({ ...op, callGasLimit: callGasLimitFor(op.callGasLimit, calls, deps.diamond) }, quote);
   } catch {
     return null;
   }
@@ -267,12 +271,18 @@ export type PimlicoOwner = Parameters<typeof toSimple7702SmartAccount>[0]["owner
 
 type Authorize = (input: { contractAddress: Address; chainId: number; nonce: number }) => Promise<Omit<SignedAuthorization, "address"> & { address?: Address }>;
 
+/** A wallet transaction as the call a user operation makes. */
+export function toAaCall(tx: RpcTransaction): AaCall {
+  if (!tx.to) throw new SponsorshipRefused("Contract creation is not sponsored");
+  return { to: tx.to, data: tx.data ?? "0x", value: tx.value ? hexToBigInt(tx.value) : 0n };
+}
+
 /**
- * Sends a transaction as a user operation. `price` prepares it the same way without
+ * Sends calls as one user operation. `price` prepares them the same way without
  * signing or sending: the most it can cost in the gas token, 0 when sponsored.
  */
-export type PimlicoSender = ((tx: RpcTransaction, onStage?: (stage: SendStage) => void) => Promise<{ hash: Hex; charge: GasCharge | null }>) & {
-  price: (tx: RpcTransaction) => Promise<bigint>;
+export type PimlicoSender = ((calls: AaCall[], onStage?: (stage: SendStage) => void) => Promise<{ hash: Hex; charge: GasCharge | null }>) & {
+  price: (calls: AaCall[]) => Promise<bigint>;
 };
 
 /** Pimlico's quote request for paying gas in `gasToken` on `chain`. */
@@ -325,10 +335,6 @@ export function createPimlicoSender<C extends Chain>(deps: {
   const readToken = (functionName: "balanceOf" | "allowance", args: [Address] | [Address, Address]) =>
     client.readContract({ address: gasToken, abi: erc20Abi, functionName, args } as never) as Promise<bigint>;
 
-  const toCall = (tx: RpcTransaction): AaCall => {
-    if (!tx.to) throw new SponsorshipRefused("Contract creation is not sponsored");
-    return { to: tx.to, data: tx.data ?? "0x", value: tx.value ? hexToBigInt(tx.value) : 0n };
-  };
 
   /** Runs `use` on the prepare deps for the user's account. Throws NotEnoughUsdcForGas, or SponsorshipRefused for anything else. */
   type Op = Awaited<ReturnType<typeof bundler.prepareUserOperation>>;
@@ -347,7 +353,7 @@ export function createPimlicoSender<C extends Chain>(deps: {
           resetApproval: deps.resetApproval,
           getMode: async (c) => {
             // The operation's callData, so the proxy can tell an always-sponsored operation.
-            const callData = await account.encodeCalls([c]);
+            const callData = await account.encodeCalls(c);
             // And its nonce: a retry of an operation already counted stays free.
             const nonce = toHex(await account.getNonce());
             const answer = (await request({ method: "ruma_getGasMode", params: [owner.address, callData, nonce] })) as { mode?: unknown } | null;
@@ -369,15 +375,15 @@ export function createPimlicoSender<C extends Chain>(deps: {
     }
   };
 
-  const price = async (tx: RpcTransaction): Promise<bigint> => {
-    const call = toCall(tx);
-    return withAccount((prepareDeps) => priceGasOperation(prepareDeps, call));
+  const price = async (calls: AaCall[]): Promise<bigint> => {
+    if (calls.length === 0) throw new SponsorshipRefused("Nothing to price");
+    return withAccount((prepareDeps) => priceGasOperation(prepareDeps, calls));
   };
 
-  const send = async (tx: RpcTransaction, onStage?: (stage: SendStage) => void) => {
-    const call = toCall(tx);
+  const send = async (calls: AaCall[], onStage?: (stage: SendStage) => void) => {
+    if (calls.length === 0) throw new SponsorshipRefused("Nothing to send");
     onStage?.("pricing");
-    const { prepared, mode, account } = await withAccount(async (prepareDeps, account) => ({ ...(await prepareGasOperation(prepareDeps, call)), account }));
+    const { prepared, mode, account } = await withAccount(async (prepareDeps, account) => ({ ...(await prepareGasOperation(prepareDeps, calls)), account }));
 
     // Signing opens Privy's modal; a user who rejects it should see that, not a fallback send.
     onStage?.("sending");

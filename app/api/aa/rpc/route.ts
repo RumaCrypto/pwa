@@ -4,7 +4,7 @@ import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
 import { getFreeOpsStore, readFreeSponsoredOps } from "@/lib/gas/pimlico/gas-mode";
 import { SPONSORED_OPS_PER_DAY, aaNetworkFrom, ownWalletGas } from "@/lib/gas/pimlico/own-wallet";
-import { allowedTargets, diamondAddress } from "@/lib/gas/pimlico/policy";
+import { allowedTargets, diamondAddress, treasuryAddress } from "@/lib/gas/pimlico/policy";
 import { handleAaRpc, type AaProxyDeps, type JsonRpcRequest, type OwnWalletAaProxyDeps } from "@/lib/gas/pimlico/proxy-handler";
 import { buildLimiter, guardRequest, readGuardConfig, type Limiter } from "@/lib/intents/guard";
 import { redisUrl } from "@/lib/redis";
@@ -96,6 +96,7 @@ if (network === "base" && !freeOps) return NextResponse.json({ error: "No Pimlic
           policyId: policyId!,
           targets: allowedTargets(),
           diamond: diamondAddress(),
+          treasury: treasuryAddress(),
           freeOps: freeOps!,
           freeOpsLimit: readFreeSponsoredOps(),
           token: USDC_ADDRESS_BASE,

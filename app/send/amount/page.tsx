@@ -68,7 +68,7 @@ export default function SendAmountStep() {
 
   const handleContinue = () => {
     if (rate === null) return;
-    setQuote(buildQuote(send, rate, target));
+    setQuote(buildQuote(send, rate, target, new Date(), { fee: isRuma ? "none" : "ramp" }));
     router.push("/send/review");
   };
 

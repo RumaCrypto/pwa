@@ -24,6 +24,8 @@ export interface PlacePayOrderParams {
   usdcAmount: bigint;
   /** 6-decimal bigint — the local fiat the QR is asking for, mirroring `quote.local`. */
   fiatAmount: bigint;
+  /** Ruma's fee in USDC units, charged at payout; checked against the balance before placing. */
+  rumaFee?: bigint;
 }
 
 export interface PlacePayOrderResult {
@@ -48,8 +50,9 @@ export async function placePayOrder({
   currency,
   usdcAmount,
   fiatAmount,
+  rumaFee,
 }: PlacePayOrderParams): Promise<PlacePayOrderResult> {
-  await ensureAllowanceBeforePlacing({ orders, walletClient, userAddress, currency, usdcAmount, orderType: PAY_ORDER_TYPE });
+  await ensureAllowanceBeforePlacing({ orders, walletClient, userAddress, currency, usdcAmount, orderType: PAY_ORDER_TYPE, rumaFee });
 
   const placeResult = await orders.placeOrder.execute({
     orderType: PAY_ORDER_TYPE,

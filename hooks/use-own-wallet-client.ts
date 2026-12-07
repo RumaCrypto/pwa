@@ -6,7 +6,7 @@ import { createWalletClient, custom, type Address, type Transport, type WalletCl
 import { FLAGS } from "@/lib/flags";
 import { serializableOwner } from "@/lib/gas/pimlico/owner";
 import { isShortOfGas, type RpcTransaction } from "@/lib/gas/client";
-import { createPimlicoSender, type GasCharge, type PimlicoOwner, type SendStage } from "@/lib/gas/pimlico/sender";
+import { createPimlicoSender, toAaCall, type GasCharge, type PimlicoOwner, type SendStage } from "@/lib/gas/pimlico/sender";
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
 import { OWN_WALLET_TOKENS, ownWalletChain, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { ownWalletClient } from "@/lib/viem";
@@ -73,7 +73,7 @@ export function useOwnWalletClient() {
           stageListener = listener;
         },
         // Pimlico only sends what the wallet's ETH can't pay for (see pimlicoTransport).
-        priceGas: sender ? async (tx) => ((await isShortOfGas(provider, address, tx)) ? sender.price(tx) : 0n) : undefined,
+        priceGas: sender ? async (tx) => ((await isShortOfGas(provider, address, tx)) ? sender.price([toAaCall(tx)]) : 0n) : undefined,
       };
     },
     [user?.wallet?.address, wallets, getAccessToken, signAuthorization],

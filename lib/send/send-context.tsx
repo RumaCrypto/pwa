@@ -1,5 +1,6 @@
 "use client";
 
+import { feeCharge } from "@/lib/fees/ramp-fee";
 import type { GasCharge } from "@/lib/gas/pimlico/sender";
 import { networkCostField } from "@/lib/gas/operating-costs";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
@@ -151,8 +152,8 @@ export function SendProvider({ children }: { children: ReactNode }) {
   const placeOrder = useCallback(async ({ quote: placed, contact, walletClient, userAddress, gasCharges }: PlaceOrderParams) => {
     // Consistent by construction: `receive` was derived from `send` via the
     // same locked rate, so the pair won't trip the contract's slippage check.
-    // The transfer-cost line isn't a real on-chain charge yet — only `send`
-    // is actually sold, not `total`.
+    // Only `send` is sold here; Ruma's fee goes out with the payout details
+    // (useOrderTracking). A transfer to a Ruma contact has none.
     const usdcAmount = placed.send.amount * TO_SDK_SCALE;
 
     // A "Has Ruma" contact is paid with a plain USDC transfer to their own
@@ -191,6 +192,7 @@ export function SendProvider({ children }: { children: ReactNode }) {
       currency: sdkCurrencyForCountry(contact.country),
       usdcAmount,
       fiatAmount,
+      rumaFee: feeCharge(placed.fee)?.amount,
     });
 
     const order: Order = {

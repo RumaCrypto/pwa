@@ -139,9 +139,15 @@ describe("runConversion", () => {
       .fn()
       .mockRejectedValueOnce(new WithdrawError("reverted", undefined, { cause: new Error("wrapped", { cause: new NotEnoughUsdcForGas(50_000n) }) }))
       .mockResolvedValueOnce(conversion({ depositAddress: DEPOSIT }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await runConversion(BALANCE, { ...deps, execute });
     expect(execute).toHaveBeenCalledTimes(2);
     expect(vi.mocked(deps.quote).mock.calls[1][0].amount).toBe(String(20_000_000n - 50_000n));
+    // A recovered first try is a warning, not an error.
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(error).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 
   it("reports quoting before each quote, and pricing again on the gas retry", async () => {
@@ -172,8 +178,13 @@ describe("runConversion", () => {
     const { deps } = setup();
     const short = new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(50_000n) });
     const execute = vi.fn().mockRejectedValue(short);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(runConversion(BALANCE, { ...deps, execute })).rejects.toBe(short);
     expect(execute).toHaveBeenCalledTimes(3);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]).toContain(short);
+    vi.restoreAllMocks();
   });
 
   it("keeps and logs the shortfall when holding back the gas leaves nothing to send", async () => {
