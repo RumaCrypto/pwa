@@ -199,7 +199,7 @@ async function prepareErc20<Op extends PreparedOp>(deps: PrepareDeps<Op>, call: 
   }
 }
 
-/** The signer of the user's EOA, as viem's Simple7702 account takes it (Privy's `toViemAccount`). */
+/** The signer of the user's EOA, as viem's Simple7702 account takes it (Para's `createParaViemAccount`). */
 export type PimlicoOwner = Parameters<typeof toSimple7702SmartAccount>[0]["owner"];
 
 type Authorize = (input: { contractAddress: Address; chainId: number; nonce: number }) => Promise<Omit<SignedAuthorization, "address"> & { address?: Address }>;
@@ -281,7 +281,7 @@ export function createPimlicoSender(deps: {
       throw new SponsorshipRefused(error instanceof Error ? error.message : "Sponsorship failed", { cause: error });
     }
 
-    // Signing opens Privy's modal; a user who rejects it should see that, not a fallback send.
+    // Signing can be refused (by the user or Para's policies); the user should see that, not a fallback send.
     const signature = await account.signUserOperation(prepared);
 
     let hash: Hex;
@@ -321,6 +321,6 @@ export function chargeOf(mode: GasMode, paymasterData: Hex | undefined, logs: Op
 
 async function signDelegation(authorize: Authorize, nonce: number): Promise<SignedAuthorization> {
   const { r, s, v, yParity, chainId } = await authorize({ contractAddress: SIMPLE_7702_IMPLEMENTATION, chainId: DEFAULT_SETTLEMENT_NETWORK.id, nonce });
-  // Privy may return only `v` (27/28); 7702 authorizations carry the y parity.
+  // A signer may return only `v` (27/28); 7702 authorizations carry the y parity.
   return { address: SIMPLE_7702_IMPLEMENTATION, chainId, nonce, r, s, yParity: yParity ?? (v === 28n ? 1 : 0) };
 }

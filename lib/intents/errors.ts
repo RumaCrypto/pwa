@@ -13,7 +13,7 @@ export type IntentsErrorKey =
 
 /** What the quote and persistent-address routes answer when the body fails our own validation; the user can't fix that. */
 const INVALID_REQUESTS = ["Invalid quote request", "Invalid persistent address request"];
-/** What the guard answers when Privy couldn't be reached to check the session. */
+/** What the guard answers when Para could not be reached to check the session. */
 const SESSION_CHECK_UNAVAILABLE = "Could not check your session";
 
 /** The refusals our withdrawal routes answer a bad recipient with (422); any other 422 is Aurora's own. */

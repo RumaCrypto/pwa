@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 
 import { fetchDepositStatus } from "./api";
 import { nextPollAction, type IntentDeposit } from "./deposits";
@@ -19,7 +19,7 @@ export function useDepositStatus(
   deposit: IntentDeposit | null | undefined,
   onUpdate: (patch: Partial<IntentDeposit>) => void
 ): boolean {
-  const { getAccessToken } = usePrivy();
+  const { getAccessToken } = useAuth();
   // Keyed by address so a stale "expired" never leaks onto another deposit.
   const [expiredAddress, setExpiredAddress] = useState<string | null>(null);
   const address = deposit?.depositAddress;

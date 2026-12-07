@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import clsx from "clsx";
 
 import { Screen } from "@/components/ui/screen";
@@ -30,7 +30,7 @@ export default function AddMoneyBankAmountStep() {
   const { format } = useMoney();
   const { setQuote } = useDeposit();
   const { country, loaded } = useResidency();
-  const { user } = usePrivy();
+  const { user } = useAuth();
 
   const [draft, setDraft] = useState("");
 
@@ -42,7 +42,7 @@ export default function AddMoneyBankAmountStep() {
     p2pBuyRateProvider,
     p2pBuyCountryOverrideRate
   );
-  const { limits: txLimits, loading: limitLoading } = useTxLimits(user?.wallet?.address, country);
+  const { limits: txLimits, loading: limitLoading } = useTxLimits(user?.address, country);
   const limit = txLimits?.buy ?? null;
 
   if (!loaded) return null;

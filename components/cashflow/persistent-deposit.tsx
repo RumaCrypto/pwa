@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { Copy } from "lucide-react";
 import { isAddress } from "viem";
 
@@ -42,8 +42,8 @@ import { usePersistentHistory } from "@/lib/intents/use-persistent-history";
  */
 export function PersistentDeposit({ network }: { network: Network }) {
   const { t, language } = useI18n();
-  const { user, getAccessToken } = usePrivy();
-  const recipient = user?.wallet?.address;
+  const { user, getAccessToken } = useAuth();
+  const recipient = user?.address;
 
   const [address, setAddress] = useState<PersistentAddress | null>(null);
   // Only for naming assets in the history; the address works without it.

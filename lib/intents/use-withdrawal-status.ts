@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 
 import { fetchDepositStatus } from "./api";
 import { isWithdrawalSettled, withdrawalPhaseFor, type IntentWithdrawal } from "./withdrawals";
@@ -19,7 +19,7 @@ export function useWithdrawalStatus(
   withdrawal: IntentWithdrawal | null | undefined,
   onUpdate: (patch: Partial<IntentWithdrawal>) => void
 ): void {
-  const { getAccessToken } = usePrivy();
+  const { getAccessToken } = useAuth();
   const address = withdrawal?.depositAddress;
   const phase = withdrawal?.phase;
   // A number, not the Date: every update revives a new Date object.

@@ -1,4 +1,5 @@
 import { FLAGS } from "@/lib/flags";
+import type { SessionWallet } from "./wallets";
 
 export interface GuardConfig {
   authRequired: boolean;
@@ -48,8 +49,10 @@ export type Limiter = (key: string) => boolean | Promise<boolean>;
 
 export interface Caller {
   userId: string | null;
-  /** What the limiter counts against: the Privy user, or the IP when auth is off. */
+  /** What the limiter counts against: the Para user, or the IP when auth is off. */
   key: string;
+  /** The caller's wallets, from their verified session; empty when auth is off. */
+  wallets: SessionWallet[];
 }
 
 const deny = (status: number, error: string) =>
@@ -59,7 +62,7 @@ export async function guardRequest(
   request: Request,
   deps: {
     config: GuardConfig;
-    verify: (token: string) => Promise<{ userId: string }>;
+    verify: (token: string) => Promise<{ userId: string; wallets: SessionWallet[] }>;
     limiter: Limiter | null;
   }
 ): Promise<Caller | Response> {
@@ -69,16 +72,16 @@ export async function guardRequest(
     const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
     if (!token) return deny(401, "Sign in required");
     try {
-      const { userId } = await deps.verify(token);
-      caller = { userId, key: userId };
+      const { userId, wallets } = await deps.verify(token);
+      caller = { userId, key: userId, wallets };
     } catch (err) {
-      // Privy unreachable is not the user's fault: saying "session expired" would send them to sign in for nothing.
+      // Para unreachable is not the user's fault: saying "session expired" would send them to sign in for nothing.
       if ((err as { name?: unknown } | null)?.name === "SessionCheckUnavailable") return deny(503, "Could not check your session");
       return deny(401, "Invalid session");
     }
   } else {
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-    caller = { userId: null, key: `ip:${ip}` };
+    caller = { userId: null, key: `ip:${ip}`, wallets: [] };
   }
 
   if (deps.limiter && !(await deps.limiter(caller.key))) return deny(429, "Too many requests, try again in a minute");
@@ -122,25 +125,27 @@ export async function intentsGuard(request: Request, route: IntentsRoute): Promi
   // With the feature off the routes should not exist, not just be unlinked.
   if (!FLAGS.multichainDeposits) return deny(404, "Not found");
   const config = readGuardConfig();
-  if (config.authRequired && (!process.env.PRIVY_APP_SECRET || !process.env.NEXT_PUBLIC_PRIVY_APP_ID)) {
-    return deny(503, "Session check is not configured");
-  }
+  // Imported lazily so tests of guardRequest never load jose or the JWKS.
+  const { paraSessionConfigured, verifyParaToken } = await import("./para-server");
+  if (config.authRequired && !paraSessionConfigured()) return deny(503, "Session check is not configured");
   if (sharedLimiter === undefined) {
     sharedLimiter = config.rateLimit ? await buildLimiter(config.rateLimit) : null;
   }
-  // Imported lazily so tests of guardRequest never load the Privy SDK.
-  const { verifyPrivyToken } = await import("./privy-server");
   const shared = sharedLimiter;
   const limiter: Limiter | null = shared ? (key) => shared(`${route}:${key}`) : null;
-  return guardRequest(request, { config, verify: verifyPrivyToken, limiter });
+  return guardRequest(request, { config, verify: verifyParaToken, limiter });
 }
 
+/** jose codes for a JWKS fetch that timed out, failed (non-200: GENERIC) or returned garbage. */
+const UNAVAILABLE_CODES = new Set(["ERR_JWKS_TIMEOUT", "ERR_JWKS_INVALID", "ERR_JOSE_GENERIC"]);
+
 /**
- * Privy's SDK reports every verification failure as InvalidAuthTokenError; only
- * the message says whether the token was bad or the check itself couldn't run
- * (its catch-all also covers a timeout fetching the signing keys).
+ * Whether the token was bad (expired, forged, for another app) or the check
+ * itself couldn't run (Para's keys unreachable). jose tags its errors with an
+ * `ERR_J…` code; anything without one is a network failure fetching the keys.
  */
 export function sessionCheckFailure(err: unknown): "invalid" | "unavailable" {
-  const message = err instanceof Error ? err.message : "";
-  return /expired|is invalid/i.test(message) ? "invalid" : "unavailable";
+  const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code !== "string" || !code.startsWith("ERR_J")) return "unavailable";
+  return UNAVAILABLE_CODES.has(code) ? "unavailable" : "invalid";
 }

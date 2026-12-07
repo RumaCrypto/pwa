@@ -25,7 +25,7 @@ import { buildQuote } from "@/lib/send/quote";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { useLimits } from "@/lib/limits/limits-context";
 import { balanceToMoney, fitsBalance, maxSend, shareOfMax, toDraft } from "@/lib/withdraw/amount";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 
 /** Shares of the most the user can send once the fee is counted; 100 is "Max". */
 const SHARES = [25, 50, 100] as const;
@@ -36,8 +36,8 @@ export default function WithdrawAmountStep() {
   const { country, loaded } = useResidency();
   const { details, draft, setDraft, setQuote } = useWithdraw();
   const { format } = useMoney();
-  const { user } = usePrivy();
-  const { balance, error: balanceError } = useUsdcBalance(user?.wallet?.address);
+  const { user } = useAuth();
+  const { balance, error: balanceError } = useUsdcBalance(user?.address);
   // The payout settles in the user's own corridor, which is what the shared limits read.
   const { limits } = useLimits();
 

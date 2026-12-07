@@ -15,7 +15,7 @@ const body = (destinationAsset: string, recipient: string, dry = false) =>
   buildWithdrawQuoteRequest({ asset: asset(destinationAsset), amount: 1_000_000n, recipient, refundTo: OWNER, dry, now: NOW });
 
 const deps = (overrides: Partial<Parameters<typeof checkWithdrawRequest>[1]> = {}) => ({
-  userId: "did:privy:1",
+  userId: "para-user-1",
   dry: false,
   tokens: async () => TOKENS,
   ownsWallet: vi.fn(async () => true),

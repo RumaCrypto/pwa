@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { ArrowDownLeft, ArrowUpRight, Check, Copy, Plus, Settings, Store } from "lucide-react";
 import clsx from "clsx";
 
@@ -40,8 +40,8 @@ import { NameSheet } from "@/components/settings/name-sheet";
 export default function HomePage() {
   const router = useRouter();
   const { t } = useI18n();
-  const { ready, authenticated, user } = usePrivy();
-  const address = user?.wallet?.address;
+  const { ready, authenticated, user } = useAuth();
+  const address = user?.address;
   const { displayName: ownName, username, email, setUsername } = useUsername();
   const [editingName, setEditingName] = useState(false);
 

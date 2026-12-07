@@ -71,9 +71,9 @@ describe("buildPersistentAddressRequest", () => {
   const body = { network: "tron" as const, recipient: getAddress(USER) };
 
   it("sends USDC on Base by asset ID to the user's wallet, owned by the session's user", () => {
-    expect(buildPersistentAddressRequest(body, "did:privy:abc")).toEqual({
+    expect(buildPersistentAddressRequest(body, "para-user-abc")).toEqual({
       recipient: getAddress(USER),
-      sender: "did:privy:abc",
+      sender: "para-user-abc",
       depositChain: "tron",
       destinationChain: "base",
       destinationAsset: USDC_BASE_ASSET_ID,

@@ -1,40 +1,41 @@
 "use client";
 
 import { useCallback } from "react";
-import { toViemAccount, usePrivy, useSign7702Authorization, useWallets } from "@privy-io/react-auth";
-import { createWalletClient, custom, isAddress, type Address, type EIP1193Provider, type Transport, type WalletClient } from "viem";
+import { useClient } from "@getpara/react-sdk";
+import { createParaViemAccount } from "@getpara/viem-v2-integration";
+import { createWalletClient, custom, isAddress, type Address, type Transport, type WalletClient } from "viem";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
+import { useAuth } from "@/hooks/use-auth";
 import { FLAGS } from "@/lib/flags";
-import { serializableOwner } from "@/lib/gas/pimlico/owner";
 import { createPimlicoSender, type GasCharge, type PimlicoOwner } from "@/lib/gas/pimlico/sender";
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
 import { baseClient } from "@/lib/viem";
+import { localAccountProvider } from "@/lib/wallet/local-account-provider";
 
 const DIAMOND = process.env.NEXT_PUBLIC_DIAMOND_ADDRESS;
 const DIAMOND_ADDRESS: Address | null = DIAMOND && isAddress(DIAMOND) ? DIAMOND : null;
 
 /**
- * Resolves a signer for the user's Privy wallet, for signing p2p.me orders and
+ * Resolves a signer for the user's Para wallet, for signing p2p.me orders and
  * transfers. `gasCharges()` lists how the gas of this client's transactions
  * was covered, so the caller can store the order's network cost.
  */
 export function useP2pWalletClient() {
-  const { user, getAccessToken } = usePrivy();
-  const { wallets } = useWallets();
-  const { signAuthorization } = useSign7702Authorization();
+  const para = useClient();
+  const { user, getAccessToken } = useAuth();
+  const address = user?.address;
 
   return useCallback(async (): Promise<{ walletClient: WalletClient; address: Address; gasCharges: () => GasCharge[] }> => {
-    const address = user?.wallet?.address as Address | undefined;
-    if (!address) throw new Error("No wallet connected");
+    if (!para || !address) throw new Error("No wallet connected");
 
-    const wallet = wallets.find((candidate) => candidate.address === address) ?? wallets[0];
-    if (!wallet) throw new Error("No wallet connected");
-
-    // Embedded wallets default to Ethereum mainnet; without switching first,
-    // Privy's provider rejects a Base request at the provider level before
-    // ever opening the approval modal.
-    await wallet.switchChain(DEFAULT_SETTLEMENT_NETWORK.id);
-    const provider = (await wallet.getEthereumProvider()) as EIP1193Provider;
+    // Para signs in the page (MPC), so the account works on any chain without switching.
+    const account = createParaViemAccount({ para, address });
+    const provider = localAccountProvider({
+      account,
+      chain: DEFAULT_SETTLEMENT_NETWORK,
+      publicClient: baseClient,
+      rpcUrl: process.env.NEXT_PUBLIC_BASE_RPC_URL,
+    });
     const charges: GasCharge[] = [];
     const onCharge = (charge: GasCharge) => charges.push(charge);
 
@@ -43,12 +44,11 @@ export function useP2pWalletClient() {
           provider,
           address,
           send: createPimlicoSender({
-            // Privy bundles its own viem: same account shape, nominally distinct to TypeScript.
-            owner: serializableOwner((await toViemAccount({ wallet })) as unknown as PimlicoOwner),
+            owner: account as PimlicoOwner,
             client: baseClient,
             rpcUrl: `${window.location.origin}/api/aa/rpc`,
             getToken: getAccessToken,
-            signAuthorization: (input) => signAuthorization(input, { address }),
+            signAuthorization: (input) => account.signAuthorization!(input),
             diamond: DIAMOND_ADDRESS,
           }),
           onCharge,
@@ -57,5 +57,5 @@ export function useP2pWalletClient() {
 
     const walletClient = createWalletClient({ account: address, chain: DEFAULT_SETTLEMENT_NETWORK, transport });
     return { walletClient, address, gasCharges: () => [...charges] };
-  }, [user?.wallet?.address, wallets, getAccessToken, signAuthorization]);
+  }, [para, address, getAccessToken]);
 }

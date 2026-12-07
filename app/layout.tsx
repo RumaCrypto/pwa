@@ -21,8 +21,8 @@ export const metadata: Metadata = {
   // convention, which emits the link tags itself.
 };
 
-// Privy's SDK touches browser-only globals during its client render; every
-// route sits under AppProviders (PrivyProvider), so static prerendering of
+// Para's SDK touches browser-only globals during its client render; every
+// route sits under AppProviders (ParaProvider), so static prerendering of
 // any page fails at build time without opting the whole tree out of it.
 export const dynamic = "force-dynamic";
 

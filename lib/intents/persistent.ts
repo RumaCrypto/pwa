@@ -86,7 +86,7 @@ export function validatePersistentAddressBody(body: unknown): PersistentAddressB
 }
 
 /**
- * `sender` is who the address belongs to. It is the Privy user, taken from the
+ * `sender` is who the address belongs to. It is the Para user, taken from the
  * verified session and never from the client, so one user can't mint (or read)
  * another's address. Without auth (local work only) the wallet stands in.
  */

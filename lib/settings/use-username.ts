@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { displayNameFor, normalizeUsername, usernameKey } from "./username";
 
 /**
@@ -9,9 +9,9 @@ import { displayNameFor, normalizeUsername, usernameKey } from "./username";
  * no Ruma profile store yet, and the email covers most users by default.
  */
 export function useUsername() {
-  const { user } = usePrivy();
+  const { user } = useAuth();
   const userId = user?.id;
-  const email = user?.email?.address;
+  const email = user?.email;
   const [username, setUsernameState] = useState<string | null>(null);
 
   useEffect(() => {

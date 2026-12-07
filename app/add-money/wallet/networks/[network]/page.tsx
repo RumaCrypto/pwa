@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { notFound, useParams, useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { isAddress } from "viem";
 
 import { Screen } from "@/components/ui/screen";
@@ -40,8 +40,8 @@ export default function NetworkAssetPage() {
 function AssetAndAmount({ network }: { network: Network }) {
   const router = useRouter();
   const { t } = useI18n();
-  const { user, getAccessToken } = usePrivy();
-  const recipient = user?.wallet?.address;
+  const { user, getAccessToken } = useAuth();
+  const recipient = user?.address;
 
   const [assets, setAssets] = useState<DepositAsset[] | null>(null);
   const [assetId, setAssetId] = useState<string | null>(null);

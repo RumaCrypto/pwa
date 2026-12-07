@@ -44,6 +44,6 @@ describe("displayNameFor", () => {
 
 describe("usernameKey", () => {
   it("is scoped to the Privy user, so two accounts on one device don't share a name", () => {
-    expect(usernameKey("did:privy:abc")).toBe("ruma-username:did:privy:abc");
+    expect(usernameKey("para-user-abc")).toBe("ruma-username:para-user-abc");
   });
 });

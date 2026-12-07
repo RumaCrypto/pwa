@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { notFound, useParams, useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { formatUnits, isAddress, parseUnits } from "viem";
 
 import { Screen } from "@/components/ui/screen";
@@ -37,8 +37,8 @@ export default function WithdrawNetworkPage() {
 function WithdrawForm({ network }: { network: Network }) {
   const router = useRouter();
   const { t } = useI18n();
-  const { user, getAccessToken } = usePrivy();
-  const owner = user?.wallet?.address;
+  const { user, getAccessToken } = useAuth();
+  const owner = user?.address;
   const { balance } = useUsdcBalance(owner);
 
   const [assets, setAssets] = useState<WithdrawAsset[] | null>(null);

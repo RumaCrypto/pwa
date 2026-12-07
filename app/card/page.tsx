@@ -14,7 +14,7 @@ import { DetailRow } from "@/components/ui/detail-row";
 import { PaymentCard } from "@/components/ui/payment-card";
 import { typography } from "@/constants/typography";
 
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useConverted, useMoney } from "@/lib/money/money-context";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
@@ -107,8 +107,8 @@ function ProvisionedCard() {
   const { format } = useMoney();
   const { setup, controls, busy, setStatus, updateControls, revealDetails } = useCard();
 
-  const { user } = usePrivy();
-  const { balance } = useUsdcBalance(user?.wallet?.address);
+  const { user } = useAuth();
+  const { balance } = useUsdcBalance(user?.address);
   const usdBalance = balance ? fromDecimalString(balance, "USD") : fromMinor(0n, "USD");
   const { money: displayBalance } = useConverted(usdBalance);
 

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auroraApiKey } from "@/lib/intents/aurora";
 import { intentsGuard } from "@/lib/intents/guard";
 import { readPersistentHistory } from "@/lib/intents/persistent-handler";
-import { userOwnsWallet } from "@/lib/intents/privy-server";
+import { walletChecks } from "@/lib/intents/wallets";
 import { isPlausibleDepositAddress } from "@/lib/intents/status";
 
 export const runtime = "nodejs";
@@ -20,6 +20,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Invalid address" }, { status: 400 });
   }
 
-  const result = await readPersistentHistory(address, caller.userId, { apiKey, ownsWallet: userOwnsWallet });
+  const result = await readPersistentHistory(address, caller.userId, { apiKey, ownsWallet: walletChecks(caller.wallets).ownsWallet });
   return NextResponse.json(result.body, { status: result.status });
 }

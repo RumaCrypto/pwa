@@ -2,30 +2,29 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, Fingerprint } from "lucide-react";
-import { OTPInput, SlotProps } from "input-otp";
-import clsx from "clsx";
-import { usePrivy, useLoginWithEmail, useLoginWithPasskey, useSignupWithPasskey } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useResidency } from "@/lib/settings/residency-context";
+import { useParaAuthFlow } from "@/providers/para-auth-flow";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { typography } from "@/constants/typography";
 
-type Step = "method" | "email" | "code";
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function LoginMethodStep() {
+/**
+ * Sign-in and sign-up are one step: Para tells a new email from a returning
+ * one after the code. The code is entered on Para's page, in a popup, and
+ * Para creates the wallet for a new account before the flow resolves.
+ */
+export default function LoginStep() {
   const { t } = useI18n();
   const router = useRouter();
-  const { authenticated } = usePrivy();
-  const { sendCode, loginWithCode, state: emailState } = useLoginWithEmail();
-  const { loginWithPasskey, state: passkeyState } = useLoginWithPasskey();
-  const { signupWithPasskey, state: signupPasskeyState } = useSignupWithPasskey();
+  const { authenticated } = useAuth();
+  const { startEmail, cancel, pending, blockedUrl, reopen } = useParaAuthFlow();
   const { country, loaded: residencyLoaded } = useResidency();
 
-  const [step, setStep] = useState<Step>("method");
   const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,75 +34,32 @@ export default function LoginMethodStep() {
     router.replace(country ? "/home" : "/onboarding/country");
   }, [authenticated, residencyLoaded, country, router]);
 
-  // Sign-in and sign-up are separate actions: a local flag can't tell whether
-  // the user already has a passkey (new device, installed PWA, cleared data).
-  // These headless hooks skip Privy's `createOnLogin`; the embedded wallet is
-  // created by <EnsureEmbeddedWallet /> in the Privy provider.
-  const handlePasskeyLogin = async () => {
+  const handleContinue = async () => {
     setError(null);
     try {
-      await loginWithPasskey();
-    } catch {
-      setError(t("onboarding.loginMethod.passkeyLoginError"));
-    }
-  };
-
-  const handlePasskeySignup = async () => {
-    setError(null);
-    try {
-      await signupWithPasskey();
-    } catch {
-      setError(t("onboarding.loginMethod.passkeySignupError"));
-    }
-  };
-
-  const handleSendCode = async () => {
-    setError(null);
-    try {
-      await sendCode({ email });
-      setStep("code");
-    } catch {
+      await startEmail(email.trim());
+    } catch (err) {
+      // Cancelling is the user's choice, not a failure to report.
+      if (err instanceof Error && /cancel/i.test(err.message)) return;
       setError(t("onboarding.liveness.error"));
     }
   };
 
-  const handleVerifyCode = async () => {
-    setError(null);
-    try {
-      await loginWithCode({ code });
-    } catch {
-      setError(t("onboarding.liveness.error"));
-    }
-  };
-
-  const emailBusy = emailState.status === "sending-code" || emailState.status === "submitting-code";
-  const passkeyBusy =
-    passkeyState.status === "generating-challenge" ||
-    passkeyState.status === "awaiting-passkey" ||
-    passkeyState.status === "submitting-response";
-
-  const signupPasskeyBusy =
-    signupPasskeyState.status === "generating-challenge" ||
-    signupPasskeyState.status === "awaiting-passkey" ||
-    signupPasskeyState.status === "submitting-response";
+  const validEmail = EMAIL_PATTERN.test(email.trim());
 
   return (
     <div className="flex flex-1 flex-col justify-between px-6 pb-8 pt-16">
       <div className="flex flex-1 flex-col justify-center gap-6">
-        {step === "method" && (
-          <>
-            <div>
-              <h1 style={typography.display3} className="mb-2">
-                {t("onboarding.loginMethod.title")}
-              </h1>
-              <p style={typography.body1} className="text-text-secondary">
-                {t("onboarding.loginMethod.subtitle")}
-              </p>
-            </div>
-          </>
-        )}
-
-        {step === "email" && (
+        {pending ? (
+          <div>
+            <h1 style={typography.display3} className="mb-2">
+              {t("onboarding.verify.title")}
+            </h1>
+            <p style={typography.body1} className="text-text-secondary">
+              {t("onboarding.verify.popupDescription", { email: email.trim() })}
+            </p>
+          </div>
+        ) : (
           <>
             <div>
               <h1 style={typography.display3} className="mb-2">
@@ -116,37 +72,14 @@ export default function LoginMethodStep() {
             <Input
               type="email"
               inputMode="email"
+              autoComplete="email"
               autoFocus
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && validEmail) void handleContinue();
+              }}
               placeholder={t("onboarding.email.placeholder")}
-            />
-          </>
-        )}
-
-        {step === "code" && (
-          <>
-            <div>
-              <h1 style={typography.display3} className="mb-2">
-                {t("onboarding.verify.title")}
-              </h1>
-              <p style={typography.body1} className="text-text-secondary">
-                {t("onboarding.verify.description")}
-              </p>
-            </div>
-            <OTPInput
-              maxLength={6}
-              value={code}
-              onChange={setCode}
-              autoFocus
-              containerClassName="flex justify-between gap-2"
-              render={({ slots }) => (
-                <>
-                  {slots.map((slot, idx) => (
-                    <OtpSlot key={idx} {...slot} />
-                  ))}
-                </>
-              )}
             />
           </>
         )}
@@ -159,56 +92,20 @@ export default function LoginMethodStep() {
       </div>
 
       <div className="flex flex-col gap-3">
-        {step === "method" && (
+        {pending ? (
           <>
-            <Button onClick={() => setStep("email")}>
-              <Mail size={20} />
-              {t("onboarding.loginMethod.emailButton")}
+            {/* Shown when the browser blocked the window; a tap is allowed to open it. */}
+            {blockedUrl && <Button onClick={reopen}>{t("onboarding.verify.openWindow")}</Button>}
+            <Button variant="secondary" onClick={() => void cancel()}>
+              {t("common.cancel")}
             </Button>
-            <Button
-              variant="secondary"
-              onClick={handlePasskeyLogin}
-              disabled={passkeyBusy || signupPasskeyBusy}
-            >
-              <Fingerprint size={20} />
-              {t("onboarding.loginMethod.passkeyButton")}
-            </Button>
-            <button
-              type="button"
-              onClick={handlePasskeySignup}
-              disabled={passkeyBusy || signupPasskeyBusy}
-              style={typography.body2}
-              className="py-2 text-primary disabled:opacity-50"
-            >
-              {t("onboarding.loginMethod.passkeySignupButton")}
-            </button>
           </>
-        )}
-        {step === "email" && (
-          <Button onClick={handleSendCode} disabled={!email || emailBusy}>
+        ) : (
+          <Button onClick={handleContinue} disabled={!validEmail}>
             {t("onboarding.email.login")}
           </Button>
         )}
-        {step === "code" && (
-          <Button onClick={handleVerifyCode} disabled={code.length < 6 || emailBusy}>
-            {t("onboarding.verify.button")}
-          </Button>
-        )}
       </div>
-    </div>
-  );
-}
-
-function OtpSlot({ char, isActive }: SlotProps) {
-  return (
-    <div
-      style={typography.heading2}
-      className={clsx(
-        "flex h-14 flex-1 items-center justify-center rounded-xl border bg-white",
-        isActive ? "border-primary" : "border-border-light"
-      )}
-    >
-      {char}
     </div>
   );
 }

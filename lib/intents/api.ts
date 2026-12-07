@@ -30,7 +30,7 @@ async function errorFrom(response: Response): Promise<IntentsApiError> {
   return new IntentsApiError(typeof message === "string" ? message : `Request failed (${response.status})`, response.status);
 }
 
-/** The routes check the Privy session when INTENTS_AUTH_REQUIRED is on; sending it always keeps the client agnostic. */
+/** The routes check the Para session when INTENTS_AUTH_REQUIRED is on; sending it always keeps the client agnostic. */
 function authHeaders(accessToken: string | null): Record<string, string> {
   return accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
 }

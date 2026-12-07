@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { usePrivy, useWallets } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import clsx from "clsx";
 import { AtSign, Check, Fingerprint, IdCard, Landmark, ScanFace, ShieldCheck, type LucideIcon } from "lucide-react";
-import type { Address } from "viem";
 
 import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
@@ -46,11 +45,10 @@ export default function LimitsScreen() {
   const router = useRouter();
   const { t } = useI18n();
   const { format } = useMoney();
-  const { user } = usePrivy();
-  const { ready: walletsReady } = useWallets();
+  const { user } = useAuth();
   const getWalletClient = useP2pWalletClient();
   const { country, loaded } = useResidency();
-  const address = user?.wallet?.address as Address | undefined;
+  const address = user?.address;
 
   // Shared with home, so a refetch after a verification updates both.
   const { limits, loading, refetch: refetchLimits } = useLimits();
@@ -77,7 +75,7 @@ export default function LimitsScreen() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get("code");
-    if (!code || !address || !walletsReady || finishing.current) return;
+    if (!code || !address || finishing.current) return;
     finishing.current = true;
 
     /* eslint-disable-next-line react-hooks/set-state-in-effect -- reflects the redirect just received. */
@@ -95,7 +93,7 @@ export default function LimitsScreen() {
         router.replace("/limits");
       }
     })();
-  }, [address, walletsReady, getWalletClient, refetchVerified, refetchLimits, router]);
+  }, [address, getWalletClient, refetchVerified, refetchLimits, router]);
 
   const verifyLiveness = async () => {
     if (!address) return;

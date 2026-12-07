@@ -2,11 +2,11 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 
 export default function RootGate() {
   const router = useRouter();
-  const { ready, authenticated } = usePrivy();
+  const { ready, authenticated } = useAuth();
 
   useEffect(() => {
     if (!ready) return;

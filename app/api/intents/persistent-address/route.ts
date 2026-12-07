@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auroraApiKey } from "@/lib/intents/aurora";
 import { intentsGuard } from "@/lib/intents/guard";
 import { createPersistentAddress } from "@/lib/intents/persistent-handler";
-import { userOwnsWallet } from "@/lib/intents/privy-server";
+import { walletChecks } from "@/lib/intents/wallets";
 
 export const runtime = "nodejs";
 
@@ -15,6 +15,6 @@ export async function POST(request: NextRequest) {
   if (!apiKey) return NextResponse.json({ error: "Deposits from other networks are not configured" }, { status: 503 });
 
   const body: unknown = await request.json().catch(() => null);
-  const result = await createPersistentAddress(body, caller.userId, { apiKey, ownsWallet: userOwnsWallet });
+  const result = await createPersistentAddress(body, caller.userId, { apiKey, ownsWallet: walletChecks(caller.wallets).ownsWallet });
   return NextResponse.json(result.body, { status: result.status });
 }

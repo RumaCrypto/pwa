@@ -3,9 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { auroraApiKey, auroraUrl, fetchAuroraTokens } from "./aurora";
 import { intentsGuard } from "./guard";
 import { nearAccountExists } from "./near-account";
-import { userOwnsWallet } from "./privy-server";
 import { checkDepositAsset } from "./deposit-check";
 import { isWithdrawalBody, refundModeFrom, validateQuoteRequest } from "./quote";
+import { walletChecks } from "./wallets";
 import { checkWithdrawRequest, type WithdrawCheck } from "./withdraw-check";
 
 // Aurora waits on solvers for a price, which can take a few seconds.
@@ -19,6 +19,7 @@ const FETCH_TIMEOUT_MS = 20000;
 export async function handleQuote(request: NextRequest, mode: "live" | "dry"): Promise<Response> {
   const caller = await intentsGuard(request, mode === "dry" ? "quote-dry" : "quote");
   if (caller instanceof Response) return caller;
+  const { ownsWallet } = walletChecks(caller.wallets);
 
   const apiKey = auroraApiKey();
   if (!apiKey) return NextResponse.json({ error: "Deposits from other networks are not configured" }, { status: 503 });
@@ -33,7 +34,7 @@ export async function handleQuote(request: NextRequest, mode: "live" | "dry"): P
         userId: caller.userId,
         dry: mode === "dry",
         tokens: () => fetchAuroraTokens(apiKey),
-        ownsWallet: userOwnsWallet,
+        ownsWallet,
         nearAccountExists: (id) => nearAccountExists(id),
       });
     } catch (err) {
@@ -54,7 +55,7 @@ export async function handleQuote(request: NextRequest, mode: "live" | "dry"): P
     if (caller.userId) {
       let owns: boolean;
       try {
-        owns = await userOwnsWallet(caller.userId, quoteRequest.recipient);
+        owns = await ownsWallet(caller.userId, quoteRequest.recipient);
       } catch {
         return NextResponse.json({ error: "Could not verify wallet" }, { status: 502 });
       }

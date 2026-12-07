@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import type { Address } from "viem";
 
 import { Screen } from "@/components/ui/screen";
@@ -31,8 +31,8 @@ export default function AddMoneyBankReviewScreen() {
   const { t, language } = useI18n();
   const { quote, placeOrder, reset } = useDeposit();
   const { format } = useMoney();
-  const { user } = usePrivy();
-  const address = user?.wallet?.address as Address | undefined;
+  const { user } = useAuth();
+  const address = user?.address as Address | undefined;
   const { limits } = useTxLimits(address, quote?.country);
   const getWalletClient = useP2pWalletClient();
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 
 import { requestWithdrawEstimate } from "./api";
 import { buildWithdrawQuoteRequest, type WithdrawEstimate } from "./quote";
@@ -17,7 +17,7 @@ const DEBOUNCE_MS = 500;
 export function useWithdrawEstimate(
   input: { asset: WithdrawAsset; recipient: string; amount: bigint; refundTo: `0x${string}` } | null
 ) {
-  const { getAccessToken } = usePrivy();
+  const { getAccessToken } = useAuth();
   // The result is stored with the key of the inputs it answers, so a result for
   // older inputs is never shown or saved for the current ones.
   const [result, setResult] = useState<{ key: string; estimate: WithdrawEstimate | null; error: unknown } | null>(null);

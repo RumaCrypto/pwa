@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 
 import { useResidency } from "@/lib/settings/residency-context";
 import { useTxLimits, type TxLimits } from "@/hooks/use-tx-limits";
@@ -18,9 +18,9 @@ const LimitsContext = createContext<LimitsContextType | undefined>(undefined);
 
 /** Shares one read of the user's limits so home and /limits never disagree. */
 export function LimitsProvider({ children }: { children: ReactNode }) {
-  const { user } = usePrivy();
+  const { user } = useAuth();
   const { country } = useResidency();
-  const value = useTxLimits(user?.wallet?.address, country);
+  const value = useTxLimits(user?.address, country);
 
   return <LimitsContext.Provider value={value}>{children}</LimitsContext.Provider>;
 }

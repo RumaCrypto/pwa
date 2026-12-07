@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 
 import { Screen } from "@/components/ui/screen";
 import { Button } from "@/components/ui/button";
@@ -31,8 +31,8 @@ export default function WithdrawScreen() {
   const [method, setMethod] = useState<CashflowMethod>(defaultMethod(OUT_METHODS));
   const methods = enabledMethods(OUT_METHODS);
 
-  const { user } = usePrivy();
-  const { balance } = useUsdcBalance(user?.wallet?.address);
+  const { user } = useAuth();
+  const { balance } = useUsdcBalance(user?.address);
   const usdBalance = balance ? fromDecimalString(balance, "USD") : fromMinor(0n, "USD");
   const { money: displayBalance } = useConverted(usdBalance);
 

@@ -1,30 +1,52 @@
-/**
- * Whether `address` is one of the Ethereum wallets linked to a Privy user.
- * A user can link several, and the client's `user.wallet` (the recipient) may
- * not be the first, so any match counts. Pure, so it is testable without the SDK.
- */
-export function ownsWallet(linkedAccounts: readonly unknown[], address: string): boolean {
-  const target = address.toLowerCase();
-  return linkedAccounts.some((account) => {
-    if (typeof account !== "object" || account === null) return false;
-    const a = account as { type?: unknown; chain_type?: unknown; address?: unknown };
-    return (
-      a.type === "wallet" &&
-      a.chain_type === "ethereum" &&
-      typeof a.address === "string" &&
-      a.address.toLowerCase() === target
-    );
-  });
+/** An EVM wallet named in the caller's verified Para session token. */
+export interface SessionWallet {
+  address: string;
+  /** Created by Para for this app (the user's own MPC wallet), not an external wallet they connected. */
+  embedded: boolean;
 }
 
 /**
- * Whether `address` is the user's Privy embedded wallet, not an external one
- * they linked. Gas sponsorship is limited to it: otherwise one account could
- * link many wallets and multiply its per-wallet sponsorship allowance.
+ * The EVM wallets in a Para session token's `data` claim. `wallets` are the
+ * ones Para provisioned through this app; `connectedWallets` repeats those and
+ * adds any external wallet connected in the session. Pure, so it is testable.
  */
-export function ownsEmbeddedWallet(linkedAccounts: readonly unknown[], address: string): boolean {
-  const embedded = linkedAccounts.filter(
-    (account) => typeof account === "object" && account !== null && (account as { wallet_client_type?: unknown }).wallet_client_type === "privy",
+export function walletsFromClaims(data: unknown): SessionWallet[] {
+  const read = (list: unknown) =>
+    (Array.isArray(list) ? list : []).flatMap((entry) => {
+      const w = entry as { type?: unknown; address?: unknown } | null;
+      return w && w.type === "EVM" && typeof w.address === "string" ? [w.address.toLowerCase()] : [];
+    });
+  const claims = (data ?? {}) as { wallets?: unknown; connectedWallets?: unknown };
+  const embedded = new Set(read(claims.wallets));
+  const all = new Set([...embedded, ...read(claims.connectedWallets)]);
+  return [...all].map((address) => ({ address, embedded: embedded.has(address) }));
+}
+
+/**
+ * Whether `address` is one of the caller's wallets. A user can have several,
+ * and the client's wallet (the recipient) may not be the first, so any match counts.
+ */
+export function ownsWallet(wallets: readonly SessionWallet[], address: string): boolean {
+  const target = address.toLowerCase();
+  return wallets.some((w) => w.address.toLowerCase() === target);
+}
+
+/**
+ * Whether `address` is the caller's Para wallet, not an external one they
+ * connected. Gas sponsorship is limited to it: otherwise one account could
+ * connect many wallets and multiply its per-wallet sponsorship allowance.
+ */
+export function ownsEmbeddedWallet(wallets: readonly SessionWallet[], address: string): boolean {
+  return ownsWallet(
+    wallets.filter((w) => w.embedded),
+    address,
   );
-  return ownsWallet(embedded, address);
+}
+
+/** The `ownsWallet(userId, address)` lookups the handlers take, answered from the caller's verified token. */
+export function walletChecks(wallets: readonly SessionWallet[]) {
+  return {
+    ownsWallet: async (_userId: string, address: string) => ownsWallet(wallets, address),
+    ownsEmbeddedWallet: async (_userId: string, address: string) => ownsEmbeddedWallet(wallets, address),
+  };
 }

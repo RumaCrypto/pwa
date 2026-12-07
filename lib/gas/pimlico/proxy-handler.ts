@@ -17,7 +17,7 @@ export interface AaProxyDeps {
   freeOpsLimit: number;
   /** The ERC-20 (USDC) a user pays gas in once the free operations are used. */
   token: Address;
-  /** Whether `address` is the caller's Privy embedded wallet. */
+  /** Whether `address` is the caller's Para wallet (not an external one). */
   ownsWallet(userId: string, address: string): Promise<boolean>;
   getCode(address: Address): Promise<Hex | undefined>;
   getNonce(address: Address): Promise<number>;

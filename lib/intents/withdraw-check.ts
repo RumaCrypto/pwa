@@ -10,7 +10,7 @@ const refuse = (status: number, error: string): WithdrawCheck => ({ ok: false, s
  * Everything the server decides about a withdrawal quote before spending our
  * Aurora key on it. The recipient is a stranger's address by design, so what
  * ties the request to the caller is the refund: it must go back to one of
- * their own wallets. Lookups (tokens, Privy, NEAR) are injected for tests and
+ * their own wallets. Lookups (tokens, wallets, NEAR) are injected for tests and
  * may throw; the route turns that into a 502.
  */
 export async function checkWithdrawRequest(

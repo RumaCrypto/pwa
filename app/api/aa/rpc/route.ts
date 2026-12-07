@@ -5,7 +5,8 @@ import { getFreeOpsStore, readFreeSponsoredOps } from "@/lib/gas/pimlico/gas-mod
 import { allowedTargets, diamondAddress } from "@/lib/gas/pimlico/policy";
 import { handleAaRpc } from "@/lib/gas/pimlico/proxy-handler";
 import { buildLimiter, guardRequest, readGuardConfig, type Limiter } from "@/lib/intents/guard";
-import { userOwnsEmbeddedWallet, verifyPrivyToken } from "@/lib/intents/privy-server";
+import { paraSessionConfigured, verifyParaToken } from "@/lib/intents/para-server";
+import { walletChecks } from "@/lib/intents/wallets";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import { baseClient } from "@/lib/viem";
 
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest) {
 
   const apiKey = process.env.PIMLICO_API_KEY;
   const policyId = process.env.PIMLICO_SPONSORSHIP_POLICY_ID;
-  if (!apiKey || !policyId || !process.env.PRIVY_APP_SECRET || !process.env.NEXT_PUBLIC_PRIVY_APP_ID) {
+  if (!apiKey || !policyId || !paraSessionConfigured()) {
     return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
   }
 
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest) {
   // This route spends Ruma's sponsorship budget, so it always needs a session.
   const caller = await guardRequest(request, {
     config: { ...readGuardConfig(), authRequired: true },
-    verify: verifyPrivyToken,
+    verify: verifyParaToken,
     limiter: (key) => shared(`${polling ? "aa-receipt" : "aa-rpc"}:${key}`),
   });
   if (caller instanceof Response) return caller;
@@ -63,7 +64,7 @@ export async function POST(request: NextRequest) {
     freeOps,
     freeOpsLimit: readFreeSponsoredOps(),
     token: USDC_ADDRESS_BASE,
-    ownsWallet: userOwnsEmbeddedWallet,
+    ownsWallet: walletChecks(caller.wallets).ownsEmbeddedWallet,
     getCode: (address) => baseClient.getCode({ address }),
     getNonce: (address) => baseClient.getTransactionCount({ address }),
     forward: async (rpc) => {

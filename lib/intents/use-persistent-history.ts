@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 
 import { fetchPersistentHistory } from "./api";
 import type { PersistentHistory } from "./persistent";
@@ -21,7 +21,7 @@ export interface PersistentHistoryState {
  * pauses while the tab is hidden and catches up when it is shown again.
  */
 export function usePersistentHistory(address: string | null): PersistentHistoryState {
-  const { getAccessToken } = usePrivy();
+  const { getAccessToken } = useAuth();
   // Keyed by address so a previous address's history never shows under a new one.
   const [state, setState] = useState<PersistentHistoryState & { address: string | null }>({
     address: null,

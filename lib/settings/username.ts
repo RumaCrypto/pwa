@@ -1,7 +1,7 @@
 /** Long enough for a first and last name, short enough for the home header chip. */
 export const USERNAME_MAX_LENGTH = 24;
 
-/** Per Privy user, so a second account signing in on the same device doesn't inherit the name. */
+/** Per Para user, so a second account signing in on the same device doesn't inherit the name. */
 export function usernameKey(userId: string): string {
   return `ruma-username:${userId}`;
 }

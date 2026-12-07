@@ -22,7 +22,7 @@ import { useMoney } from "@/lib/money/money-context";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
 import { convert } from "@/lib/money/money";
 import { buildQuote } from "@/lib/send/quote";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { useTxLimits } from "@/hooks/use-tx-limits";
 
 const QUICK = [20, 50, 100];
@@ -42,10 +42,10 @@ export default function SendAmountStep() {
   const rate = isRuma ? 1 : fetchedRate;
   const loading = !isRuma && rateLoading;
   const error = !isRuma && rateError;
-  const { user } = usePrivy();
+  const { user } = useAuth();
   // The order settles in the contact's corridor, so that is the limit that applies.
   // A Ruma contact is a plain USDC transfer that never touches p2p.me's limits.
-  const { limits } = useTxLimits(user?.wallet?.address, contact && !isRuma ? contact.country : null);
+  const { limits } = useTxLimits(user?.address, contact && !isRuma ? contact.country : null);
 
   useEffect(() => {
     // Waiting for `loaded` matters most right after creating a contact, when the

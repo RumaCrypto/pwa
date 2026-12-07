@@ -16,7 +16,7 @@ import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
 import { usePay } from "@/lib/pay/pay-context";
 import { countryName } from "@/lib/contacts/contacts";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { useTxLimits } from "@/hooks/use-tx-limits";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 
@@ -25,9 +25,9 @@ export default function PayReviewScreen() {
   const { t, language } = useI18n();
   const { quote, placeOrder, reset } = usePay();
   const { format } = useMoney();
-  const { user } = usePrivy();
+  const { user } = useAuth();
   // The business is paid in its own corridor, so that is the limit that applies.
-  const { limits } = useTxLimits(user?.wallet?.address, quote?.country);
+  const { limits } = useTxLimits(user?.address, quote?.country);
   const getWalletClient = useP2pWalletClient();
 
   const [submitting, setSubmitting] = useState(false);

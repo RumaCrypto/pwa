@@ -3,7 +3,7 @@
 import { networkCostField } from "@/lib/gas/operating-costs";
 import { useEffect, useRef, useState } from "react";
 import { notFound, useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { formatUnits, isAddress, type Address } from "viem";
 import { Copy, ExternalLink } from "lucide-react";
 
@@ -74,9 +74,9 @@ function WithdrawReview() {
   const router = useRouter();
   const { t } = useI18n();
   const { format } = useMoney();
-  const { user, getAccessToken } = usePrivy();
+  const { user, getAccessToken } = useAuth();
   const getWalletClient = useP2pWalletClient();
-  const owner = user?.wallet?.address;
+  const owner = user?.address;
 
   const [draft, setDraft] = useState<WithdrawDraft | null | undefined>(undefined);
   const [shown, setShown] = useState<WithdrawEstimate | null>(null);

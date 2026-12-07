@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { PrivyProvider } from "./privy-provider";
+import { ParaProvider } from "./para-provider";
 import { I18nProvider } from "@/lib/i18n/i18n-context";
 import { MoneyProvider } from "@/lib/money/money-context";
 import { ResidencyProvider } from "@/lib/settings/residency-context";
@@ -12,7 +12,7 @@ import { SendProvider } from "@/lib/send/send-context";
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
-    <PrivyProvider>
+    <ParaProvider>
       <I18nProvider>
         {/* Inside I18n: money formatting follows the active language. */}
         <MoneyProvider>
@@ -28,6 +28,6 @@ export function AppProviders({ children }: { children: ReactNode }) {
           </ResidencyProvider>
         </MoneyProvider>
       </I18nProvider>
-    </PrivyProvider>
+    </ParaProvider>
   );
 }

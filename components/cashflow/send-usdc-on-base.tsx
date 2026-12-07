@@ -3,7 +3,7 @@
 import { networkCostField } from "@/lib/gas/operating-costs";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { isAddress, type Address } from "viem";
 
 import { Screen } from "@/components/ui/screen";
@@ -31,8 +31,8 @@ export function SendUsdcOnBase() {
   const router = useRouter();
   const { t } = useI18n();
   const { format } = useMoney();
-  const { user } = usePrivy();
-  const { balance } = useUsdcBalance(user?.wallet?.address);
+  const { user } = useAuth();
+  const { balance } = useUsdcBalance(user?.address);
   const getWalletClient = useP2pWalletClient();
 
   const [amount, setAmount] = useState("");

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { usePrivy } from "@privy-io/react-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { Copy } from "lucide-react";
 
 import { Screen } from "@/components/ui/screen";
@@ -16,8 +16,8 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 
 export function ReceiveAddress() {
   const { t } = useI18n();
-  const { user } = usePrivy();
-  const address = user?.wallet?.address;
+  const { user } = useAuth();
+  const address = user?.address;
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {

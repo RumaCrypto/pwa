@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { USDC_BASE_ASSET_ID } from "./networks";
 import { OwnershipCache, createPersistentAddress, readPersistentHistory, type PersistentDeps } from "./persistent-handler";
 
-const USER_ID = "did:privy:abc";
+const USER_ID = "para-user-abc";
 const WALLET = "0x5aeda56215b167893e80b4fe645ba6d5bab767de";
 const TRON_ADDRESS = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t";
 const BODY = { network: "tron", recipient: WALLET };
@@ -115,7 +115,7 @@ describe("readPersistentHistory", () => {
   });
 
   it("answers 404 for someone else's address, and for one Aurora does not know", async () => {
-    expect((await readPersistentHistory(TRON_ADDRESS, USER_ID, deps(aurora("did:privy:other")))).status).toBe(404);
+    expect((await readPersistentHistory(TRON_ADDRESS, USER_ID, deps(aurora("para-user-other")))).status).toBe(404);
     expect((await readPersistentHistory(TRON_ADDRESS, USER_ID, deps(aurora(null)))).status).toBe(404);
   });
 
