@@ -39,7 +39,8 @@ export async function POST(request: NextRequest) {
   }
 
   const freeOps = await getFreeOpsStore();
-  if (!freeOps) return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
+  console.log("freeOps count: ", freeOps);
+  if (!freeOps) return NextResponse.json({ error: "No Pimlico free ops" }, { status: 503 });
 
   const body: unknown = await request.json().catch(() => null);
   const polling = RECEIPT_METHODS.has((body as { method?: unknown } | null)?.method as string);
