@@ -993,6 +993,8 @@
   "intents.own.track.confirmingHint": "Alguns segundos",
   "intents.own.track.receiving": "Recebendo seu envio",
   "intents.own.track.receivingHint": "Costuma levar menos de 2 minutos",
+  "intents.own.track.estimateSeconds": "Costuma levar cerca de {n} s",
+  "intents.own.track.estimateMinutes": "Costuma levar cerca de {n} min",
   "intents.own.track.elapsed": "Tempo: {time}",
   "intents.own.track.slow": "Está demorando mais que o normal. Seus fundos estão seguros; se a conversão falhar, eles voltam para sua carteira.",
   "intents.own.track.converting": "Convertendo para USDC",

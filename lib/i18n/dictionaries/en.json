@@ -993,6 +993,8 @@
   "intents.own.track.confirmingHint": "A few seconds",
   "intents.own.track.receiving": "Receiving your transfer",
   "intents.own.track.receivingHint": "Usually takes under 2 minutes",
+  "intents.own.track.estimateSeconds": "Usually takes about {n} s",
+  "intents.own.track.estimateMinutes": "Usually takes about {n} min",
   "intents.own.track.elapsed": "Elapsed: {time}",
   "intents.own.track.slow": "This is taking longer than usual. Your funds are safe; if the conversion fails, they go back to your wallet.",
   "intents.own.track.converting": "Converting to USDC",

@@ -22,6 +22,8 @@ export interface OwnWalletConversion {
   completedAt?: Date;
   /** When the network (or the bundler) accepted the transfer; may come before its tx hash. */
   sentAt?: Date;
+  /** Aurora's estimate of how long the conversion takes, from the quote. */
+  timeEstimateSec?: number;
 }
 
 type Stored = Omit<OwnWalletConversion, "createdAt" | "deadline" | "completedAt" | "sentAt"> & {

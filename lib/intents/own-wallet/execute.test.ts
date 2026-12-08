@@ -49,7 +49,7 @@ describe("executeConversion", () => {
       return HASH;
     });
     const result = await executeConversion(input(), deps);
-    expect(result).toMatchObject({ phase: "awaiting_deposit", transferTxHash: HASH, symbol: "USDT0", network: "arb", amountFormatted: "10.0", amountOutFormatted: "9.9" });
+    expect(result).toMatchObject({ phase: "awaiting_deposit", transferTxHash: HASH, symbol: "USDT0", network: "arb", amountFormatted: "10.0", amountOutFormatted: "9.9", timeEstimateSec: 60 });
     expect(deps.transfer).toHaveBeenCalledWith(DEPOSIT, 10_000_000n, expect.any(Function));
     expect(deps.submitTx).toHaveBeenCalledWith(HASH, DEPOSIT);
   });

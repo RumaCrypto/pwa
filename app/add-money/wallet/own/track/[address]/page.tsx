@@ -22,7 +22,7 @@ import { explorerTxUrl } from "@/lib/intents/explorers";
 import { findNetwork } from "@/lib/intents/networks";
 import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
 import { getConversion, isLapsedSigning, onConversionsChanged, type OwnWalletConversion } from "@/lib/intents/own-wallet/conversions";
-import { elapsedSince, formatElapsed, trackSteps, type TrackStepKey } from "@/lib/intents/own-wallet/track-steps";
+import { elapsedSince, estimateParts, formatElapsed, trackSteps, type TrackStepKey } from "@/lib/intents/own-wallet/track-steps";
 import { ownBalancePath, useConversionStatus } from "@/lib/intents/own-wallet/use-conversion";
 
 export default function ConversionTrackPage() {
@@ -126,10 +126,15 @@ function ConversionProgress({ conversion, onHome }: { conversion: OwnWalletConve
   const unconfirmed = conversion.phase === "signing";
   const now = useNow(1000);
   const { ms, slow } = elapsedSince(conversion, now);
+  // Aurora's own estimate where the wait happens; the usual one when the quote gave none.
+  const estimate = estimateParts(conversion.timeEstimateSec);
+  const receivingHint = estimate
+    ? t(estimate.unit === "seconds" ? "intents.own.track.estimateSeconds" : "intents.own.track.estimateMinutes", { n: String(estimate.value) })
+    : t("intents.own.track.receivingHint");
   const text: Record<TrackStepKey, { title: string; hint: string }> = {
     sent: { title: t("intents.own.track.sentStep"), hint: t("intents.own.track.sentStepHint", params) },
     confirming: { title: t("intents.own.track.confirming"), hint: t("intents.own.track.confirmingHint") },
-    receiving: { title: t("intents.own.track.receiving"), hint: t("intents.own.track.receivingHint") },
+    receiving: { title: t("intents.own.track.receiving"), hint: receivingHint },
     converting: { title: t("intents.own.track.converting"), hint: t("intents.own.track.convertingHint") },
     available: { title: t("intents.own.track.available"), hint: t("intents.own.track.availableHint") },
   };

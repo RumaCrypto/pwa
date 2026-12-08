@@ -59,6 +59,7 @@ export async function executeConversion(
     createdAt: now,
     deadline: new Date(quote.deadline),
     phase: "signing",
+    timeEstimateSec: quote.timeEstimate,
   });
 
   // Progress is for the screen: it must never fail a send whose funds may have left.
