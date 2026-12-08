@@ -4,7 +4,7 @@ import type { IntentsToken } from "../networks";
 import { WithdrawError } from "../withdraw-errors";
 import { spendableAmount, type OwnWalletBalance } from "./balances";
 import { OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
-import { gasShortfall, holdBackGas, retryHoldingBack } from "./gas-hold-back";
+import { gasShortfall, gasWithMargin, holdBackGas, retryHoldingBack } from "./gas-hold-back";
 import { leftoverAfter, recordLeftover } from "./conversions";
 import type { DepositStorage } from "../deposits";
 
@@ -84,7 +84,7 @@ export async function runReturn(deps: RunReturnDeps): Promise<ReturnOutcome> {
     } catch (err) {
       const short = gasShortfall(err);
       if (!retryHoldingBack(short, heldBack, retries)) throw err;
-      heldBack = short;
+      heldBack = gasWithMargin(short);
       sending = { ...fresh, amount: holdBackGas(fresh.amount, short) };
       if (spendableAmount(sending) <= 0n) throw err;
     }

@@ -156,16 +156,17 @@ describe("runReturn", () => {
   it("retries once holding back the gas the token pays", async () => {
     const transfer = vi.fn().mockRejectedValueOnce(short()).mockResolvedValueOnce(HASH);
     const { deps } = setup({}, transfer);
-    await expect(runReturn(deps)).resolves.toMatchObject({ ok: true, amount: 10_000_000n - 100_000n });
+    // The 100_000 asked for, plus the 10% margin.
+    await expect(runReturn(deps)).resolves.toMatchObject({ ok: true, amount: 10_000_000n - 110_000n });
     expect(transfer).toHaveBeenCalledTimes(2);
-    expect(transfer).toHaveBeenLastCalledWith(getAddress(eoa), 10_000_000n - 100_000n);
+    expect(transfer).toHaveBeenLastCalledWith(getAddress(eoa), 10_000_000n - 110_000n);
   });
 
   it("holds back the higher gas the real operation asks for on the retry", async () => {
-    const higher = new Error("wrapped", { cause: new NotEnoughUsdcForGas(104_000n) });
+    const higher = new Error("wrapped", { cause: new NotEnoughUsdcForGas(120_000n) });
     const transfer = vi.fn().mockRejectedValueOnce(short()).mockRejectedValueOnce(higher).mockResolvedValueOnce(HASH);
     const { deps } = setup({}, transfer);
-    await expect(runReturn(deps)).resolves.toMatchObject({ ok: true, amount: 10_000_000n - 104_000n });
+    await expect(runReturn(deps)).resolves.toMatchObject({ ok: true, amount: 10_000_000n - 132_000n });
     expect(transfer).toHaveBeenCalledTimes(3);
   });
 

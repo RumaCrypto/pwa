@@ -9,9 +9,17 @@ export function gasShortfall(err: unknown): bigint | null {
   return findInCauses(err, (e): e is NotEnoughUsdcForGas => e instanceof NotEnoughUsdcForGas)?.neededUsdc ?? null;
 }
 
-/** What to send after a shortfall: less exactly the gas it asked for (already its most at the max fee). */
-export function holdBackGas(amount: bigint, shortfall: bigint): bigint {
-  return amount - shortfall;
+/** Headroom over a priced gas cost: it moves a few units between pricing and sending. */
+const GAS_MARGIN_BPS = 1000n;
+
+/** `cost` plus the margin, rounded up. */
+export function gasWithMargin(cost: bigint): bigint {
+  return cost + (cost * GAS_MARGIN_BPS + 9_999n) / 10_000n;
+}
+
+/** What to send keeping back `cost` of gas, with its margin. */
+export function holdBackGas(amount: bigint, cost: bigint): bigint {
+  return amount - gasWithMargin(cost);
 }
 
 /**

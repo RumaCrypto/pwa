@@ -31,6 +31,7 @@ vi.mock("viem/account-abstraction", async (importOriginal) => ({
   toSimple7702SmartAccount: async () => ({ encodeCalls: async () => "0x", getNonce: async () => 0n, entryPoint: { address: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" } }),
   createBundlerClient: (config: unknown) => (bundlerStub.config = config, {
     request: (args: unknown) => (bundlerStub.request as (a: unknown) => unknown)(args),
+    estimateUserOperationGas: async () => ({ callGasLimit: 100_000n, verificationGasLimit: 100_000n, preVerificationGas: 50_000n }),
     prepareUserOperation: async (args: PrepareArgs) => {
       bundlerStub.prepareCalls.push(args);
       if (bundlerStub.failWhen(args)) throw new Error("AA50 postOp reverted");
@@ -436,6 +437,36 @@ describe("createPimlicoSender", () => {
 
     await expect(sender(send(1_000_000n), onStage)).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
     expect(onStage.mock.calls).toEqual([["pricing"]]);
+  });
+
+  it("prices a send without signing or sending it: its most in USDC, or nothing when sponsored", async () => {
+    const quotes = { quotes: [{ paymaster: PAYMASTER, exchangeRate: toHex(3_000_000_000n), postOpGas: toHex(30_000n) }] };
+    let mode = "erc20";
+    bundlerStub.prepareCalls.length = 0;
+    bundlerStub.failWhen = () => false;
+    bundlerStub.request = async ({ method }: { method: string }) => (method === "ruma_getGasMode" ? { mode } : quotes);
+    const client = {
+      getCode: vi.fn(async () => "0x"),
+      getTransactionCount: vi.fn(async () => 7),
+      readContract: vi.fn(async () => 1_000_000n),
+      estimateFeesPerGas: vi.fn(async () => ({ maxFeePerGas: 5_000_000n })),
+    };
+    const sender = createPimlicoSender({
+      owner: { address: OWNER } as never,
+      client: client as never,
+      chain: base,
+      gasToken: USDC_ADDRESS_BASE,
+      rpcUrl: "http://localhost/api/aa/rpc",
+      getToken: async () => null,
+      signAuthorization: vi.fn(async ({ chainId, nonce }: { chainId: number; nonce: number }) => ({ chainId, nonce, r: "0x01" as Hex, s: "0x02" as Hex, yParity: 0 })),
+      diamond: null,
+    });
+
+    // The stub's prepared limits: (50k + 100k + 100k + 30k postOp) gas × the max fee × the rate. The stub can't sign or send.
+    await expect(sender.price(send(1n))).resolves.toBe(8_400n);
+
+    mode = "sponsored";
+    await expect(sender.price(send(1n))).resolves.toBe(0n);
   });
 
   it("prices user operations at Pimlico's gas price, never the node's zero priority fee", async () => {

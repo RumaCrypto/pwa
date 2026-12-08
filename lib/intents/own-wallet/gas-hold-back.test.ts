@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NotEnoughUsdcForGas } from "@/lib/gas/pimlico/sender";
 import { OWN_WALLET_TOKENS } from "./config";
-import { gasShortfall, holdBackGas, paysOwnGas, receiveLabelKey } from "./gas-hold-back";
+import { gasShortfall, gasWithMargin, holdBackGas, paysOwnGas, receiveLabelKey } from "./gas-hold-back";
 
 const token = (network: "arb" | "op", symbol: string) => OWN_WALLET_TOKENS[network].find((t) => t.symbol === symbol)!;
 
@@ -11,8 +11,11 @@ describe("gas hold-back", () => {
     expect(gasShortfall(new Error("other"))).toBeNull();
   });
 
-  it("holds back exactly the shortfall", () => {
-    expect(holdBackGas(1_000_000n, 100_000n)).toBe(900_000n);
+  it("holds back the gas plus a 10% margin, rounded up", () => {
+    expect(gasWithMargin(100_000n)).toBe(110_000n);
+    // The 653 units Optimism asked for, then 655 a few seconds later: the margin covers that.
+    expect(gasWithMargin(653n)).toBe(719n);
+    expect(holdBackGas(1_000_000n, 100_000n)).toBe(890_000n);
   });
 
   it("only gas-paying ERC-20s, with Pimlico on, pay their own gas", () => {

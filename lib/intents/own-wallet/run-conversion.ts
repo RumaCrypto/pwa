@@ -11,7 +11,7 @@ import { CONVERSION_FEE_MARGIN_BPS, spendableAmount, type OwnWalletBalance } fro
 import type { OwnWalletNetwork, OwnWalletToken } from "./config";
 import { activeConversionFor, leftoverAfter, recordLeftover, updateConversion, type OwnWalletConversion } from "./conversions";
 import { executeConversion, type ConversionDeps, type ConversionProgress } from "./execute";
-import { gasShortfall, holdBackGas, retryHoldingBack, sendsWholeBalance } from "./gas-hold-back";
+import { gasShortfall, gasWithMargin, holdBackGas, retryHoldingBack, sendsWholeBalance } from "./gas-hold-back";
 import { buildConversionQuoteRequest } from "./quote";
 
 export { CONVERSION_FEE_MARGIN_BPS };
@@ -75,8 +75,11 @@ export interface RunConversionDeps {
   /** Manual mode: what the user read; the quote must still hold it. */
   shown?: ShownEstimate;
   quote: (request: WithdrawQuoteRequest) => Promise<WithdrawQuote>;
-  /** The wallet's half of `ConversionDeps`, plus the serialized network cost it charged. */
-  signer: () => Promise<Omit<ConversionDeps, "storage" | "now"> & { networkCost: () => string | undefined }>;
+  /**
+   * The wallet's half of `ConversionDeps`, plus the serialized network cost it charged
+   * and, for a token paying its own gas, what a transfer of it costs in gas (0 when free).
+   */
+  signer: () => Promise<Omit<ConversionDeps, "storage" | "now"> & { networkCost: () => string | undefined; gasCost?: () => Promise<bigint> }>;
   execute?: typeof executeConversion;
   onProgress?: (progress: ConversionProgress) => void;
 }
@@ -103,6 +106,26 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
   let heldBack = 0n;
   // The gas shortfall that lowered `amount`, kept as the cause if nothing is left to send.
   let shortfall: unknown;
+  const holdBack = (cost: bigint) => {
+    heldBack = gasWithMargin(cost);
+    amount = holdBackGas(whole, cost);
+  };
+  // Priced before quoting, so the first send already leaves its gas; the retry below is the backstop.
+  if (onChain === null && signer.gasCost) {
+    deps.onProgress?.({ step: "pricing" });
+    try {
+      const cost = await signer.gasCost();
+      if (cost > 0n) holdBack(cost);
+    } catch (err) {
+      const short = gasShortfall(err);
+      if (short !== null) {
+        holdBack(short);
+        shortfall = err;
+      } else {
+        console.warn("Could not price the conversion's gas; holding it back after a first try", err);
+      }
+    }
+  }
   for (let attempt = 0; ; attempt++) {
     if (amount <= 0n) {
       if (shortfall !== undefined) console.error(`Nothing left to convert after holding back the gas\n${describeCauses(shortfall)}`, shortfall);
@@ -119,8 +142,7 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
     } catch (err) {
       const short = gasShortfall(err);
       if (retryHoldingBack(short, heldBack, attempt)) {
-        heldBack = short;
-        amount = holdBackGas(whole, short);
+        holdBack(short);
         shortfall = err;
         continue;
       }

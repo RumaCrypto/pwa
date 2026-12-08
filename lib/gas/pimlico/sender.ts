@@ -237,6 +237,14 @@ export type PimlicoOwner = Parameters<typeof toSimple7702SmartAccount>[0]["owner
 
 type Authorize = (input: { contractAddress: Address; chainId: number; nonce: number }) => Promise<Omit<SignedAuthorization, "address"> & { address?: Address }>;
 
+/**
+ * Sends a transaction as a user operation. `price` prepares it the same way without
+ * signing or sending: the most it can cost in the gas token, 0 when sponsored.
+ */
+export type PimlicoSender = ((tx: RpcTransaction, onStage?: (stage: SendStage) => void) => Promise<{ hash: Hex; charge: GasCharge | null }>) & {
+  price: (tx: RpcTransaction) => Promise<bigint>;
+};
+
 /** Pimlico's quote request for paying gas in `gasToken` on `chain`. */
 export function tokenQuoteRequest(chain: Chain, gasToken: Address) {
   return { method: "pimlico_getTokenQuotes", params: [{ tokens: [gasToken] }, ENTRY_POINT_08, toHex(chain.id)] };
@@ -263,7 +271,7 @@ export function createPimlicoSender<C extends Chain>(deps: {
   getToken: () => Promise<string | null>;
   signAuthorization: Authorize;
   diamond: Address | null;
-}): (tx: RpcTransaction, onStage?: (stage: SendStage) => void) => Promise<{ hash: Hex; charge: GasCharge | null }> {
+}): PimlicoSender {
   const { owner, client, chain, gasToken, diamond } = deps;
   const transport = http(deps.rpcUrl, {
     retryCount: 0,
@@ -287,48 +295,58 @@ export function createPimlicoSender<C extends Chain>(deps: {
   const readToken = (functionName: "balanceOf" | "allowance", args: [Address] | [Address, Address]) =>
     client.readContract({ address: gasToken, abi: erc20Abi, functionName, args } as never) as Promise<bigint>;
 
-  return async (tx, onStage) => {
+  const toCall = (tx: RpcTransaction): AaCall => {
     if (!tx.to) throw new SponsorshipRefused("Contract creation is not sponsored");
-    const call = { to: tx.to, data: tx.data ?? "0x", value: tx.value ? hexToBigInt(tx.value) : 0n };
+    return { to: tx.to, data: tx.data ?? "0x", value: tx.value ? hexToBigInt(tx.value) : 0n };
+  };
 
-    let prepared;
-    let account;
-    let mode: GasMode;
-    onStage?.("pricing");
+  /** The operation for `call`, gas included. Throws NotEnoughUsdcForGas, or SponsorshipRefused for anything else. */
+  const prepareCall = async (call: AaCall) => {
     try {
-      const smartAccount = await toSimple7702SmartAccount({ client, owner });
-      account = smartAccount;
+      const account = await toSimple7702SmartAccount({ client, owner });
       const code = await client.getCode({ address: owner.address });
       const authorization = needsDelegation(code)
         ? await signDelegation(deps.signAuthorization, chain.id, await client.getTransactionCount({ address: owner.address }))
         : undefined;
-      ({ prepared, mode } = await prepareGasOperation(
+      const result = await prepareGasOperation(
         {
           diamond,
           token: gasToken,
           resetApproval: deps.resetApproval,
           getMode: async (c) => {
             // The operation's callData, so the proxy can tell an always-sponsored operation.
-            const callData = await smartAccount.encodeCalls([c]);
+            const callData = await account.encodeCalls([c]);
             // And its nonce: a retry of an operation already counted stays free.
-            const nonce = toHex(await smartAccount.getNonce());
+            const nonce = toHex(await account.getNonce());
             const answer = (await request({ method: "ruma_getGasMode", params: [owner.address, callData, nonce] })) as { mode?: unknown } | null;
             if (answer?.mode !== "sponsored" && answer?.mode !== "erc20") throw new Error("Unknown gas mode");
             return answer.mode;
           },
           getQuote: async () => parseTokenQuote({ result: await request(tokenQuoteRequest(chain, gasToken)) }),
-          estimate: (calls) => bundler.estimateUserOperationGas({ account: smartAccount, calls, authorization }),
-          prepare: (calls, limits) => bundler.prepareUserOperation({ account: smartAccount, calls, authorization, ...limits }),
+          estimate: (calls) => bundler.estimateUserOperationGas({ account, calls, authorization }),
+          prepare: (calls, limits) => bundler.prepareUserOperation({ account, calls, authorization, ...limits }),
           allowance: (paymaster) => readToken("allowance", [owner.address, paymaster]),
           balance: () => readToken("balanceOf", [owner.address]),
           maxFeePerGas: async () => (await client.estimateFeesPerGas()).maxFeePerGas,
         },
         call,
-      ));
+      );
+      return { ...result, account };
     } catch (error) {
       if (error instanceof NotEnoughUsdcForGas) throw error;
       throw new SponsorshipRefused(error instanceof Error ? error.message : "Sponsorship failed", { cause: error });
     }
+  };
+
+  const price = async (tx: RpcTransaction): Promise<bigint> => {
+    const { prepared, mode, quote } = await prepareCall(toCall(tx));
+    return mode === "erc20" && quote ? maxCostInToken(prepared, quote) : 0n;
+  };
+
+  const send = async (tx: RpcTransaction, onStage?: (stage: SendStage) => void) => {
+    const call = toCall(tx);
+    onStage?.("pricing");
+    const { prepared, mode, account } = await prepareCall(call);
 
     // Signing opens Privy's modal; a user who rejects it should see that, not a fallback send.
     onStage?.("sending");
@@ -357,6 +375,7 @@ export function createPimlicoSender<C extends Chain>(deps: {
     );
     return { hash: receipt.transactionHash, charge: chargeOf(mode, prepared.paymasterData, receipt.logs, owner.address, gasToken) };
   };
+  return Object.assign(send, { price });
 }
 
 /**
