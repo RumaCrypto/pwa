@@ -1,4 +1,5 @@
 import { FLAGS } from "@/lib/flags";
+import { createRedisLimiter, getRedis, redisUrl } from "@/lib/redis";
 
 export interface GuardConfig {
   authRequired: boolean;
@@ -87,31 +88,10 @@ export async function guardRequest(
 
 let sharedLimiter: Limiter | null | undefined;
 
-/**
- * Vercel's Upstash integration sets the UPSTASH_* names, but stores created as
- * "Vercel KV" set KV_REST_API_*; either points at the same kind of database.
- */
-export function redisCredentials(
-  env: Record<string, string | undefined> = process.env
-): { url: string; token: string } | null {
-  const url = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN;
-  return url && token ? { url, token } : null;
-}
-
-/** Redis when Upstash is connected (exact across Vercel instances), memory otherwise. */
-export async function buildLimiter(rateLimit: NonNullable<GuardConfig["rateLimit"]>): Promise<Limiter> {
-  const credentials = redisCredentials();
-  if (credentials) {
-    const { Ratelimit } = await import("@upstash/ratelimit");
-    const { Redis } = await import("@upstash/redis");
-    const ratelimit = new Ratelimit({
-      redis: new Redis(credentials),
-      limiter: Ratelimit.slidingWindow(rateLimit.limit, `${rateLimit.windowMs / 1000} s`),
-      prefix: "ruma:intents",
-    });
-    return async (key) => (await ratelimit.limit(key)).success;
-  }
+/** Redis when REDIS_URL is set (exact across Vercel instances), memory otherwise. */
+export async function buildLimiter(rateLimit: NonNullable<GuardConfig["rateLimit"]>, prefix = "ruma:limit"): Promise<Limiter> {
+  const url = redisUrl();
+  if (url) return createRedisLimiter(() => getRedis(url), rateLimit.limit, rateLimit.windowMs, prefix);
   return createMemoryLimiter(rateLimit.limit, rateLimit.windowMs);
 }
 
@@ -126,7 +106,7 @@ export async function intentsGuard(request: Request, route: IntentsRoute): Promi
     return deny(503, "Session check is not configured");
   }
   if (sharedLimiter === undefined) {
-    sharedLimiter = config.rateLimit ? await buildLimiter(config.rateLimit) : null;
+    sharedLimiter = config.rateLimit ? await buildLimiter(config.rateLimit, "ruma:intents") : null;
   }
   // Imported lazily so tests of guardRequest never load the Privy SDK.
   const { verifyPrivyToken } = await import("./privy-server");

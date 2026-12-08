@@ -13,7 +13,7 @@ export interface Flags {
    * Pimlico gas (EIP-7702 user operations through /api/aa/rpc) for transactions
    * the wallet cannot pay for: sponsored for the first few, then paid in USDC.
    * Needs PIMLICO_API_KEY and PIMLICO_SPONSORSHIP_POLICY_ID on the server, and
-   * Upstash Redis in production for the free-operation counter.
+   * REDIS_URL in production for the free-operation counter.
    */
   gasPimlico: boolean;
   /**
