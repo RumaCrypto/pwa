@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeConversionFor, getConversion, isLapsedSigning, isLeftover, leftoverAfter, listConversions, recordLeftover, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
+import { activeConversionFor, getConversion, isLapsedSigning, needsRefresh, isLeftover, leftoverAfter, listConversions, recordLeftover, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
 import { OWN_WALLET_TOKENS } from "./config";
 
 function memoryStorage() {
@@ -68,6 +68,22 @@ describe("own-wallet conversions", () => {
     const storage = { getItem: () => "[1,2]", setItem: () => {} };
     expect(listConversions(storage)).toEqual([]);
     expect(listConversions({ getItem: () => "{oops", setItem: () => {} })).toEqual([]);
+  });
+});
+
+describe("sent conversions", () => {
+  it("keeps sentAt through save and read", () => {
+    const storage = memoryStorage();
+    const sentAt = new Date("2026-12-02T10:01:00Z");
+    saveConversion(storage, make({ sentAt }));
+    expect(getConversion(storage, "0xaaa")?.sentAt).toEqual(sentAt);
+  });
+
+  it("refreshes a sent conversion that has no tx hash yet", () => {
+    expect(needsRefresh(make({ sentAt: new Date("2026-12-02T10:01:00Z") }))).toBe(true);
+    expect(needsRefresh(make({ transferTxHash: "0x1" }))).toBe(true);
+    expect(needsRefresh(make())).toBe(false);
+    expect(needsRefresh(make({ phase: "completed", sentAt: new Date() }))).toBe(false);
   });
 });
 

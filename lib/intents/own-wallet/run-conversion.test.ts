@@ -88,7 +88,7 @@ describe("runConversion", () => {
     const { deps, transfer } = setup();
     const result = await runConversion(BALANCE, deps);
     expect(vi.mocked(deps.quote).mock.calls[0][0]).toMatchObject({ amount: "20000000", recipient: OWNER, refundTo: OWNER, dry: false });
-    expect(transfer).toHaveBeenCalledWith(DEPOSIT, 20_000_000n);
+    expect(transfer).toHaveBeenCalledWith(DEPOSIT, 20_000_000n, expect.any(Function));
     expect(result).toMatchObject({ phase: "awaiting_deposit", networkCost: "paid:12000" });
     expect(getConversion(deps.storage, DEPOSIT)?.networkCost).toBe("paid:12000");
   });
@@ -155,6 +155,18 @@ describe("runConversion", () => {
     await runConversion(BALANCE, { ...deps, execute });
     expect(execute).toHaveBeenCalledTimes(3);
     expect(vi.mocked(deps.quote).mock.calls[2][0].amount).toBe(String(20_000_000n - 52_000n));
+  });
+
+  it("reports quoting before each quote, and pricing again on the gas retry", async () => {
+    const onProgress = vi.fn();
+    const { deps } = setup({ onProgress });
+    const execute = vi.fn(async (_input: unknown, d: { onProgress?: (p: { step: "pricing" }) => void }) => {
+      d.onProgress?.({ step: "pricing" });
+      if (execute.mock.calls.length === 1) throw new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(50_000n) });
+      return conversion({ depositAddress: DEPOSIT });
+    });
+    await runConversion(BALANCE, { ...deps, execute: execute as never });
+    expect(onProgress.mock.calls.map(([p]) => p.step)).toEqual(["quoting", "pricing", "quoting", "pricing"]);
   });
 
   it("gives up when the gas asked for stops growing, or after two retries", async () => {

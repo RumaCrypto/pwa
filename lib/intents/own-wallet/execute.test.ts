@@ -50,8 +50,41 @@ describe("executeConversion", () => {
     });
     const result = await executeConversion(input(), deps);
     expect(result).toMatchObject({ phase: "awaiting_deposit", transferTxHash: HASH, symbol: "USDT0", network: "arb", amountFormatted: "10.0", amountOutFormatted: "9.9" });
-    expect(deps.transfer).toHaveBeenCalledWith(DEPOSIT, 10_000_000n);
+    expect(deps.transfer).toHaveBeenCalledWith(DEPOSIT, 10_000_000n, expect.any(Function));
     expect(deps.submitTx).toHaveBeenCalledWith(HASH, DEPOSIT);
+  });
+
+  it("saves sentAt and reports sent once when the wallet says submitted, then the transfer resolves", async () => {
+    const onProgress = vi.fn();
+    const deps = setup({ onProgress });
+    deps.transfer = vi.fn(async (_to, _amount, onStage) => {
+      onStage?.("pricing");
+      onStage?.("sending");
+      onStage?.("submitted");
+      return HASH;
+    });
+    await executeConversion(input(), deps);
+    expect(onProgress.mock.calls.map(([p]) => p.step)).toEqual(["pricing", "sending", "sent"]);
+    expect(onProgress.mock.calls[2][0].conversion).toMatchObject({ depositAddress: DEPOSIT, sentAt: NOW });
+    expect(getConversion(deps.storage, DEPOSIT)?.sentAt).toEqual(NOW);
+  });
+
+  it("reports sent when a plain transfer resolves without stages", async () => {
+    const onProgress = vi.fn();
+    await executeConversion(input(), setup({ onProgress }));
+    expect(onProgress.mock.calls.map(([p]) => p.step)).toEqual(["sent"]);
+  });
+
+  it("never reports sent for a transfer refused before broadcast", async () => {
+    const onProgress = vi.fn();
+    const deps = setup({ onProgress });
+    deps.transfer = vi.fn(async (_to, _amount, onStage) => {
+      onStage?.("pricing");
+      throw Object.assign(new Error("User rejected the request."), { code: 4001 });
+    });
+    await expect(executeConversion(input(), deps)).rejects.toBeInstanceOf(WithdrawError);
+    expect(onProgress.mock.calls.map(([p]) => p.step)).toEqual(["pricing"]);
+    expect(getConversion(deps.storage, DEPOSIT)?.sentAt).toBeUndefined();
   });
 
   it("does not fail the conversion when telling Aurora fails", async () => {

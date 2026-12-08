@@ -10,7 +10,7 @@ import { WithdrawError } from "../withdraw-errors";
 import { CONVERSION_FEE_MARGIN_BPS, spendableAmount, type OwnWalletBalance } from "./balances";
 import type { OwnWalletNetwork, OwnWalletToken } from "./config";
 import { activeConversionFor, leftoverAfter, recordLeftover, updateConversion, type OwnWalletConversion } from "./conversions";
-import { executeConversion, type ConversionDeps } from "./execute";
+import { executeConversion, type ConversionDeps, type ConversionProgress } from "./execute";
 import { gasShortfall, holdBackGas, retryHoldingBack, sendsWholeBalance } from "./gas-hold-back";
 import { buildConversionQuoteRequest } from "./quote";
 
@@ -78,6 +78,7 @@ export interface RunConversionDeps {
   /** The wallet's half of `ConversionDeps`, plus the serialized network cost it charged. */
   signer: () => Promise<Omit<ConversionDeps, "storage" | "now"> & { networkCost: () => string | undefined }>;
   execute?: typeof executeConversion;
+  onProgress?: (progress: ConversionProgress) => void;
 }
 
 /**
@@ -107,13 +108,14 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
       if (shortfall !== undefined) console.error(`Nothing left to convert after holding back the gas\n${describeCauses(shortfall)}`, shortfall);
       throw new WithdrawError("balance", undefined, shortfall === undefined ? undefined : { cause: shortfall });
     }
+    deps.onProgress?.({ step: "quoting" });
     const request = buildConversionQuoteRequest({ assetId: deps.assetId, amount, owner: deps.owner, dry: false, now: deps.now() });
     const quote = await deps.quote(request);
     const refusal = quoteRefusal(quote, balance.token, deps.priceUsd, deps.shown);
     if (refusal) throw new ConversionPriceRefused(refusal);
     let conversion: OwnWalletConversion;
     try {
-      conversion = await execute({ balance, quote, request }, { ...signer, storage: deps.storage, now: deps.now });
+      conversion = await execute({ balance, quote, request }, { ...signer, storage: deps.storage, now: deps.now, onProgress: deps.onProgress });
     } catch (err) {
       const short = gasShortfall(err);
       if (retryHoldingBack(short, heldBack, attempt)) {

@@ -17,7 +17,8 @@ import { formatTokenAmount, type OwnWalletBalance, type Sponsorship } from "./ba
 import { cachedSponsorship, loadSponsorship } from "./sponsorship";
 import { gasShortfall } from "./gas-hold-back";
 import { ownWalletChain, type OwnWalletNetwork, type OwnWalletToken } from "./config";
-import { activeConversionFor, conversionPhaseFor, getConversion, isConversionSettled, listConversions, updateConversion, type OwnWalletConversion } from "./conversions";
+import { activeConversionFor, conversionPhaseFor, getConversion, isConversionSettled, listConversions, needsRefresh, updateConversion, type OwnWalletConversion } from "./conversions";
+import type { ConversionProgress } from "./execute";
 import { oneAtATime, ownWalletErrorKey, runConversion, startOnce, type ShownEstimate } from "./run-conversion";
 
 type Hex = `0x${string}`;
@@ -85,13 +86,19 @@ export function useConversion(): (
   balance: OwnWalletBalance,
   convertible: { assetId: string; priceUsd: number },
   shown?: ShownEstimate,
+  onProgress?: (progress: ConversionProgress) => void,
 ) => Promise<OwnWalletConversion> {
   const { user, getAccessToken } = usePrivy();
   const getClient = useOwnWalletClient();
   const owner = user?.wallet?.address;
 
   return useCallback(
-    (balance: OwnWalletBalance, { assetId, priceUsd }: { assetId: string; priceUsd: number }, shown?: ShownEstimate) => {
+    (
+      balance: OwnWalletBalance,
+      { assetId, priceUsd }: { assetId: string; priceUsd: number },
+      shown?: ShownEstimate,
+      onProgress?: (progress: ConversionProgress) => void,
+    ) => {
       if (!owner || !isAddress(owner)) return Promise.reject(new Error("No wallet connected"));
       const run = () =>
         runConversion(balance, {
@@ -101,9 +108,11 @@ export function useConversion(): (
           assetId,
           priceUsd,
           shown,
+          onProgress,
           quote: async (request) => requestWithdrawQuote(request, await getAccessToken()),
           signer: async () => {
-            const { walletClient, address, gasCharges } = await getClient(balance.network, balance.token.address);
+            const { walletClient, address, gasCharges, setStageListener } = await getClient(balance.network, balance.token.address);
+            const send = ownWalletTransfer(walletClient, address, balance.network, balance.token);
             const client = ownWalletClient(balance.network);
             const token = balance.token.address;
             return {
@@ -111,7 +120,14 @@ export function useConversion(): (
                 token
                   ? client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [address] })
                   : client.getBalance({ address }),
-              transfer: ownWalletTransfer(walletClient, address, balance.network, balance.token),
+              transfer: async (to, amount, onStage) => {
+                setStageListener(onStage);
+                try {
+                  return await send(to, amount);
+                } finally {
+                  setStageListener(undefined);
+                }
+              },
               waitForReceipt: ({ hash }) => client.waitForTransactionReceipt({ hash }),
               submitTx: async (hash, depositAddress) => submitDepositTx(hash, depositAddress, await getAccessToken()),
               networkCost: () => networkCostField(gasCharges),
@@ -140,9 +156,7 @@ async function checkStatus(conversion: OwnWalletConversion, accessToken: string 
  * one tracked by nobody does not block that token forever.
  */
 export async function refreshOpenConversions(getAccessToken: () => Promise<string | null>): Promise<void> {
-  const open = listConversions(localStorage).filter(
-    (c) => !isConversionSettled(c.phase) && (c.transferTxHash || c.phase !== "signing"),
-  );
+  const open = listConversions(localStorage).filter(needsRefresh);
   if (open.length === 0) return;
   const token = await getAccessToken();
   await Promise.all(open.map((c) => checkStatus(c, token).catch((err) => console.error("Failed to refresh a conversion", err))));
