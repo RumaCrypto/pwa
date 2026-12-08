@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeConversionFor, getConversion, isLapsedSigning, needsRefresh, isLeftover, leftoverAfter, listConversions, recordLeftover, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
+import { activeConversionFor, applyStatus, getConversion, isLapsedSigning, needsRefresh, isLeftover, leftoverAfter, listConversions, recordLeftover, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
 import { OWN_WALLET_TOKENS } from "./config";
 
 function memoryStorage() {
@@ -84,6 +84,27 @@ describe("sent conversions", () => {
     expect(needsRefresh(make({ transferTxHash: "0x1" }))).toBe(true);
     expect(needsRefresh(make())).toBe(false);
     expect(needsRefresh(make({ phase: "completed", sentAt: new Date() }))).toBe(false);
+  });
+});
+
+describe("applyStatus", () => {
+  it("reads the record after the fetch, so a phase written meanwhile is not undone", () => {
+    const storage = memoryStorage();
+    saveConversion(storage, make({ sentAt: new Date("2026-12-02T10:01:00Z") }));
+    // Written by the conversion still running in the tab while the status fetch was out.
+    updateConversion(storage, "0xaaa", { phase: "transfer_failed", transferTxHash: "0x1" });
+    expect(applyStatus(storage, "0xaaa", { status: "PENDING_DEPOSIT" })).toBe("transfer_failed");
+    expect(getConversion(storage, "0xaaa")?.phase).toBe("transfer_failed");
+
+    updateConversion(storage, "0xaaa", { phase: "awaiting_deposit" });
+    expect(applyStatus(storage, "0xaaa", { status: "PENDING_DEPOSIT" })).toBe("awaiting_deposit");
+  });
+
+  it("moves an open conversion on as Aurora reports", () => {
+    const storage = memoryStorage();
+    saveConversion(storage, make({ phase: "awaiting_deposit" }));
+    expect(applyStatus(storage, "0xaaa", { status: "SUCCESS", receivedFormatted: "4.9" }, new Date("2026-12-02T10:05:00Z"))).toBe("completed");
+    expect(getConversion(storage, "0xaaa")).toMatchObject({ phase: "completed", receivedFormatted: "4.9", completedAt: new Date("2026-12-02T10:05:00Z") });
   });
 });
 

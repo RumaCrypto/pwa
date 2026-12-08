@@ -17,7 +17,7 @@ import { formatTokenAmount, type OwnWalletBalance, type Sponsorship } from "./ba
 import { cachedSponsorship, loadSponsorship } from "./sponsorship";
 import { gasShortfall } from "./gas-hold-back";
 import { ownWalletChain, type OwnWalletNetwork, type OwnWalletToken } from "./config";
-import { activeConversionFor, conversionPhaseFor, getConversion, isConversionSettled, listConversions, needsRefresh, updateConversion, type OwnWalletConversion } from "./conversions";
+import { activeConversionFor, applyStatus, getConversion, isConversionSettled, listConversions, needsRefresh, updateConversion, type OwnWalletConversion } from "./conversions";
 import type { ConversionProgress } from "./execute";
 import { oneAtATime, ownWalletErrorKey, runConversion, startOnce, type ShownEstimate } from "./run-conversion";
 
@@ -142,13 +142,7 @@ export function useConversion(): (
 
 async function checkStatus(conversion: OwnWalletConversion, accessToken: string | null): Promise<OwnWalletConversion["phase"]> {
   const result = await fetchDepositStatus(conversion.depositAddress, undefined, accessToken);
-  const phase = conversionPhaseFor(conversion.phase, result.status);
-  updateConversion(localStorage, conversion.depositAddress, {
-    phase,
-    receivedFormatted: result.receivedFormatted,
-    ...(phase === "completed" ? { completedAt: new Date() } : {}),
-  });
-  return phase;
+  return applyStatus(localStorage, conversion.depositAddress, result) ?? conversion.phase;
 }
 
 /**

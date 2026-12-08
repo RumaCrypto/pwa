@@ -61,18 +61,30 @@ export async function executeConversion(
     phase: "signing",
   });
 
+  // Progress is for the screen: it must never fail a send whose funds may have left.
+  const report = (progress: ConversionProgress) => {
+    try {
+      deps.onProgress?.(progress);
+    } catch (err) {
+      console.error("Could not report the conversion's progress", err);
+    }
+  };
   let sent = false;
   const markSent = () => {
     if (sent) return;
     sent = true;
-    const conversion = updateConversion(deps.storage, address, { sentAt: deps.now() });
-    if (conversion) deps.onProgress?.({ step: "sent", conversion });
+    try {
+      const conversion = updateConversion(deps.storage, address, { sentAt: deps.now() });
+      if (conversion) report({ step: "sent", conversion });
+    } catch (err) {
+      console.error("Could not record that the conversion was sent", err);
+    }
   };
 
   let hash: Hex;
   try {
     hash = await deps.transfer(address as Address, amount, (stage) =>
-      stage === "submitted" ? markSent() : deps.onProgress?.({ step: stage }),
+      stage === "submitted" ? markSent() : report({ step: stage }),
     );
   } catch (err) {
     if (isUncoveredGas(err) || isUserRejection(err) || failedBeforeBroadcast(err)) {
@@ -88,8 +100,8 @@ export async function executeConversion(
   // From here the funds may have left: anything but a confirmed revert is "unconfirmed".
   let status: "success" | "reverted";
   try {
-    markSent();
     updateConversion(deps.storage, address, { transferTxHash: hash });
+    markSent();
     ({ status } = await deps.waitForReceipt({ hash }));
   } catch (err) {
     console.error(`No receipt for the conversion transfer\n${describeCauses(err)}`, err);

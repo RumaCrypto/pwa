@@ -87,6 +87,17 @@ describe("executeConversion", () => {
     expect(getConversion(deps.storage, DEPOSIT)?.sentAt).toBeUndefined();
   });
 
+  it("still records the tx hash when the progress listener throws", async () => {
+    const deps = setup({ onProgress: () => { throw new Error("listener broke"); } });
+    deps.transfer = vi.fn(async (_to, _amount, onStage) => {
+      onStage?.("submitted");
+      return HASH;
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(executeConversion(input(), deps)).resolves.toMatchObject({ phase: "awaiting_deposit", transferTxHash: HASH });
+    log.mockRestore();
+  });
+
   it("does not fail the conversion when telling Aurora fails", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const deps = setup({ submitTx: vi.fn(async () => { throw new Error("down"); }) });

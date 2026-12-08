@@ -178,3 +178,24 @@ export function isLeftover(storage: DepositStorage, owner: string, balance: { ne
   if (raw === undefined || !/^\d+$/.test(raw)) return false;
   return balance.amount <= BigInt(raw);
 }
+
+/**
+ * Applies a status Aurora answered to the record as it is now, not as it was
+ * when the fetch began: the conversion may still be running in this tab.
+ */
+export function applyStatus(
+  storage: DepositStorage,
+  depositAddress: string,
+  result: { status: IntentStatus; receivedFormatted?: string },
+  now: Date = new Date(),
+): OwnWalletConversion["phase"] | undefined {
+  const current = getConversion(storage, depositAddress);
+  if (!current) return undefined;
+  const phase = conversionPhaseFor(current.phase, result.status);
+  updateConversion(storage, depositAddress, {
+    phase,
+    receivedFormatted: result.receivedFormatted,
+    ...(phase === "completed" ? { completedAt: now } : {}),
+  });
+  return phase;
+}
