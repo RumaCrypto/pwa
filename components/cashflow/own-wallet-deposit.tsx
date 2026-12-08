@@ -17,6 +17,7 @@ import { useBelowMinText } from "@/components/cashflow/own-wallet-below-min";
 import { typography } from "@/constants/typography";
 
 import { describeCauses } from "@/lib/gas/gas-error";
+import { CopyAddressButton } from "@/components/cashflow/copy-address-button";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { Network } from "@/lib/intents/networks";
 import {
@@ -183,10 +184,6 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
         </p>
       ) : (
         <>
-          <Callout>
-            {t("intents.own.address.intro", params)}
-          </Callout>
-
           <p style={typography.body5} className="mt-4 flex items-center justify-center gap-2 text-text-tertiary" role="status">
             <span className="h-2 w-2 rounded-full bg-success motion-safe:animate-pulse" aria-hidden />
             {starting
@@ -236,7 +233,10 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
             <p style={typography.body3} className="mb-2 text-text-tertiary">
               {t("intents.own.address.label", params)}
             </p>
-            <AddressChunks address={owner} />
+            <div className="flex items-center justify-between gap-2">
+              <AddressChunks address={owner} />
+              <CopyAddressButton address={owner} />
+            </div>
           </Card>
 
           <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">

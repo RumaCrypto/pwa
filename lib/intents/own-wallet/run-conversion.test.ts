@@ -141,20 +141,7 @@ describe("runConversion", () => {
       .mockResolvedValueOnce(conversion({ depositAddress: DEPOSIT }));
     await runConversion(BALANCE, { ...deps, execute });
     expect(execute).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(deps.quote).mock.calls[1][0].amount).toBe(String(20_000_000n - 55_000n));
-  });
-
-  it("holds back the higher gas the real operation asks for on the retry", async () => {
-    const { deps } = setup();
-    const shortOf = (needed: bigint) => new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(needed) });
-    const execute = vi
-      .fn()
-      .mockRejectedValueOnce(shortOf(50_000n))
-      .mockRejectedValueOnce(shortOf(60_000n))
-      .mockResolvedValueOnce(conversion({ depositAddress: DEPOSIT }));
-    await runConversion(BALANCE, { ...deps, execute });
-    expect(execute).toHaveBeenCalledTimes(3);
-    expect(vi.mocked(deps.quote).mock.calls[2][0].amount).toBe(String(20_000_000n - 66_000n));
+    expect(vi.mocked(deps.quote).mock.calls[1][0].amount).toBe(String(20_000_000n - 50_000n));
   });
 
   it("reports quoting before each quote, and pricing again on the gas retry", async () => {
@@ -169,18 +156,24 @@ describe("runConversion", () => {
     expect(onProgress.mock.calls.map(([p]) => p.step)).toEqual(["quoting", "pricing", "quoting", "pricing"]);
   });
 
-  it("gives up when the gas asked for stops growing, or after two retries", async () => {
-    const shortOf = (needed: bigint) => new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(needed) });
-    const same = setup();
-    const repeated = vi.fn().mockRejectedValue(shortOf(50_000n));
-    await expect(runConversion(BALANCE, { ...same.deps, execute: repeated })).rejects.toMatchObject({ cause: { neededUsdc: 50_000n } });
-    expect(repeated).toHaveBeenCalledTimes(2);
+  it("holds back the new shortfall plus 20% when the fee rose before the retry", async () => {
+    const { deps } = setup();
+    const short = (needed: bigint) => new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(needed) });
+    const execute = vi
+      .fn()
+      .mockRejectedValueOnce(short(50_000n))
+      .mockRejectedValueOnce(short(55_000n))
+      .mockResolvedValueOnce(conversion({ depositAddress: DEPOSIT }));
+    await runConversion(BALANCE, { ...deps, execute });
+    expect(vi.mocked(deps.quote).mock.calls[2][0].amount).toBe(String(20_000_000n - 66_000n));
+  });
 
-    const growing = setup();
-    let needed = 50_000n;
-    const rising = vi.fn().mockImplementation(async () => Promise.reject(shortOf((needed *= 2n))));
-    await expect(runConversion(BALANCE, { ...growing.deps, execute: rising })).rejects.toBeInstanceOf(WithdrawError);
-    expect(rising).toHaveBeenCalledTimes(3);
+  it("gives up after the two gas retries", async () => {
+    const { deps } = setup();
+    const short = new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(50_000n) });
+    const execute = vi.fn().mockRejectedValue(short);
+    await expect(runConversion(BALANCE, { ...deps, execute })).rejects.toBe(short);
+    expect(execute).toHaveBeenCalledTimes(3);
   });
 
   it("keeps and logs the shortfall when holding back the gas leaves nothing to send", async () => {

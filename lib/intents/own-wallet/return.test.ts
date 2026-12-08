@@ -156,27 +156,17 @@ describe("runReturn", () => {
   it("retries once holding back the gas the token pays", async () => {
     const transfer = vi.fn().mockRejectedValueOnce(short()).mockResolvedValueOnce(HASH);
     const { deps } = setup({}, transfer);
-    // The 100_000 asked for, plus the 10% margin.
-    await expect(runReturn(deps)).resolves.toMatchObject({ ok: true, amount: 10_000_000n - 110_000n });
+    await expect(runReturn(deps)).resolves.toMatchObject({ ok: true, amount: 10_000_000n - 100_000n });
     expect(transfer).toHaveBeenCalledTimes(2);
-    expect(transfer).toHaveBeenLastCalledWith(getAddress(eoa), 10_000_000n - 110_000n);
+    expect(transfer).toHaveBeenLastCalledWith(getAddress(eoa), 10_000_000n - 100_000n);
   });
 
-  it("holds back the higher gas the real operation asks for on the retry", async () => {
-    const higher = new Error("wrapped", { cause: new NotEnoughUsdcForGas(120_000n) });
-    const transfer = vi.fn().mockRejectedValueOnce(short()).mockRejectedValueOnce(higher).mockResolvedValueOnce(HASH);
-    const { deps } = setup({}, transfer);
-    await expect(runReturn(deps)).resolves.toMatchObject({ ok: true, amount: 10_000_000n - 132_000n });
-    expect(transfer).toHaveBeenCalledTimes(3);
-  });
-
-  it("gives up when the gas asked for stops growing", async () => {
-
+  it("gives up after the two retries", async () => {
     const err = short();
     const transfer = vi.fn().mockRejectedValue(err);
     const { deps } = setup({}, transfer);
     await expect(runReturn(deps)).rejects.toBe(err);
-    expect(transfer).toHaveBeenCalledTimes(2);
+    expect(transfer).toHaveBeenCalledTimes(3);
   });
 
   it("does not retry other failures", async () => {

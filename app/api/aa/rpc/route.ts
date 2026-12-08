@@ -55,9 +55,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
   }
 
-  // Free operations are Base's alone.
-  const freeOps = network === "base" ? await getFreeOpsStore() : null;
-  if (network === "base" && !freeOps) return NextResponse.json({ error: "Pimlico is not configured" }, { status: 503 });
+const freeOps = network === "base" ? await getFreeOpsStore() : null;
+if (network === "base" && !freeOps) return NextResponse.json({ error: "No Pimlico free ops" }, { status: 503 });
 
   const body: unknown = await request.json().catch(() => null);
   const polling = RECEIPT_METHODS.has((body as { method?: unknown } | null)?.method as string);

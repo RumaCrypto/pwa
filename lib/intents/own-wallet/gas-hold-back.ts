@@ -9,7 +9,7 @@ export function gasShortfall(err: unknown): bigint | null {
   return findInCauses(err, (e): e is NotEnoughUsdcForGas => e instanceof NotEnoughUsdcForGas)?.neededUsdc ?? null;
 }
 
-/** Headroom over a priced gas cost: it moves a few units between pricing and sending. */
+/** Headroom over a cost priced before quoting: it moves a few units before the send. */
 const GAS_MARGIN_BPS = 1000n;
 
 /** `cost` plus the margin, rounded up. */
@@ -17,21 +17,16 @@ export function gasWithMargin(cost: bigint): bigint {
   return cost + (cost * GAS_MARGIN_BPS + 9_999n) / 10_000n;
 }
 
-/** What to send keeping back `cost` of gas, with its margin. */
-export function holdBackGas(amount: bigint, cost: bigint): bigint {
-  return amount - gasWithMargin(cost);
-}
+/** Sends retried after a gas shortfall. */
+export const GAS_RETRIES = 2;
 
 /**
- * Hold-back retries after the first try. The first shortfall is priced on a
- * one-unit probe; the real operation can cost a bit more, so a second retry
- * holds back what it asked for.
+ * What to send after a shortfall. The first retry keeps back exactly the gas asked for
+ * (already its most at that max fee), leaving nothing extra behind. Every retry is priced
+ * afresh, so a second shortfall means the fee rose: that one adds 20% for it to keep moving.
  */
-export const MAX_GAS_RETRIES = 2;
-
-/** Whether to retry after `short`: only while it is more than what is already held back. */
-export function retryHoldingBack(short: bigint | null, heldBack: bigint, retries: number): short is bigint {
-  return short !== null && short > heldBack && retries < MAX_GAS_RETRIES;
+export function holdBackGas(balance: bigint, shortfall: bigint, retry: number = 0): bigint {
+  return balance - (retry === 0 ? shortfall : (shortfall * 6n) / 5n);
 }
 
 /**

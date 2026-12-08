@@ -15,7 +15,9 @@ describe("gas hold-back", () => {
     expect(gasWithMargin(100_000n)).toBe(110_000n);
     // The 653 units Optimism asked for, then 655 a few seconds later: the margin covers that.
     expect(gasWithMargin(653n)).toBe(719n);
-    expect(holdBackGas(1_000_000n, 100_000n)).toBe(890_000n);
+    // After a shortfall: exactly what was asked, then 20% more.
+    expect(holdBackGas(1_000_000n, 100_000n)).toBe(900_000n);
+    expect(holdBackGas(1_000_000n, 100_000n, 1)).toBe(880_000n);
   });
 
   it("only gas-paying ERC-20s, with Pimlico on, pay their own gas", () => {

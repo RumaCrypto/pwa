@@ -6,7 +6,7 @@ interface CalloutProps {
   children: ReactNode;
   title?: ReactNode;
   className?: string;
-  tone?: "info" | "warning";
+  tone?: "info" | "warning" | "danger";
 }
 
 export function Callout({ children, title, className, tone = "info" }: CalloutProps) {
@@ -14,7 +14,9 @@ export function Callout({ children, title, className, tone = "info" }: CalloutPr
     <div
       className={clsx(
         "rounded-2xl px-4 py-4",
-        tone === "warning" ? "border border-warning-border bg-warning-background text-text" : "bg-primary-light text-primary-dark",
+        tone === "info" && "bg-primary-light text-primary-dark",
+        tone === "warning" && "border border-warning-border bg-warning-background text-text",
+        tone === "danger" && "border border-danger-border bg-danger-background text-danger",
         className
       )}
     >
