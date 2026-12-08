@@ -53,7 +53,8 @@ export type WithdrawErrorKey =
   | "withdrawFlow.errors.balance"
   | "withdrawFlow.errors.rejected"
   | "withdrawFlow.errors.reverted"
-  | "withdrawFlow.errors.gas";
+  | "withdrawFlow.errors.gas"
+  | "withdrawFlow.errors.busy";
 
 const WITHDRAW_ERROR_KEYS: Record<Exclude<WithdrawErrorCode, "unconfirmed">, WithdrawErrorKey> = {
   mismatch: "withdrawFlow.errors.mismatch",
@@ -62,6 +63,7 @@ const WITHDRAW_ERROR_KEYS: Record<Exclude<WithdrawErrorCode, "unconfirmed">, Wit
   rejected: "withdrawFlow.errors.rejected",
   reverted: "withdrawFlow.errors.reverted",
   gas: "withdrawFlow.errors.gas",
+  busy: "withdrawFlow.errors.busy",
 };
 
 /** Copy for a withdrawal that stopped before money moved. "unconfirmed" has none: the screen sends the user to tracking instead. */

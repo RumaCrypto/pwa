@@ -1,0 +1,230 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { notFound, useParams, useRouter } from "next/navigation";
+import { usePrivy } from "@privy-io/react-auth";
+import { Check, ExternalLink } from "lucide-react";
+import { isAddress, type Address } from "viem";
+
+import { Screen } from "@/components/ui/screen";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { DetailRow } from "@/components/ui/detail-row";
+import { Input } from "@/components/ui/input";
+import { NetworkCostRow } from "@/components/cashflow/network-cost-row";
+import { typography } from "@/constants/typography";
+
+import { useOwnWalletClient } from "@/hooks/use-own-wallet-client";
+import { FLAGS } from "@/lib/flags";
+import { describeCauses } from "@/lib/gas/gas-error";
+import { networkCostFrom, type NetworkCost } from "@/lib/gas/operating-costs";
+import type { GasCharge } from "@/lib/gas/pimlico/sender";
+import { truncateAddress } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/i18n-context";
+import { explorerTxUrl } from "@/lib/intents/explorers";
+import { findNetwork } from "@/lib/intents/networks";
+import { formatTokenAmount, readOwnWalletBalances, spendableAmount } from "@/lib/intents/own-wallet/balances";
+import { paysOwnGas } from "@/lib/intents/own-wallet/gas-hold-back";
+import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
+import { runReturn, type ReturnRefusal } from "@/lib/intents/own-wallet/return";
+import { oneAtATime } from "@/lib/intents/own-wallet/run-conversion";
+import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
+import { ownWalletTransfer, useIntentsTokens, useOwnWalletErrorText } from "@/lib/intents/own-wallet/use-conversion";
+import { ownWalletClient } from "@/lib/viem";
+
+export default function ReturnPage() {
+  if (!FLAGS.ownWalletDeposits) notFound();
+  const params = useParams<{ network: string; symbol: string }>();
+  const route = ownWalletToken(params.network, params.symbol);
+  if (!route) notFound();
+  return <Return network={route.network} token={route.token} />;
+}
+
+type Sent = { hash: string; amount: bigint; to: Address; cost: NetworkCost };
+
+/** "Devolver": sends the whole balance of one token to an address the user pastes, on the same network. */
+function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalletToken }) {
+  const router = useRouter();
+  const { t, language } = useI18n();
+  const { user } = usePrivy();
+  const owner = user?.wallet?.address && isAddress(user.wallet.address) ? (user.wallet.address as Address) : undefined;
+  const { balances } = useOwnWalletBalances(owner, { poll: false });
+  const { tokens, failed: tokensFailed } = useIntentsTokens();
+  const getClient = useOwnWalletClient();
+  const ownErrorText = useOwnWalletErrorText();
+
+  const [input, setInput] = useState("");
+  const [refusal, setRefusal] = useState<ReturnRefusal | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [sent, setSent] = useState<Sent | null>(null);
+  const locked = useRef(false);
+
+  const networkName = findNetwork(network).name;
+  const balance = balances?.find((b) => b.network === network && b.token.symbol === token.symbol) ?? null;
+  const amount = balance ? spendableAmount(balance) : 0n;
+  const params = { network: networkName, symbol: token.symbol, amount: formatTokenAmount(amount, token.decimals, language) };
+
+  if (sent) return <Returned sent={sent} network={network} token={token} onDone={() => router.replace("/home")} />;
+
+  const handleSend = async () => {
+    if (locked.current || !owner || !balance) return;
+    locked.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      let charges: () => GasCharge[] = () => [];
+      // runReturn validates the address before the wallet is touched; it waits for any conversion sending.
+      const outcome = await oneAtATime(() => runReturn({
+        input,
+        network,
+        token,
+        owner,
+        storage: localStorage,
+        tokens: tokens ?? [],
+        signer: async () => {
+          const { walletClient, address, gasCharges } = await getClient(network, token.address);
+          charges = gasCharges;
+          const client = ownWalletClient(network);
+          return {
+            transfer: ownWalletTransfer(walletClient, address, network, token),
+            waitForReceipt: ({ hash }) => client.waitForTransactionReceipt({ hash }),
+            readBalance: async () => (await readOwnWalletBalances(client, network, address)).find((b) => b.token.symbol === token.symbol),
+          };
+        },
+      }));
+      if (!outcome.ok) {
+        setRefusal(outcome.reason);
+        locked.current = false;
+        setBusy(false);
+        return;
+      }
+      setSent({ hash: outcome.hash, amount: outcome.amount, to: outcome.to, cost: networkCostFrom(charges()) });
+    } catch (err) {
+      console.error(`Own-wallet return failed\n${describeCauses(err)}`, err);
+      setError(err ?? new Error("Unknown error"));
+      locked.current = false;
+      setBusy(false);
+    }
+  };
+
+  const errorText = error == null ? null : ownErrorText(error, network, token, "intents.own.return.failed");
+  // A token paying its own gas keeps some back, so the exact amount is only known once sent.
+  const upTo = paysOwnGas(token);
+  const refusalText = refusal ? t(`intents.own.return.errors.${refusal}`, params) : null;
+  const ready = Boolean(owner && balance && amount > 0n && (tokens || tokensFailed));
+
+  return (
+    <Screen
+      title={t("intents.own.return.title", params)}
+      backLabel={t("common.back")}
+      footer={
+        <>
+          <Button variant="black" onClick={handleSend} disabled={!ready || busy}>
+            {busy ? t("intents.own.return.sending") : t(upTo ? "intents.own.return.confirmUpTo" : "intents.own.return.confirm", params)}
+          </Button>
+          {errorText && (
+            <p style={typography.body5} className="mt-3 text-center text-danger">
+              {errorText}
+            </p>
+          )}
+        </>
+      }
+    >
+      <h2 style={typography.display3} className="mb-3">
+        {t("intents.own.return.question")}
+      </h2>
+      <p style={typography.body3} className="text-text-tertiary">
+        {t("intents.own.return.hint", params)}
+      </p>
+
+      <Input
+        className="mt-5 font-mono"
+        placeholder="0x…"
+        autoCapitalize="off"
+        autoCorrect="off"
+        autoComplete="off"
+        spellCheck={false}
+        value={input}
+        aria-invalid={refusal !== null}
+        onChange={(e) => {
+          setInput(e.target.value);
+          setRefusal(null);
+        }}
+      />
+      {refusalText && (
+        <p style={typography.body5} className="mt-2 text-danger" role="alert">
+          {refusalText}
+        </p>
+      )}
+
+      {balances && !balance ? (
+        <p style={typography.body3} className="mt-5 text-text-secondary">
+          {t("intents.own.convert.empty", params)}
+        </p>
+      ) : (
+        <Card className="mt-5 px-5 py-3">
+          <DetailRow label={t("intents.own.return.send")} value={balance ? t(upTo ? "intents.own.return.upTo" : "intents.own.return.all", params) : "…"} />
+          <DetailRow label={t("intents.own.return.network")} value={networkName} />
+        </Card>
+      )}
+
+
+      {upTo && (
+        <p style={typography.body5} className="mt-3 text-text-secondary">
+          {t("intents.own.gasNote", params)}
+        </p>
+      )}
+      <p style={typography.body5} className="mt-3 text-text-secondary">
+        {t("intents.own.return.check", params)}
+      </p>
+    </Screen>
+  );
+}
+
+function Returned({ sent, network, token, onDone }: { sent: Sent; network: OwnWalletNetwork; token: OwnWalletToken; onDone: () => void }) {
+  const { t, language } = useI18n();
+  const params = { network: findNetwork(network).name, symbol: token.symbol, amount: formatTokenAmount(sent.amount, token.decimals, language) };
+  const explorer = explorerTxUrl(network, sent.hash);
+
+  return (
+    <Screen
+      title={t("intents.own.returned.title")}
+      onBack={onDone}
+      backLabel={t("common.back")}
+      footer={
+        <Button variant="black" onClick={onDone}>
+          {t("intents.own.done.button")}
+        </Button>
+      }
+    >
+      <div className="mt-6 flex flex-col items-center text-center">
+        <span className="flex h-18 w-18 items-center justify-center rounded-full bg-mint-light text-success">
+          <Check size={32} strokeWidth={3} />
+        </span>
+        <p style={typography.display3} className="mt-5">
+          {t("intents.own.returned.heading", params)}
+        </p>
+        <p style={typography.body3} className="mt-1 text-text-tertiary">
+          {t("intents.own.returned.where", params)}
+        </p>
+      </div>
+
+      <Card className="mt-8 px-5 py-3">
+        <DetailRow label={t("intents.own.returned.to")} value={<span className="font-mono text-sm">{truncateAddress(sent.to)}</span>} />
+        <NetworkCostRow cost={sent.cost} />
+        {explorer && (
+          <DetailRow
+            label={t("intents.own.returned.tx")}
+            value={
+              <a href={explorer} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary">
+                {t("intents.own.track.view")}
+                <ExternalLink size={14} />
+              </a>
+            }
+          />
+        )}
+      </Card>
+    </Screen>
+  );
+}

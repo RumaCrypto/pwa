@@ -22,6 +22,7 @@ export const ALLOWED_AA_METHODS: ReadonlySet<string> = new Set([
   "pimlico_getTokenQuotes",
   // Answered by the proxy itself, never forwarded.
   "ruma_getGasMode",
+  "ruma_getSponsoredTokens",
 ]);
 
 /** Methods that carry a user operation (`params[0]`) the proxy must check before forwarding. */
@@ -60,7 +61,7 @@ const EIP7702_FACTORY_MARKERS = new Set(["0x770200000000000000000000000000000000
 const BASE_CHAIN_ID = 8453;
 
 /** Ceilings well above what Ruma's calls use, so an attacker cannot inflate a sponsored op's cost. */
-const GAS_CEILINGS: Record<string, bigint> = {
+export const GAS_CEILINGS: Readonly<Record<string, bigint>> = {
   callGasLimit: 3_000_000n,
   verificationGasLimit: 600_000n,
   preVerificationGas: 2_000_000n,
@@ -169,11 +170,17 @@ const quantity = (value: unknown): bigint | null => {
 /**
  * What is wrong with a user operation's shape before anything about its calls:
  * it must use EntryPoint 0.8, deploy nothing, delegate (if at all) only to the
- * Simple7702 account on Base, and keep gas and fees within ceilings. Without
- * this, the callData check would mean nothing: a sender running its own code
- * could make `execute()` do anything.
+ * Simple7702 account on Base (on `chainId` off Base), and keep gas and fees
+ * within ceilings. Without this, the callData check would mean nothing: a
+ * sender running its own code could make `execute()` do anything.
  */
-export function userOperationShapeProblem(op: Record<string, unknown>, entryPoint: unknown): string | null {
+export function userOperationShapeProblem(
+  op: Record<string, unknown>,
+  entryPoint: unknown,
+  chainId?: number,
+  /** Per-network overrides of GAS_CEILINGS and of the fee ceiling (maxFeePerGas, maxPriorityFeePerGas). */
+  ceilings: Partial<Record<string, bigint>> = {},
+): string | null {
   if (typeof entryPoint !== "string" || entryPoint.toLowerCase() !== ENTRY_POINT_08.toLowerCase()) return "Entry point not allowed";
 
   const factory = op.factory;
@@ -186,20 +193,22 @@ export function userOperationShapeProblem(op: Record<string, unknown>, entryPoin
 
   const auth = op.eip7702Auth as Record<string, unknown> | undefined | null;
   if (auth) {
-    const chainId = quantity(auth.chainId);
+    const chainIdOf = quantity(auth.chainId);
     const toSimple = typeof auth.address === "string" && auth.address.toLowerCase() === SIMPLE_7702_IMPLEMENTATION.toLowerCase();
-    if (!toSimple || (chainId !== BigInt(BASE_CHAIN_ID) && chainId !== 0n)) return "Delegation not allowed";
+    // Off Base (`chainId` given), only that chain's own id.
+    const allowed = chainId === undefined ? chainIdOf === BigInt(BASE_CHAIN_ID) || chainIdOf === 0n : chainIdOf === BigInt(chainId);
+    if (!toSimple || !allowed) return "Delegation not allowed";
   }
 
   for (const [field, ceiling] of Object.entries(GAS_CEILINGS)) {
     if (op[field] === undefined) continue;
     const value = quantity(op[field]);
-    if (value === null || value > ceiling) return "Gas limits too high";
+    if (value === null || value > (ceilings[field] ?? ceiling)) return "Gas limits too high";
   }
   for (const field of ["maxFeePerGas", "maxPriorityFeePerGas"]) {
     if (op[field] === undefined) continue;
     const value = quantity(op[field]);
-    if (value === null || value > FEE_CEILING) return "Fees too high";
+    if (value === null || value > (ceilings[field] ?? FEE_CEILING)) return "Fees too high";
   }
   return null;
 }

@@ -9,6 +9,10 @@ export interface RedisLike {
   decr(key: string): Promise<number>;
   incrby(key: string, by: number): Promise<number>;
   expire(key: string, seconds: number): Promise<number>;
+  sadd(key: string, member: string): Promise<number>;
+  srem(key: string, member: string): Promise<number>;
+  scard(key: string): Promise<number>;
+  sismember(key: string, member: string): Promise<number>;
 }
 
 /** Operations Ruma pays gas for, per user, unless PIMLICO_FREE_OPS says otherwise; after these the user pays gas in USDC. */
@@ -27,84 +31,82 @@ export function readFreeSponsoredOps(env: Record<string, string | undefined> = p
   console.warn(`PIMLICO_FREE_OPS must be a whole number from 0 to ${MAX_FREE_SPONSORED_OPS}; using ${FREE_SPONSORED_OPS}.`);
   return FREE_SPONSORED_OPS;
 }
-/**
- * Sponsored paymaster data Ruma hands a user before charging USDC, whatever
- * was sent: signed data alone can be sent elsewhere, so the free-op count
- * cannot be the only limit. Leaves room for retries of the free operations.
- */
-export const MAX_SPONSORED_ISSUANCE = 6;
-
 export type GasMode = "sponsored" | "erc20";
 
-export function gasModeFor(usedFreeOps: number, issued = 0, freeOps = FREE_SPONSORED_OPS): GasMode {
-  return usedFreeOps < freeOps && issued < MAX_SPONSORED_ISSUANCE ? "sponsored" : "erc20";
+export function gasModeFor(usedFreeOps: number, freeOps = FREE_SPONSORED_OPS): GasMode {
+  return usedFreeOps < freeOps ? "sponsored" : "erc20";
 }
 
+/**
+ * Free operations counted per user operation nonce: retries of an unsent
+ * operation reuse its nonce and count once; data sent outside Ruma still
+ * moves the nonce, so the next one counts too.
+ */
 export interface FreeOpsStore {
+  /** Distinct nonces given sponsored data, plus sends counted before nonces were. */
   used(userId: string): Promise<number>;
-  /** Takes one free operation before a sponsored send; returns the new count. */
-  reserve(userId: string): Promise<number>;
-  /** Gives back a reservation whose send was refused. */
-  release(userId: string): Promise<void>;
+  /** Whether sponsored data was already given for `nonce`. */
+  has(userId: string, nonce: string): Promise<boolean>;
+  /** Records `nonce`; `added` is false when it was already there. */
+  claim(userId: string, nonce: string): Promise<{ added: boolean; used: number }>;
+  /** Undoes a claim whose data was not given. */
+  unclaim(userId: string, nonce: string): Promise<void>;
   /** Marks every free operation as used, e.g. when sponsorship is refused for this user. */
   exhaust(userId: string): Promise<void>;
-  /** How many sponsored `pm_getPaymasterData` answers the user has been given. */
-  issued(userId: string): Promise<number>;
-  recordIssued(userId: string): Promise<void>;
 }
 
 /** Per server instance: for local work without Redis. */
 export function createMemoryFreeOps(): FreeOpsStore {
   const counts = new Map<string, number>();
-  const issued = new Map<string, number>();
+  const nonces = new Map<string, Set<string>>();
+  const setOf = (userId: string) => nonces.get(userId) ?? nonces.set(userId, new Set()).get(userId)!;
+  const used = (userId: string) => (counts.get(userId) ?? 0) + setOf(userId).size;
   return {
     async used(userId) {
-      return counts.get(userId) ?? 0;
+      return used(userId);
     },
-    async reserve(userId) {
-      const next = (counts.get(userId) ?? 0) + 1;
-      counts.set(userId, next);
-      return next;
+    async has(userId, nonce) {
+      return setOf(userId).has(nonce);
     },
-    async release(userId) {
-      counts.set(userId, Math.max(0, (counts.get(userId) ?? 0) - 1));
+    async claim(userId, nonce) {
+      const added = !setOf(userId).has(nonce);
+      setOf(userId).add(nonce);
+      return { added, used: used(userId) };
+    },
+    async unclaim(userId, nonce) {
+      setOf(userId).delete(nonce);
     },
     async exhaust(userId) {
       counts.set(userId, EXHAUSTED_FREE_OPS);
     },
-    async issued(userId) {
-      return issued.get(userId) ?? 0;
-    },
-    async recordIssued(userId) {
-      issued.set(userId, (issued.get(userId) ?? 0) + 1);
-    },
   };
 }
 
+/** Sends counted before nonces were, or EXHAUSTED_FREE_OPS. */
 const freeOpsKey = (userId: string) => `ruma:gas:free-ops:${userId}`;
-const issuedKey = (userId: string) => `ruma:gas:free-ops-issued:${userId}`;
+const noncesKey = (userId: string) => `ruma:gas:free-ops-nonces:${userId}`;
 
 /** Exact across Vercel instances; the counts never expire. */
-export function createRedisFreeOps(redis: Pick<RedisLike, "get" | "incr" | "decr" | "set">): FreeOpsStore {
+export function createRedisFreeOps(redis: Pick<RedisLike, "get" | "set" | "sadd" | "srem" | "scard" | "sismember">): FreeOpsStore {
+  const used = async (userId: string) => {
+    const [before, nonces] = await Promise.all([redis.get(freeOpsKey(userId)), redis.scard(noncesKey(userId))]);
+    return Number(before ?? 0) + nonces;
+  };
   return {
-    async used(userId) {
-      return Number((await redis.get(freeOpsKey(userId))) ?? 0);
+    used,
+    async has(userId, nonce) {
+      return (await redis.sismember(noncesKey(userId), nonce)) === 1;
     },
-    async reserve(userId) {
-      // Atomic: two sends racing for the last free operation get different counts.
-      return redis.incr(freeOpsKey(userId));
+    async claim(userId, nonce) {
+      // SADD is atomic: two requests racing for the last free operation both see it counted.
+      const added = (await redis.sadd(noncesKey(userId), nonce)) === 1;
+      return { added, used: await used(userId) };
     },
-    async release(userId) {
-      if ((await redis.decr(freeOpsKey(userId))) < 0) await redis.set(freeOpsKey(userId), "0");
+    async unclaim(userId, nonce) {
+      await redis.srem(noncesKey(userId), nonce);
     },
     async exhaust(userId) {
       await redis.set(freeOpsKey(userId), String(EXHAUSTED_FREE_OPS));
-    },
-    async issued(userId) {
-      return Number((await redis.get(issuedKey(userId))) ?? 0);
-    },
-    async recordIssued(userId) {
-      await redis.incr(issuedKey(userId));
     },
   };
 }

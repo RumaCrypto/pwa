@@ -16,6 +16,7 @@ import { QrCode } from "@/components/ui/qr-code";
 import { AddressChunks } from "@/components/cashflow/address-chunks";
 import { typography } from "@/constants/typography";
 
+import { CopyAddressButton } from "@/components/cashflow/copy-address-button";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { LOCALES } from "@/lib/i18n/languages";
 import { formatDayAndTime } from "@/lib/datetime";
@@ -152,7 +153,10 @@ export function PersistentDeposit({ network }: { network: Network }) {
               {t("intents.persistent.address", params)}
             </p>
             {/* The address is saved and reused, so poisoned look-alikes in the user's history are a real risk. */}
-            <AddressChunks address={address.depositAddress} />
+            <div className="flex items-center justify-between gap-2">
+              <AddressChunks address={address.depositAddress} />
+              <CopyAddressButton address={address.depositAddress} />
+            </div>
             {address.memo && (
               <>
                 <p style={typography.body3} className="mt-4 text-text-tertiary">

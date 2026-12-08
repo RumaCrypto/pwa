@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeEventTopics, encodeFunctionData, erc20Abi, pad, parseAbi, toHex, type Address, type Hex } from "viem";
-import { maxCostInToken, parseTokenQuote, treasuryOf, usdcPaidTo, usdcTransferredBy, withPaymasterApproval } from "./erc20";
+import { maxCostInToken, parseTokenQuote, treasuryOf, usdcPaidTo, usdcTransferredBy, withPaymasterApproval, withTransferAmount } from "./erc20";
 import type { AaCall } from "./policy";
 
 const USDC: Address = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -72,6 +72,14 @@ describe("withPaymasterApproval", () => {
     });
     expect(out[1]).toBe(calls[0]);
   });
+  it("approves 0 first when the token needs a reset", () => {
+    const out = withPaymasterApproval(calls, { token: USDC, paymaster: PAYMASTER, amount: 71_400n, allowance: 5n, resetFirst: true });
+    expect(out.map((c) => c.data)).toEqual([
+      encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PAYMASTER, 0n] }),
+      encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PAYMASTER, 71_400n] }),
+      "0x1234",
+    ]);
+  });
   it("returns the calls unchanged when the allowance is enough", () => {
     expect(withPaymasterApproval(calls, { token: USDC, paymaster: PAYMASTER, amount: 71_400n, allowance: 71_400n })).toBe(calls);
   });
@@ -142,5 +150,22 @@ describe("parseTokenQuote", () => {
   });
   it("returns null for a zero exchange rate", () => {
     expect(parseTokenQuote({ result: { quotes: [{ paymaster: PAYMASTER, exchangeRate: "0x0", postOpGas: "0x1" }] } })).toBeNull();
+  });
+});
+
+describe("withTransferAmount", () => {
+  const transfer: AaCall = { to: USDC, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [OTHER, 5_000_000n] }) };
+
+  it("changes only the amount of a transfer of the token", () => {
+    const probe = withTransferAmount(transfer, USDC, 1n)!;
+    expect(probe.to).toBe(USDC);
+    expect(usdcTransferredBy([probe], USDC)).toBe(1n);
+    expect(probe.data).toBe(encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [OTHER, 1n] }));
+  });
+
+  it("is null for another token or another call", () => {
+    expect(withTransferAmount(transfer, OTHER, 1n)).toBeNull();
+    const approve: AaCall = { to: USDC, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [PAYMASTER, 1n] }) };
+    expect(withTransferAmount(approve, USDC, 1n)).toBeNull();
   });
 });

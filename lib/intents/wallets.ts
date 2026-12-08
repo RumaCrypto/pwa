@@ -18,13 +18,16 @@ export function ownsWallet(linkedAccounts: readonly unknown[], address: string):
 }
 
 /**
- * Whether `address` is the user's Privy embedded wallet, not an external one
- * they linked. Gas sponsorship is limited to it: otherwise one account could
- * link many wallets and multiply its per-wallet sponsorship allowance.
+ * Whether `address` is the user's first Privy embedded wallet (index 0), not an
+ * external one they linked nor an additional embedded one. Gas sponsorship is
+ * limited to it: free operations are counted per user, so each extra wallet
+ * would start over at nonce 0 and get free operations again.
  */
 export function ownsEmbeddedWallet(linkedAccounts: readonly unknown[], address: string): boolean {
-  const embedded = linkedAccounts.filter(
-    (account) => typeof account === "object" && account !== null && (account as { wallet_client_type?: unknown }).wallet_client_type === "privy",
-  );
+  const embedded = linkedAccounts.filter((account) => {
+    if (typeof account !== "object" || account === null) return false;
+    const a = account as { wallet_client_type?: unknown; wallet_index?: unknown };
+    return a.wallet_client_type === "privy" && a.wallet_index === 0;
+  });
   return ownsWallet(embedded, address);
 }
