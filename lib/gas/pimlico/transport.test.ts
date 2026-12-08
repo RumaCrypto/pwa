@@ -48,7 +48,7 @@ describe("pimlicoTransport", () => {
     const sendOperation = vi.fn(async () => ({ hash: "0xsponsored" as Hex, charge: { kind: "free" as const } }));
     const onCharge = vi.fn();
     expect(await send(pimlicoTransport({ provider, address: ADDRESS, send: sendOperation, onCharge }))).toBe("0xsponsored");
-    expect(sendOperation).toHaveBeenCalledWith(expect.objectContaining({ to: TX.to, data: TX.data, value: TX.value }));
+    expect(sendOperation).toHaveBeenCalledWith(expect.objectContaining({ to: TX.to, data: TX.data, value: TX.value }), undefined);
     expect(onCharge).toHaveBeenCalledWith({ kind: "free" });
     expect(calls).not.toContain("eth_sendTransaction");
   });

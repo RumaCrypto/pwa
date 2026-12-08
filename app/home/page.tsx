@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
-import { ArrowDownLeft, ArrowUpRight, Check, Copy, Plus, Settings, Store } from "lucide-react";
+import { ArrowDownLeft, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, Copy, Plus, Settings, Store } from "lucide-react";
 import clsx from "clsx";
 
 import { Button } from "@/components/ui/button";
 import { Screen } from "@/components/ui/screen";
-import { StatusCard } from "@/components/ui/status-card";
 import { PaymentCard } from "@/components/ui/payment-card";
 import { Carousel } from "@/components/ui/carousel";
 import { Card } from "@/components/ui/card";
@@ -37,6 +36,8 @@ import { useUsername } from "@/lib/settings/use-username";
 import { emailName } from "@/lib/settings/username";
 import { NameSheet } from "@/components/settings/name-sheet";
 import { OwnWalletBanner } from "@/components/cashflow/own-wallet-banner";
+import { BalanceCard } from "@/components/home/balance-card";
+import { useBalanceHidden, useCardBackground } from "@/lib/settings/home-card-settings";
 
 export default function HomePage() {
   const router = useRouter();
@@ -62,6 +63,8 @@ export default function HomePage() {
   const { setContactId } = useSend();
   const [addingContact, setAddingContact] = useState(false);
   const [addressCopied, setAddressCopied] = useState(false);
+  const { background } = useCardBackground();
+  const [balanceHidden, setBalanceHidden] = useBalanceHidden();
 
   const sendToContact = (contact: Contact) => {
     setContactId(contact.id);
@@ -81,13 +84,15 @@ export default function HomePage() {
 
   if (!ready || !authenticated) return null;
 
-  const { symbol, integer, decimal, fraction } = formatParts(localBalance ?? usdBalance);
   const pending = balanceLoading || rateLoading;
+  // Nothing in and nothing moved yet: point them at adding money first.
+  const isNew = !pending && usdBalance.amount === 0n && entries?.length === 0;
 
   return (
     <Screen
       footer={
-        <Button variant="black" onClick={() => router.push("/send")}>
+        <Button onClick={() => router.push("/send")} className="flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(0,87,255,0.3)]">
+          <ArrowRight size={20} aria-hidden />
           {t("home.sendMoney")}
         </Button>
       }
@@ -137,11 +142,13 @@ export default function HomePage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-          <button onClick={() => router.push("/pay")}>
-            <Badge variant="dark">{t("home.scanQr")}</Badge>
-          </button>
-          <button onClick={() => router.push("/help")}>
-            <Badge variant="outline">{t("tabs.help")}</Badge>
+          <button
+            onClick={() => router.push("/help")}
+            aria-label={t("tabs.help")}
+            style={typography.label2}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-light bg-white text-text active:opacity-70"
+          >
+            ?
           </button>
           <button
             onClick={() => router.push("/settings")}
@@ -163,45 +170,34 @@ export default function HomePage() {
 
       <Carousel className="mt-6">
         {[
-          <StatusCard
+          <BalanceCard
             key="balance"
             label={t("home.balance.label")}
-            caption={t("home.balance.caption")}
-            footer={t("home.balance.footer")}
-            backgroundImage="/RumaBalanceCardBg.png"
-            className="min-h-44"
-          >
-            <p style={typography.display1} className={clsx(pending && "opacity-60")}>
-              <small className="text-2xl opacity-60">{symbol}</small>
-              {integer}
-              <small className="text-2xl opacity-60">
-                {decimal}
-                {fraction}
-              </small>
-            </p>
-          </StatusCard>,
-          // Until an issuer is connected the card face stays in the carousel as a
-          // promise, but with nothing to tap and no number to show.
-          FLAGS.card ? (
-            <button key="card" onClick={() => router.push("/card")} className="block w-full text-left">
-              <PaymentCard last4="4417" kind={t("home.card.debit")} className="min-h-50.25" />
-            </button>
-          ) : (
-            <PaymentCard key="card" kind={t("home.card.debit")} note={t("card.soon")} className="min-h-50.25" />
-          ),
+            amount={formatParts(localBalance ?? usdBalance)}
+            pending={pending}
+            hidden={balanceHidden}
+            onToggleHidden={() => setBalanceHidden(!balanceHidden)}
+            hideLabel={t("home.balance.hide")}
+            showLabel={t("home.balance.show")}
+            background={background}
+            actions={{
+              add: { label: t("home.card.add"), onClick: () => router.push("/add-money"), highlighted: isNew },
+              withdraw: { label: t("home.card.withdraw"), onClick: () => router.push("/withdraw") },
+              pay: { label: t("home.scanQr"), onClick: () => router.push("/pay") },
+            }}
+          />,
+          // The debit card joins the carousel once an issuer is connected.
+          ...(FLAGS.card
+            ? [
+                <button key="card" onClick={() => router.push("/card")} className="block w-full text-left">
+                  <PaymentCard last4="4417" kind={t("home.card.debit")} className="min-h-50.25" />
+                </button>,
+              ]
+            : []),
         ]}
       </Carousel>
 
       <OwnWalletBanner />
-
-      <div className="mt-6 grid grid-cols-2 gap-3">
-        <Button variant="secondary" onClick={() => router.push("/add-money")}>
-          {t("home.addMoney")}
-        </Button>
-        <Button variant="secondary" onClick={() => router.push("/withdraw")}>
-          {t("home.withdrawMoney")}
-        </Button>
-      </div>
 
       <SectionTitle className="mt-8">{t("home.sendTo")}</SectionTitle>
       <div className="-mx-6 flex gap-4 overflow-x-auto px-6 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -245,9 +241,21 @@ export default function HomePage() {
             <ActivityRow key={entry.id} entry={entry} />
           ))}
         </Card>
+      ) : entries ? (
+        <div className="flex flex-col items-center px-6 py-8 text-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-primary-light text-primary">
+            <ArrowDownToLine size={22} aria-hidden />
+          </span>
+          <p style={typography.heading4} className="mt-4">
+            {t("home.activity.emptyTitle")}
+          </p>
+          <p style={typography.body3} className="mt-1 text-text-secondary">
+            {t("home.activity.emptyBody")}
+          </p>
+        </div>
       ) : (
         <p style={typography.body3} className="text-text-secondary">
-          {entries ? t("home.activity.empty") : t("common.loading")}
+          {t("common.loading")}
         </p>
       )}
     </Screen>

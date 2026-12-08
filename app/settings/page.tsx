@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import clsx from "clsx";
 import { usePrivy } from "@privy-io/react-auth";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { LANGUAGES, type Language } from "@/lib/i18n/languages";
@@ -13,6 +14,8 @@ import { useResidency } from "@/lib/settings/residency-context";
 import { useUsername } from "@/lib/settings/use-username";
 import { FLAGS } from "@/lib/flags";
 import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
+import { CARD_BACKGROUNDS, DEFAULT_CARD_BACKGROUND, type CardBackgroundId } from "@/lib/settings/card-backgrounds";
+import { useCardBackground } from "@/lib/settings/home-card-settings";
 import { USERNAME_MAX_LENGTH, emailName, normalizeUsername } from "@/lib/settings/username";
 import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
@@ -37,6 +40,8 @@ export default function SettingsPage() {
   return (
     <Screen title={t("settings")} backLabel={t("common.back")}>
       <UsernameSection />
+
+      <CardBackgroundSection />
 
       <Section title={t("settings.selectLanguage")}>
         <Card divided>
@@ -90,6 +95,39 @@ export default function SettingsPage() {
         </Card>
       </Section>
     </Screen>
+  );
+}
+
+function CardBackgroundSection() {
+  const { t } = useI18n();
+  const { choice, setChoice } = useCardBackground();
+  // Until they pick, the default reads as selected (a seasonal one may show on home meanwhile).
+  const selected = choice ?? DEFAULT_CARD_BACKGROUND;
+
+  return (
+    <Section title={t("settings.cardBackground")}>
+      <div role="radiogroup" aria-label={t("settings.cardBackground")} className="grid grid-cols-4 gap-3">
+        {(Object.keys(CARD_BACKGROUNDS) as CardBackgroundId[]).map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={id === selected}
+            onClick={() => setChoice(id)}
+            className="flex flex-col items-center gap-1.5 active:opacity-70"
+          >
+            <span
+              className={clsx(
+                "h-11 w-full rounded-xl",
+                id === selected && "outline-2 outline-offset-2 outline-primary",
+              )}
+              style={{ background: `${CARD_BACKGROUNDS[id].css}, var(--color-primary-dark)` }}
+            />
+            <span style={typography.body5}>{t(`settings.cardBackground.${id}`)}</span>
+          </button>
+        ))}
+      </div>
+    </Section>
   );
 }
 

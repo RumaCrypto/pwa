@@ -6,7 +6,8 @@ import { getFreeOpsStore, readFreeSponsoredOps } from "@/lib/gas/pimlico/gas-mod
 import { SPONSORED_OPS_PER_DAY, aaNetworkFrom, ownWalletGas } from "@/lib/gas/pimlico/own-wallet";
 import { allowedTargets, diamondAddress } from "@/lib/gas/pimlico/policy";
 import { handleAaRpc, type AaProxyDeps, type JsonRpcRequest, type OwnWalletAaProxyDeps } from "@/lib/gas/pimlico/proxy-handler";
-import { buildLimiter, guardRequest, readGuardConfig, redisCredentials, type Limiter } from "@/lib/intents/guard";
+import { buildLimiter, guardRequest, readGuardConfig, type Limiter } from "@/lib/intents/guard";
+import { redisUrl } from "@/lib/redis";
 import { userOwnsEmbeddedWallet, verifyPrivyToken } from "@/lib/intents/privy-server";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import { baseClient, ownWalletClient } from "@/lib/viem";
@@ -28,8 +29,8 @@ let sponsoredLimiter: Promise<Limiter> | undefined;
 
 /** Per-user daily cap on sponsored ops off Base; without Redis in production nothing is sponsored. */
 async function sponsoredToday(userId: string): Promise<boolean> {
-  if (!redisCredentials() && process.env.VERCEL_ENV === "production") return false;
-  sponsoredLimiter ??= buildLimiter({ limit: SPONSORED_OPS_PER_DAY, windowMs: 24 * 60 * 60 * 1000 });
+  if (!redisUrl() && process.env.VERCEL_ENV === "production") return false;
+  sponsoredLimiter ??= buildLimiter({ limit: SPONSORED_OPS_PER_DAY, windowMs: 24 * 60 * 60 * 1000 }, "ruma:aa-sponsored");
   return (await sponsoredLimiter)(`aa-sponsored-day:${userId}`);
 }
 
@@ -60,8 +61,8 @@ if (network === "base" && !freeOps) return NextResponse.json({ error: "No Pimlic
   const body: unknown = await request.json().catch(() => null);
   const polling = RECEIPT_METHODS.has((body as { method?: unknown } | null)?.method as string);
 
-  limiter ??= buildLimiter(RATE_LIMIT);
-  receiptLimiter ??= buildLimiter(RECEIPT_RATE_LIMIT);
+  limiter ??= buildLimiter(RATE_LIMIT, "ruma:aa");
+  receiptLimiter ??= buildLimiter(RECEIPT_RATE_LIMIT, "ruma:aa-receipt");
   const shared = await (polling ? receiptLimiter : limiter);
   // This route spends Ruma's sponsorship budget, so it always needs a session.
   const caller = await guardRequest(request, {

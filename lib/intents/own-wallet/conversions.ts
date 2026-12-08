@@ -20,18 +20,48 @@ export interface OwnWalletConversion {
   /** Serialized `NetworkCost` of the transfer, for the done screen. */
   networkCost?: string;
   completedAt?: Date;
+  /** When the network (or the bundler) accepted the transfer; may come before its tx hash. */
+  sentAt?: Date;
+  /** Aurora's estimate of how long the conversion takes, from the quote. */
+  timeEstimateSec?: number;
 }
 
-type Stored = Omit<OwnWalletConversion, "createdAt" | "deadline" | "completedAt"> & { createdAt: string; deadline: string; completedAt?: string };
+type Stored = Omit<OwnWalletConversion, "createdAt" | "deadline" | "completedAt" | "sentAt"> & {
+  createdAt: string;
+  deadline: string;
+  completedAt?: string;
+  sentAt?: string;
+};
 
 function serialise(c: OwnWalletConversion): Stored {
-  return { ...c, createdAt: c.createdAt.toISOString(), deadline: c.deadline.toISOString(), completedAt: c.completedAt?.toISOString() };
+  return {
+    ...c,
+    createdAt: c.createdAt.toISOString(),
+    deadline: c.deadline.toISOString(),
+    completedAt: c.completedAt?.toISOString(),
+    sentAt: c.sentAt?.toISOString(),
+  };
 }
 
 function revive(s: Stored): OwnWalletConversion {
-  const c: OwnWalletConversion = { ...s, createdAt: new Date(s.createdAt), deadline: new Date(s.deadline), completedAt: s.completedAt ? new Date(s.completedAt) : undefined };
+  const c: OwnWalletConversion = {
+    ...s,
+    createdAt: new Date(s.createdAt),
+    deadline: new Date(s.deadline),
+    completedAt: s.completedAt ? new Date(s.completedAt) : undefined,
+    sentAt: s.sentAt ? new Date(s.sentAt) : undefined,
+  };
   if (!c.completedAt) delete c.completedAt;
+  if (!c.sentAt) delete c.sentAt;
   return c;
+}
+
+const CHANGED_EVENT = "ruma:conversions";
+
+/** Calls `listener` when this tab saves a conversion; returns the unsubscribe. */
+export function onConversionsChanged(listener: () => void): () => void {
+  window.addEventListener(CHANGED_EVENT, listener);
+  return () => window.removeEventListener(CHANGED_EVENT, listener);
 }
 
 function readAll(storage: DepositStorage): Record<string, Stored> {
@@ -47,6 +77,7 @@ export function saveConversion(storage: DepositStorage, conversion: OwnWalletCon
   const all = readAll(storage);
   all[conversion.depositAddress] = serialise(conversion);
   storage.setItem(CONVERSIONS_KEY, JSON.stringify(all));
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED_EVENT));
 }
 
 export function getConversion(storage: DepositStorage, depositAddress: string): OwnWalletConversion | undefined {
@@ -75,6 +106,11 @@ export function listConversions(storage: DepositStorage): OwnWalletConversion[] 
 
 export function isConversionSettled(phase: OwnWalletConversion["phase"]): boolean {
   return phase === "transfer_failed" || (phase !== "signing" && isTerminal(phase));
+}
+
+/** Open and possibly sent: worth asking Aurora about. */
+export function needsRefresh(c: OwnWalletConversion): boolean {
+  return !isConversionSettled(c.phase) && Boolean(c.transferTxHash || c.sentAt || c.phase !== "signing");
 }
 
 /** Still "signing" with no tx hash past its deadline: nothing confirmed it left, and it no longer blocks a retry. */
@@ -143,4 +179,25 @@ export function isLeftover(storage: DepositStorage, owner: string, balance: { ne
   const raw = readLeftovers(storage)[leftoverKey(owner, balance.network, balance.token.symbol)];
   if (raw === undefined || !/^\d+$/.test(raw)) return false;
   return balance.amount <= BigInt(raw);
+}
+
+/**
+ * Applies a status Aurora answered to the record as it is now, not as it was
+ * when the fetch began: the conversion may still be running in this tab.
+ */
+export function applyStatus(
+  storage: DepositStorage,
+  depositAddress: string,
+  result: { status: IntentStatus; receivedFormatted?: string },
+  now: Date = new Date(),
+): OwnWalletConversion["phase"] | undefined {
+  const current = getConversion(storage, depositAddress);
+  if (!current) return undefined;
+  const phase = conversionPhaseFor(current.phase, result.status);
+  updateConversion(storage, depositAddress, {
+    phase,
+    receivedFormatted: result.receivedFormatted,
+    ...(phase === "completed" ? { completedAt: now } : {}),
+  });
+  return phase;
 }

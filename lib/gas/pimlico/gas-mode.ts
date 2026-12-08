@@ -1,6 +1,6 @@
-import { redisCredentials } from "@/lib/intents/guard";
+import { getRedis, redisUrl } from "@/lib/redis";
 
-/** The slice of `@upstash/redis` the gas counters use. */
+/** The slice of a Redis client the gas counters use. */
 export interface RedisLike {
   get(key: string): Promise<string | number | object | null>;
   set(key: string, value: string, opts?: { nx?: boolean; px?: number }): Promise<"OK" | string | null>;
@@ -115,17 +115,26 @@ let sharedRedis: Promise<FreeOpsStore> | undefined;
 let sharedMemory: FreeOpsStore | undefined;
 
 /**
- * Redis when Upstash is connected. Memory is only for local work: in
+ * Redis when REDIS_URL is set. Memory is only for local work: in
  * production each instance would keep its own counts and hand out extra free
  * operations, so there it is null.
  */
 export async function getFreeOpsStore(env: Record<string, string | undefined> = process.env): Promise<FreeOpsStore | null> {
-  const credentials = redisCredentials(env);
-  if (credentials) {
-    sharedRedis ??= (async () => {
-      const { Redis } = await import("@upstash/redis");
-      return createRedisFreeOps(new Redis(credentials) as unknown as RedisLike);
-    })();
+  const url = redisUrl(env);
+  if (url) {
+    sharedRedis ??= getRedis(url).then((client) =>
+      createRedisFreeOps({
+        get: (key) => client.get(key),
+        set: (key, value) => client.set(key, value),
+        sadd: (key, member) => client.sAdd(key, member).then(Number),
+        srem: (key, member) => client.sRem(key, member).then(Number),
+        scard: (key) => client.sCard(key).then(Number),
+        sismember: (key, member) => client.sIsMember(key, member).then(Number),
+      }),
+    ).catch((error: unknown) => {
+      sharedRedis = undefined;
+      throw error;
+    });
     return sharedRedis;
   }
   if (env.VERCEL_ENV === "production") return null;
