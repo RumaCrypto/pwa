@@ -14,6 +14,7 @@ import {
   createPimlicoSender,
   needsDelegation,
   prepareGasOperation,
+  priceGasOperation,
   rejectedByBundler,
   tokenQuoteRequest,
   waitForSponsoredReceipt,
@@ -193,6 +194,29 @@ describe("prepareGasOperation", () => {
     expect(prepareCalls[0].calls).toEqual([call]);
     expect(prepareCalls[0].limits?.callGasLimit).toBe(130_000n);
     expect(deps.getQuote).not.toHaveBeenCalled();
+  });
+
+  it("prices an erc20 operation with one prepare, at the approval a full prepare would make", async () => {
+    const full = fakeDeps({ modes: ["erc20"] });
+    await prepareGasOperation(full.deps, transfer(1n));
+    const approved = approvalOf(full.prepareCalls[1].calls[0])?.amount;
+
+    const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"] });
+    await expect(priceGasOperation(deps, transfer(1n))).resolves.toBe(approved);
+    expect(prepareCalls).toHaveLength(1);
+    expect(deps.allowance).not.toHaveBeenCalled();
+  });
+
+  it("prices a sponsored operation at nothing, without estimating it", async () => {
+    const { deps, prepareCalls } = fakeDeps();
+    await expect(priceGasOperation(deps, transfer(1n))).resolves.toBe(0n);
+    expect(prepareCalls).toHaveLength(0);
+    expect(deps.estimate).not.toHaveBeenCalled();
+  });
+
+  it("says how much gas is needed when the wallet cannot pay it", async () => {
+    const { deps } = fakeDeps({ modes: ["erc20"], balance: vi.fn(async () => 5n) });
+    await expect(priceGasOperation(deps, transfer(1n))).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
   });
 
   it("prepends an exact USDC approval in erc20 mode", async () => {
@@ -462,8 +486,10 @@ describe("createPimlicoSender", () => {
       diamond: null,
     });
 
-    // The stub's prepared limits: (50k + 100k + 100k + 30k postOp) gas × the max fee × the rate. The stub can't sign or send.
-    await expect(sender.price(send(1n))).resolves.toBe(8_400n);
+    // (50k + 130k call, with its headroom + 100k + 30k postOp) gas × the max fee × the rate. The stub can't sign or send.
+    await expect(sender.price(send(1n))).resolves.toBe(9_300n);
+    // One prepare prices it; the exact-approval prepare is only for sending.
+    expect(bundlerStub.prepareCalls).toHaveLength(1);
 
     mode = "sponsored";
     await expect(sender.price(send(1n))).resolves.toBe(0n);
