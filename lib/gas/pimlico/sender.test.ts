@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { RpcRequestError, decodeFunctionData, encodeEventTopics, encodeFunctionData, erc20Abi, maxUint256, pad, toHex, type Address, type Hex } from "viem";
+import { base, optimism } from "viem/chains";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import type { GasMode } from "./gas-mode";
+import { usdcTransferredBy } from "./erc20";
 import type { AaCall } from "./policy";
 import {
   NotEnoughUsdcForGas,
@@ -9,13 +11,33 @@ import {
   SponsoredOutcomeUnknown,
   SponsorshipRefused,
   chargeOf,
+  createPimlicoSender,
   needsDelegation,
   prepareGasOperation,
   rejectedByBundler,
+  tokenQuoteRequest,
   waitForSponsoredReceipt,
   type GasLimits,
   type PrepareDeps,
 } from "./sender";
+
+type PrepareArgs = { calls: AaCall[]; authorization?: { chainId: number; nonce: number } };
+/** Records every bundler `prepareUserOperation`; `failWhen` makes a matching one fail simulation. */
+const bundlerStub = vi.hoisted(() => ({ prepareCalls: [] as PrepareArgs[], request: undefined as unknown, failWhen: (_: PrepareArgs): boolean => false, config: undefined as unknown }));
+
+vi.mock("viem/account-abstraction", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("viem/account-abstraction")>()),
+  createPaymasterClient: () => ({}),
+  toSimple7702SmartAccount: async () => ({ encodeCalls: async () => "0x", getNonce: async () => 0n, entryPoint: { address: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" } }),
+  createBundlerClient: (config: unknown) => (bundlerStub.config = config, {
+    request: (args: unknown) => (bundlerStub.request as (a: unknown) => unknown)(args),
+    prepareUserOperation: async (args: PrepareArgs) => {
+      bundlerStub.prepareCalls.push(args);
+      if (bundlerStub.failWhen(args)) throw new Error("AA50 postOp reverted");
+      return { callGasLimit: 100_000n, verificationGasLimit: 100_000n, preVerificationGas: 50_000n, maxFeePerGas: 10_000_000n, maxPriorityFeePerGas: 1_000_000n };
+    },
+  }),
+}));
 
 describe("chargeOf", () => {
   const OWNER: Address = "0x1111111111111111111111111111111111111111";
@@ -30,16 +52,22 @@ describe("chargeOf", () => {
 
   it("charges the USDC that went to the treasury named in the paymaster data, not to the paymaster", () => {
     const logs = [log(OWNER, TREASURY, 12_345n), log(OWNER, PAYMASTER, 999n)];
-    expect(chargeOf("erc20", DATA, logs, OWNER)).toEqual({ kind: "paid", usdc: 12_345n });
+    expect(chargeOf("erc20", DATA, logs, OWNER, USDC_ADDRESS_BASE)).toEqual({ kind: "paid", usdc: 12_345n });
   });
 
   it("has no charge when the paymaster data names no treasury", () => {
-    expect(chargeOf("erc20", "0x00aa", [log(OWNER, TREASURY, 1n)], OWNER)).toBeNull();
-    expect(chargeOf("erc20", undefined, [log(OWNER, TREASURY, 1n)], OWNER)).toBeNull();
+    expect(chargeOf("erc20", "0x00aa", [log(OWNER, TREASURY, 1n)], OWNER, USDC_ADDRESS_BASE)).toBeNull();
+    expect(chargeOf("erc20", undefined, [log(OWNER, TREASURY, 1n)], OWNER, USDC_ADDRESS_BASE)).toBeNull();
+  });
+
+  it("charges in the gas token it is given, ignoring other tokens' transfers", () => {
+    const ARB_USDT0: Address = "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9";
+    const logs = [log(OWNER, TREASURY, 12_345n), { ...log(OWNER, TREASURY, 777n), address: ARB_USDT0 }];
+    expect(chargeOf("erc20", DATA, logs, OWNER, ARB_USDT0)).toEqual({ kind: "paid", usdc: 777n });
   });
 
   it("is free in sponsored mode", () => {
-    expect(chargeOf("sponsored", undefined, [], OWNER)).toEqual({ kind: "free" });
+    expect(chargeOf("sponsored", undefined, [], OWNER, USDC_ADDRESS_BASE)).toEqual({ kind: "free" });
   });
 });
 
@@ -130,6 +158,7 @@ describe("prepareGasOperation", () => {
     const prepareCalls: { calls: AaCall[]; limits?: GasLimits }[] = [];
     const deps: PrepareDeps = {
       diamond: null,
+      token: USDC_ADDRESS_BASE,
       getMode: vi.fn(async () => (modes.length > 1 ? modes.shift()! : modes[0])),
       getQuote: vi.fn(async () => QUOTE),
       estimate: vi.fn(async () => ESTIMATE),
@@ -184,6 +213,26 @@ describe("prepareGasOperation", () => {
     expect(final.limits).toMatchObject({ callGasLimit: 130_000n, maxFeePerGas: 10_000_000n, maxPriorityFeePerGas: 1_000_000n });
   });
 
+  it("approves and judges the balance in the gas token it is given", async () => {
+    const ARB_USDC: Address = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
+    const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"], token: ARB_USDC, balance: vi.fn(async () => 1_000_000n) });
+    const call = { ...transfer(1_000_000n), to: ARB_USDC };
+    // The whole balance is being sent, so nothing is left for gas.
+    await expect(prepareGasOperation(deps, call)).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+    expect(prepareCalls[0].calls[0].to).toBe(ARB_USDC);
+  });
+
+  it("resets the approval to 0 first in both passes when the token needs it", async () => {
+    const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"], resetApproval: true, allowance: vi.fn(async () => 7n) });
+    const call = transfer(1_000_000n);
+    await prepareGasOperation(deps, call);
+    for (const { calls } of prepareCalls) {
+      expect(calls).toHaveLength(3);
+      expect(approvalOf(calls[0])).toEqual({ spender: PAYMASTER, amount: 0n });
+      expect(calls[2]).toEqual(call);
+    }
+  });
+
   it("skips the approval when the allowance already covers the cost", async () => {
     const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"], allowance: vi.fn(async () => maxUint256) });
     const call = transfer(1_000_000n);
@@ -209,7 +258,37 @@ describe("prepareGasOperation", () => {
     const error = await prepareGasOperation(deps, transfer(1_000_000n)).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NotEnoughUsdcForGas);
     expect((error as NotEnoughUsdcForGas).neededUsdc).toBe(((3_000_000n + 30_000n) * 5_000_000n * 3_000_000_000n) / 10n ** 18n);
-    expect(deps.prepare).toHaveBeenCalledTimes(1);
+    // The whole send, then the probe that could not be estimated either.
+    expect(deps.prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for the real cost, not the 3M-gas bound, when the whole balance cannot pay", async () => {
+    // Arbitrum, 0.20 USDC: the whole-balance send fails simulation (AA50). The bound
+    // asked 0.1286 USDC and left 0.0457 to convert, under Aurora's quote floor.
+    const { deps } = fakeDeps({ modes: ["erc20"], balance: vi.fn(async () => 1_000_000n) });
+    const echo = deps.prepare;
+    deps.prepare = vi.fn(async (calls: AaCall[], limits?: GasLimits) => {
+      const sent = usdcTransferredBy(calls, USDC_ADDRESS_BASE);
+      if (sent === 1_000_000n) throw new Error("AA50 postOp reverted");
+      return echo(calls, limits);
+    });
+    const error = await prepareGasOperation(deps, transfer(1_000_000n)).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NotEnoughUsdcForGas);
+    // The same limits as an operation that can pay (see "leaves too little USDC" above).
+    expect((error as NotEnoughUsdcForGas).neededUsdc).toBe((390_000n * 10_000_000n * 3_000_000_000n) / 10n ** 18n);
+  });
+
+  it("calls a failed erc20 estimate a refusal when a send that can pay estimates fine and the balance covers it", async () => {
+    const cause = new Error("UserOperation reverted during simulation");
+    const { deps } = fakeDeps({ modes: ["erc20"] });
+    const echo = deps.prepare;
+    deps.prepare = vi.fn(async (calls: AaCall[], limits?: GasLimits) => {
+      if (usdcTransferredBy(calls, USDC_ADDRESS_BASE) === 1_000_000n) throw cause;
+      return echo(calls, limits);
+    });
+    const error = await prepareGasOperation(deps, transfer(1_000_000n)).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SponsorshipRefused);
+    expect((error as Error).cause).toBe(cause);
   });
 
   it("calls a failed erc20 estimate a refusal when the balance covers the gas", async () => {
@@ -262,5 +341,101 @@ describe("prepareGasOperation", () => {
     await expect(prepareGasOperation(deps, transfer(1_000_000n))).rejects.toBeInstanceOf(SponsorshipRefused);
     expect(deps.getMode).toHaveBeenCalledTimes(2);
     expect(deps.estimate).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("tokenQuoteRequest", () => {
+  const OP_USDT0: Address = "0x01bFF41798a0BcF287b996046Ca68b395DbC1071";
+
+  it("asks for the gas token's quote on the sender's chain", () => {
+    expect(tokenQuoteRequest(optimism, OP_USDT0)).toEqual({
+      method: "pimlico_getTokenQuotes",
+      params: [{ tokens: [OP_USDT0] }, "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108", "0xa"],
+    });
+  });
+
+  it("keeps Base's request as it was", () => {
+    expect(tokenQuoteRequest(base, USDC_ADDRESS_BASE).params).toEqual([{ tokens: [USDC_ADDRESS_BASE] }, "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108", "0x2105"]);
+  });
+});
+
+describe("createPimlicoSender", () => {
+  const OWNER: Address = "0x1111111111111111111111111111111111111111";
+  const PAYMASTER: Address = "0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402";
+  const RECIPIENT: Address = "0x2222222222222222222222222222222222222222";
+  const send = (amount: bigint) => ({
+    to: USDC_ADDRESS_BASE,
+    value: "0x0" as Hex,
+    data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [RECIPIENT, amount] }),
+  });
+
+  it("prices the gas probe with the first-time 7702 authorization and the paymaster approval", async () => {
+    bundlerStub.prepareCalls.length = 0;
+    bundlerStub.request = async ({ method }: { method: string }) =>
+      method === "ruma_getGasMode"
+        ? { mode: "erc20" }
+        : { quotes: [{ paymaster: PAYMASTER, exchangeRate: toHex(3_000_000_000n), postOpGas: toHex(30_000n) }] };
+    // The whole balance is sent: that prepare fails simulation, so the probe prices one unit.
+    bundlerStub.failWhen = ({ calls }) => usdcTransferredBy(calls, USDC_ADDRESS_BASE) === 1_000_000n;
+    const client = {
+      getCode: vi.fn(async () => "0x"),
+      getTransactionCount: vi.fn(async () => 7),
+      readContract: vi.fn(async () => 1_000_000n), // the balance; the allowance is never reached
+      estimateFeesPerGas: vi.fn(async () => ({ maxFeePerGas: 5_000_000n })),
+    };
+    const signAuthorization = vi.fn(async ({ chainId, nonce }: { chainId: number; nonce: number }) => ({ chainId, nonce, r: "0x01" as Hex, s: "0x02" as Hex, yParity: 0 }));
+    const sender = createPimlicoSender({
+      owner: { address: OWNER } as never,
+      client: client as never,
+      chain: base,
+      gasToken: USDC_ADDRESS_BASE,
+      rpcUrl: "http://localhost/api/aa/rpc",
+      getToken: async () => null,
+      signAuthorization,
+      diamond: null,
+    });
+
+    await expect(sender(send(1_000_000n))).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+
+    expect(client.getCode).toHaveBeenCalled();
+    expect(signAuthorization).toHaveBeenCalledWith(expect.objectContaining({ contractAddress: SIMPLE_7702_IMPLEMENTATION, chainId: base.id }));
+    const [real, probe] = bundlerStub.prepareCalls;
+    expect(bundlerStub.prepareCalls).toHaveLength(2);
+    expect(real.authorization).toMatchObject({ chainId: base.id, nonce: 7 });
+    expect(usdcTransferredBy(probe.calls, USDC_ADDRESS_BASE)).toBe(1n);
+    expect(probe.authorization).toMatchObject({ chainId: base.id, nonce: 7 });
+    const approve = decodeFunctionData({ abi: erc20Abi, data: probe.calls[0].data });
+    expect(approve.functionName).toBe("approve");
+    expect(approve.args).toEqual([PAYMASTER, maxUint256]);
+  });
+
+  it("prices user operations at Pimlico's gas price, never the node's zero priority fee", async () => {
+    // Arbitrum's eth_maxPriorityFeePerGas is 0, so viem's default fees made Pimlico refuse the send:
+    // "maxPriorityFeePerGas must be at least 132000 (current maxPriorityFeePerGas: 0)".
+    const asked: string[] = [];
+    bundlerStub.request = async ({ method }: { method: string }) => {
+      asked.push(method);
+      return {
+        slow: { maxFeePerGas: toHex(26_580_000n), maxPriorityFeePerGas: toHex(132_000n) },
+        standard: { maxFeePerGas: toHex(27_908_496n), maxPriorityFeePerGas: toHex(138_600n) },
+        fast: { maxFeePerGas: toHex(29_237_472n), maxPriorityFeePerGas: toHex(145_200n) },
+      };
+    };
+    createPimlicoSender({
+      owner: { address: OWNER } as never,
+      client: {} as never,
+      chain: base,
+      gasToken: USDC_ADDRESS_BASE,
+      rpcUrl: "http://localhost/api/aa/rpc",
+      getToken: async () => null,
+      signAuthorization: vi.fn(),
+      diamond: null,
+    });
+    const estimate = (bundlerStub.config as { userOperation?: { estimateFeesPerGas?: () => Promise<unknown> } }).userOperation?.estimateFeesPerGas;
+    expect(await estimate?.()).toEqual({ maxFeePerGas: 29_237_472n, maxPriorityFeePerGas: 145_200n });
+    expect(asked).toEqual(["pimlico_getUserOperationGasPrice"]);
+
+    bundlerStub.request = async () => ({ fast: { maxFeePerGas: "nope" } });
+    await expect(estimate?.()).rejects.toThrow(/gas price/);
   });
 });

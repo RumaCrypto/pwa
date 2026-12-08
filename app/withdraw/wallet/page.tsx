@@ -1,11 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-
 import { Screen } from "@/components/ui/screen";
-import { Button } from "@/components/ui/button";
-import { RadioCard } from "@/components/ui/radio-card";
+import { OptionCard } from "@/components/ui/option-card";
 import { NetworkLogo, NetworkLogoStack } from "@/components/ui/network-logos";
 import { SendUsdcOnBase } from "@/components/cashflow/send-usdc-on-base";
 import { typography } from "@/constants/typography";
@@ -27,38 +23,29 @@ export default function WithdrawToWalletScreen() {
 }
 
 function DestinationPicker() {
-  const router = useRouter();
   const { t } = useI18n();
-  const [destination, setDestination] = useState<Destination>("base");
 
   return (
     <Screen
       title={t("cashflow.withdrawWallet.title")}
       backLabel={t("common.back")}
-      footer={
-        <Button variant="black" onClick={() => router.push(`/withdraw/wallet/${destination}`)}>
-          {t("cashflow.continue")}
-        </Button>
-      }
     >
       <h2 style={typography.display3} className="mb-6">
         {t("cashflow.withdrawWallet.question")}
       </h2>
 
-      <div role="radiogroup" className="flex flex-col gap-3">
-        <RadioCard
+      <div className="flex flex-col gap-3">
+        <OptionCard
           title={t("cashflow.withdrawWallet.base")}
           description={t("cashflow.withdrawWallet.baseHint")}
           leading={<NetworkLogo network={BASE_NETWORK} size={24} />}
-          selected={destination === "base"}
-          onSelect={() => setDestination("base")}
+          href="/withdraw/wallet/base"
         />
-        <RadioCard
+        <OptionCard
           title={t("cashflow.withdrawWallet.other")}
           description={t("cashflow.withdrawWallet.otherHint")}
           leading={<NetworkLogoStack networks={STACK} />}
-          selected={destination === "networks"}
-          onSelect={() => setDestination("networks")}
+          href="/withdraw/wallet/networks"
         />
       </div>
     </Screen>

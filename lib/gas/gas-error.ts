@@ -18,6 +18,28 @@ export function findInCauses<T extends Error>(error: unknown, match: (e: unknown
   return null;
 }
 
+/**
+ * The `cause` chain on one line per error, outermost first, so a log shows the
+ * innermost reason (viem's wrappers hide it in their "Details").
+ */
+export function describeCauses(error: unknown): string {
+  const lines: string[] = [];
+  const seen = new Set<unknown>();
+  let current = error;
+  for (let depth = 0; depth <= MAX_CAUSE_DEPTH && current != null && !seen.has(current); depth++) {
+    seen.add(current);
+    if (!(current instanceof Error)) {
+      lines.push(String(current));
+      break;
+    }
+    const { shortMessage, code } = current as { shortMessage?: unknown; code?: unknown };
+    const message = typeof shortMessage === "string" ? shortMessage : current.message.split("\n")[0];
+    lines.push(`${current.name}${typeof code === "number" ? ` (${code})` : ""}: ${message}`);
+    current = current.cause;
+  }
+  return lines.map((line, i) => (i === 0 ? line : `← ${line}`)).join("\n");
+}
+
 /** Whether the network cost could not be paid, so nothing was signed or sent. */
 export function isUncoveredGas(error: unknown): boolean {
   return findInCauses(error, (e): e is NotEnoughUsdcForGas | SponsorshipRefused => e instanceof NotEnoughUsdcForGas || e instanceof SponsorshipRefused) !== null;

@@ -12,6 +12,7 @@ import { QrCode } from "@/components/ui/qr-code";
 import { DetailRow } from "@/components/ui/detail-row";
 import { typography } from "@/constants/typography";
 
+import { CopyAddressButton } from "@/components/cashflow/copy-address-button";
 import { useI18n } from "@/lib/i18n/i18n-context";
 
 export function ReceiveAddress() {
@@ -53,9 +54,12 @@ export function ReceiveAddress() {
             <p style={typography.body3} className="text-text-tertiary">
               {t("cashflow.receive.address")}
             </p>
-            <p style={typography.body2} className="mt-2 break-all font-mono">
-              {address}
-            </p>
+            <div className="flex items-center justify-between gap-2 mt-2">
+              <p style={typography.body2} className="break-all font-mono">
+                {address}
+              </p>
+              <CopyAddressButton address={address} />
+            </div>
           </Card>
 
           <Card className="mt-4 px-5 py-3">

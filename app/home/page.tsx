@@ -36,6 +36,7 @@ import { truncateAddress } from "@/lib/format";
 import { useUsername } from "@/lib/settings/use-username";
 import { emailName } from "@/lib/settings/username";
 import { NameSheet } from "@/components/settings/name-sheet";
+import { OwnWalletBanner } from "@/components/cashflow/own-wallet-banner";
 
 export default function HomePage() {
   const router = useRouter();
@@ -190,6 +191,8 @@ export default function HomePage() {
           ),
         ]}
       </Carousel>
+
+      <OwnWalletBanner />
 
       <div className="mt-6 grid grid-cols-2 gap-3">
         <Button variant="secondary" onClick={() => router.push("/add-money")}>
