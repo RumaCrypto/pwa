@@ -161,7 +161,16 @@ describe("runReturn", () => {
     expect(transfer).toHaveBeenLastCalledWith(getAddress(eoa), 10_000_000n - 100_000n);
   });
 
-  it("gives up after the one retry", async () => {
+  it("holds back the higher gas the real operation asks for on the retry", async () => {
+    const higher = new Error("wrapped", { cause: new NotEnoughUsdcForGas(104_000n) });
+    const transfer = vi.fn().mockRejectedValueOnce(short()).mockRejectedValueOnce(higher).mockResolvedValueOnce(HASH);
+    const { deps } = setup({}, transfer);
+    await expect(runReturn(deps)).resolves.toMatchObject({ ok: true, amount: 10_000_000n - 104_000n });
+    expect(transfer).toHaveBeenCalledTimes(3);
+  });
+
+  it("gives up when the gas asked for stops growing", async () => {
+
     const err = short();
     const transfer = vi.fn().mockRejectedValue(err);
     const { deps } = setup({}, transfer);

@@ -15,6 +15,18 @@ export function holdBackGas(amount: bigint, shortfall: bigint): bigint {
 }
 
 /**
+ * Hold-back retries after the first try. The first shortfall is priced on a
+ * one-unit probe; the real operation can cost a bit more, so a second retry
+ * holds back what it asked for.
+ */
+export const MAX_GAS_RETRIES = 2;
+
+/** Whether to retry after `short`: only while it is more than what is already held back. */
+export function retryHoldingBack(short: bigint | null, heldBack: bigint, retries: number): short is bigint {
+  return short !== null && short > heldBack && retries < MAX_GAS_RETRIES;
+}
+
+/**
  * The token pays its own gas (Pimlico erc20 mode off Base), so it
  * can never send its whole balance. Sponsored tokens and ETH can.
  */
