@@ -13,6 +13,7 @@ import { StatusCard } from "@/components/ui/status-card";
 import { typography } from "@/constants/typography";
 
 import { FLAGS } from "@/lib/flags";
+import { CopyAddressButton } from "@/components/cashflow/copy-address-button";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { formatDayAndTime } from "@/lib/datetime";
 import { findNetwork } from "@/lib/intents/networks";
@@ -169,9 +170,12 @@ function AwaitingDeposit({
           <p style={typography.body3} className="text-text-tertiary">
             {t("intents.deposit.address")}
           </p>
-          <p style={typography.body2} className="mt-2 break-all font-mono">
-            {deposit.depositAddress}
-          </p>
+          <div className="flex items-center justify-between gap-2 mt-2">
+            <p style={typography.body2} className="break-all font-mono">
+              {deposit.depositAddress}
+            </p>
+            <CopyAddressButton address={deposit.depositAddress} />
+          </div>
           {deposit.depositMemo && (
             <>
               <p style={typography.body3} className="mt-4 text-text-tertiary">
