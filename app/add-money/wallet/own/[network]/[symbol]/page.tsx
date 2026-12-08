@@ -21,6 +21,8 @@ import { findNetwork } from "@/lib/intents/networks";
 import { canPayGas, canReturnBelowMin, classifyOwnBalance, formatTokenAmount, isBelowMin, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
+import { convertButtonKey, sentOnce } from "@/lib/intents/own-wallet/convert-progress";
+import type { ConversionProgress } from "@/lib/intents/own-wallet/execute";
 import { buildConversionQuoteRequest } from "@/lib/intents/own-wallet/quote";
 import { paysOwnGas, receiveLabelKey } from "@/lib/intents/own-wallet/gas-hold-back";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
@@ -90,6 +92,9 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
   const [estimate, setEstimate] = useState<ShownEstimate & { formatted: string } | null | "failed">(null);
   const [estimateNonce, setEstimateNonce] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<ConversionProgress["step"] | null>(null);
+  // Set once the screen moved to tracking: the conversion keeps running and reports there.
+  const left = useRef(false);
   const [error, setError] = useState<unknown>(null);
   // A ref, not state: a second tap in the same frame must already see it.
   const locked = useRef(false);
@@ -119,10 +124,19 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
     locked.current = true;
     setBusy(true);
     setError(null);
-    try {
-      const conversion = await convert(balance, convertible, estimate && estimate !== "failed" ? estimate : undefined);
+    setStep(null);
+    const onSent = sentOnce((conversion) => {
+      left.current = true;
       router.replace(trackPath(conversion));
+    });
+    try {
+      const conversion = await convert(balance, convertible, estimate && estimate !== "failed" ? estimate : undefined, (progress) => {
+        setStep(progress.step);
+        onSent(progress);
+      });
+      if (!left.current) router.replace(trackPath(conversion));
     } catch (err) {
+      if (left.current) return;
       const tracked = conversionToTrack(err, balance);
       if (tracked) return router.replace(trackPath(tracked));
       console.error(`Own-wallet conversion failed\n${describeCauses(err)}`, err);
@@ -134,6 +148,7 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
       }
       locked.current = false;
       setBusy(false);
+      setStep(null);
     }
   };
 
@@ -147,7 +162,7 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
       footer={
         <>
           <Button variant="black" onClick={handleConvert} disabled={busy || estimate === null}>
-            {busy ? t("intents.own.convert.converting") : t("intents.own.convert.confirm")}
+            {busy ? t(convertButtonKey(step)) : t("intents.own.convert.confirm")}
           </Button>
           <Button variant="secondary" className="mt-3" onClick={() => router.replace("/home")} disabled={busy}>
             {t("intents.own.convert.notNow")}
