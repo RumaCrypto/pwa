@@ -21,7 +21,8 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { explorerTxUrl } from "@/lib/intents/explorers";
 import { findNetwork } from "@/lib/intents/networks";
 import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
-import { getConversion, isLapsedSigning, type OwnWalletConversion } from "@/lib/intents/own-wallet/conversions";
+import { getConversion, isLapsedSigning, onConversionsChanged, type OwnWalletConversion } from "@/lib/intents/own-wallet/conversions";
+import { elapsedSince, formatElapsed, trackSteps, type TrackStepKey } from "@/lib/intents/own-wallet/track-steps";
 import { ownBalancePath, useConversionStatus } from "@/lib/intents/own-wallet/use-conversion";
 
 export default function ConversionTrackPage() {
@@ -50,6 +51,8 @@ function ConversionTrack() {
   useEffect(() => {
     /* eslint-disable-next-line react-hooks/set-state-in-effect -- conversions live in localStorage, only there after mount */
     reload();
+    // The conversion may still be running in this tab: show each change at once.
+    return onConversionsChanged(reload);
   }, [reload]);
 
   useConversionStatus(conversion, reload);
@@ -82,6 +85,16 @@ function ConversionTrack() {
   return <ConversionProgress conversion={conversion} onHome={home} />;
 }
 
+/** The current time, ticking every `ms`. */
+function useNow(ms: number): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), ms);
+    return () => clearInterval(timer);
+  }, [ms]);
+  return now;
+}
+
 function Step({ state, title, hint }: { state: "done" | "active" | "todo"; title: string; hint: string }) {
   return (
     <div className="flex gap-3 py-3">
@@ -111,6 +124,15 @@ function ConversionProgress({ conversion, onHome }: { conversion: OwnWalletConve
   const params = { network: findNetwork(conversion.network).name, symbol: conversion.symbol, amount: conversion.amountFormatted };
   // Still "signing": the transfer may have gone out but is not confirmed yet.
   const unconfirmed = conversion.phase === "signing";
+  const now = useNow(1000);
+  const { ms, slow } = elapsedSince(conversion, now);
+  const text: Record<TrackStepKey, { title: string; hint: string }> = {
+    sent: { title: t("intents.own.track.sentStep"), hint: t("intents.own.track.sentStepHint", params) },
+    confirming: { title: t("intents.own.track.confirming"), hint: t("intents.own.track.confirmingHint") },
+    receiving: { title: t("intents.own.track.receiving"), hint: t("intents.own.track.receivingHint") },
+    converting: { title: t("intents.own.track.converting"), hint: t("intents.own.track.convertingHint") },
+    available: { title: t("intents.own.track.available"), hint: t("intents.own.track.availableHint") },
+  };
 
   return (
     <Screen
@@ -135,14 +157,13 @@ function ConversionProgress({ conversion, onHome }: { conversion: OwnWalletConve
       </p>
 
       <div className="mt-6">
-        <Step state="done" title={t("intents.own.track.arrived")} hint={t("intents.own.track.arrivedHint")} />
-        <Step
-          state="active"
-          title={unconfirmed ? t("intents.own.track.unconfirmed") : t("intents.own.track.converting")}
-          hint={t("intents.own.track.convertingHint")}
-        />
-        <Step state="todo" title={t("intents.own.track.available")} hint={t("intents.own.track.availableHint")} />
+        {trackSteps(conversion).map(({ key, state }) => (
+          <Step key={key} state={state} title={text[key].title} hint={state === "active" && slow ? t("intents.own.track.slow") : text[key].hint} />
+        ))}
       </div>
+      <p style={typography.body5} className="text-text-secondary">
+        {t("intents.own.track.elapsed", { time: formatElapsed(ms) })}
+      </p>
 
       <Card className="mt-4 px-5 py-3">
         <DetailRow label={t("intents.own.track.sent")} value={`${conversion.amountFormatted} ${conversion.symbol}`} />
