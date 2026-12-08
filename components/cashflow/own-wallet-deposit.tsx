@@ -183,10 +183,6 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
         </p>
       ) : (
         <>
-          <Callout>
-            {t("intents.own.address.intro", params)}
-          </Callout>
-
           <p style={typography.body5} className="mt-4 flex items-center justify-center gap-2 text-text-tertiary" role="status">
             <span className="h-2 w-2 rounded-full bg-success motion-safe:animate-pulse" aria-hidden />
             {starting

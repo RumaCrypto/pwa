@@ -156,6 +156,11 @@ function AwaitingDeposit({
       </StatusCard>
 
       {!failed && !expired && <Callout className="mt-5">{t("intents.deposit.warning", params)}</Callout>}
+      {deposit.phase === "awaiting_deposit" && !expired && (
+        <Callout tone="danger" className="mt-3">
+          {t("intents.deposit.temporary")}
+        </Callout>
+      )}
 
       {/* An expired address must not look usable: Aurora would refund anything sent to it.
           Failed deposits keep it, since support needs it to trace the funds. */}
