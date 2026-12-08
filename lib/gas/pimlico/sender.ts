@@ -36,6 +36,9 @@ export class SponsorshipRefused extends Error {
   }
 }
 
+/** Where a send is: preparing its gas, signing, or accepted by the bundler. */
+export type SendStage = "pricing" | "sending" | "submitted";
+
 /** What a sent operation cost the user: nothing (a free operation) or the gas token (USDC on Base) the paymaster kept. */
 export type GasCharge = { kind: "free" } | { kind: "paid"; usdc: bigint };
 
@@ -260,7 +263,7 @@ export function createPimlicoSender<C extends Chain>(deps: {
   getToken: () => Promise<string | null>;
   signAuthorization: Authorize;
   diamond: Address | null;
-}): (tx: RpcTransaction) => Promise<{ hash: Hex; charge: GasCharge | null }> {
+}): (tx: RpcTransaction, onStage?: (stage: SendStage) => void) => Promise<{ hash: Hex; charge: GasCharge | null }> {
   const { owner, client, chain, gasToken, diamond } = deps;
   const transport = http(deps.rpcUrl, {
     retryCount: 0,
@@ -284,13 +287,14 @@ export function createPimlicoSender<C extends Chain>(deps: {
   const readToken = (functionName: "balanceOf" | "allowance", args: [Address] | [Address, Address]) =>
     client.readContract({ address: gasToken, abi: erc20Abi, functionName, args } as never) as Promise<bigint>;
 
-  return async (tx) => {
+  return async (tx, onStage) => {
     if (!tx.to) throw new SponsorshipRefused("Contract creation is not sponsored");
     const call = { to: tx.to, data: tx.data ?? "0x", value: tx.value ? hexToBigInt(tx.value) : 0n };
 
     let prepared;
     let account;
     let mode: GasMode;
+    onStage?.("pricing");
     try {
       const smartAccount = await toSimple7702SmartAccount({ client, owner });
       account = smartAccount;
@@ -327,6 +331,7 @@ export function createPimlicoSender<C extends Chain>(deps: {
     }
 
     // Signing opens Privy's modal; a user who rejects it should see that, not a fallback send.
+    onStage?.("sending");
     const signature = await account.signUserOperation(prepared);
 
     let hash: Hex;
@@ -339,6 +344,7 @@ export function createPimlicoSender<C extends Chain>(deps: {
       }
       throw error;
     }
+    onStage?.("submitted");
 
     const receipt = await waitForSponsoredReceipt(
       () =>

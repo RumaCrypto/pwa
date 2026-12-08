@@ -409,6 +409,35 @@ describe("createPimlicoSender", () => {
     expect(approve.args).toEqual([PAYMASTER, maxUint256]);
   });
 
+  it("reports pricing before it finds the wallet short of gas", async () => {
+    bundlerStub.prepareCalls.length = 0;
+    bundlerStub.request = async ({ method }: { method: string }) =>
+      method === "ruma_getGasMode"
+        ? { mode: "erc20" }
+        : { quotes: [{ paymaster: PAYMASTER, exchangeRate: toHex(3_000_000_000n), postOpGas: toHex(30_000n) }] };
+    bundlerStub.failWhen = ({ calls }) => usdcTransferredBy(calls, USDC_ADDRESS_BASE) === 1_000_000n;
+    const client = {
+      getCode: vi.fn(async () => "0x"),
+      getTransactionCount: vi.fn(async () => 7),
+      readContract: vi.fn(async () => 1_000_000n),
+      estimateFeesPerGas: vi.fn(async () => ({ maxFeePerGas: 5_000_000n })),
+    };
+    const sender = createPimlicoSender({
+      owner: { address: OWNER } as never,
+      client: client as never,
+      chain: base,
+      gasToken: USDC_ADDRESS_BASE,
+      rpcUrl: "http://localhost/api/aa/rpc",
+      getToken: async () => null,
+      signAuthorization: vi.fn(async ({ chainId, nonce }: { chainId: number; nonce: number }) => ({ chainId, nonce, r: "0x01" as Hex, s: "0x02" as Hex, yParity: 0 })),
+      diamond: null,
+    });
+    const onStage = vi.fn();
+
+    await expect(sender(send(1_000_000n), onStage)).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+    expect(onStage.mock.calls).toEqual([["pricing"]]);
+  });
+
   it("prices user operations at Pimlico's gas price, never the node's zero priority fee", async () => {
     // Arbitrum's eth_maxPriorityFeePerGas is 0, so viem's default fees made Pimlico refuse the send:
     // "maxPriorityFeePerGas must be at least 132000 (current maxPriorityFeePerGas: 0)".

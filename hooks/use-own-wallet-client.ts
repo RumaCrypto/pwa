@@ -5,7 +5,7 @@ import { toViemAccount, usePrivy, useSign7702Authorization, useWallets } from "@
 import { createWalletClient, custom, type Address, type Transport, type WalletClient } from "viem";
 import { FLAGS } from "@/lib/flags";
 import { serializableOwner } from "@/lib/gas/pimlico/owner";
-import { createPimlicoSender, type GasCharge, type PimlicoOwner } from "@/lib/gas/pimlico/sender";
+import { createPimlicoSender, type GasCharge, type PimlicoOwner, type SendStage } from "@/lib/gas/pimlico/sender";
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
 import { OWN_WALLET_TOKENS, ownWalletChain, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { ownWalletClient } from "@/lib/viem";
@@ -16,6 +16,7 @@ import { providerOnChain } from "@/lib/wallet/chain";
  * the wallet cannot pay ETH gas for goes through Pimlico, paying in `gasToken`
  * (the token being sent); `gasToken: null` (ETH) uses the wallet as it is.
  * `gasCharges()` lists what Pimlico charged (in the gas token); ETH sends add none.
+ * `setStageListener` hears the stages of the next Pimlico send.
  */
 export function useOwnWalletClient() {
   const { user, getAccessToken } = usePrivy();
@@ -23,7 +24,12 @@ export function useOwnWalletClient() {
   const { signAuthorization } = useSign7702Authorization();
 
   return useCallback(
-    async (network: OwnWalletNetwork, gasToken: Address | null): Promise<{ walletClient: WalletClient; address: Address; gasCharges: () => GasCharge[] }> => {
+    async (network: OwnWalletNetwork, gasToken: Address | null): Promise<{
+      walletClient: WalletClient;
+      address: Address;
+      gasCharges: () => GasCharge[];
+      setStageListener: (listener: ((stage: SendStage) => void) | undefined) => void;
+    }> => {
       const address = user?.wallet?.address as Address | undefined;
       if (!address) throw new Error("No wallet connected");
 
@@ -35,6 +41,7 @@ export function useOwnWalletClient() {
       const provider = await providerOnChain(wallet, chain.id);
       const charges: GasCharge[] = [];
       const onCharge = (charge: GasCharge) => charges.push(charge);
+      let stageListener: ((stage: SendStage) => void) | undefined;
 
       const transport: Transport =
         FLAGS.gasPimlico && gasToken
@@ -55,11 +62,19 @@ export function useOwnWalletClient() {
                 diamond: null,
               }),
               onCharge,
+              onStage: () => stageListener,
             })
           : custom(provider);
 
       const walletClient = createWalletClient({ account: address, chain, transport });
-      return { walletClient, address, gasCharges: () => [...charges] };
+      return {
+        walletClient,
+        address,
+        gasCharges: () => [...charges],
+        setStageListener: (listener) => {
+          stageListener = listener;
+        },
+      };
     },
     [user?.wallet?.address, wallets, getAccessToken, signAuthorization],
   );
