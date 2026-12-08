@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { usePrivy } from "@privy-io/react-auth";
-import { erc20Abi, isAddress, type Address, type WalletClient } from "viem";
+import { bytesToHex, encodeFunctionData, erc20Abi, isAddress, type Address, type WalletClient } from "viem";
 
 import { useOwnWalletClient } from "@/hooks/use-own-wallet-client";
 import { isUncoveredGas } from "@/lib/gas/gas-error";
@@ -15,9 +15,10 @@ import { findNetwork, type IntentsToken } from "../networks";
 import { WithdrawError } from "../withdraw-errors";
 import { formatTokenAmount, type OwnWalletBalance, type Sponsorship } from "./balances";
 import { cachedSponsorship, loadSponsorship } from "./sponsorship";
-import { gasShortfall } from "./gas-hold-back";
+import { gasShortfall, paysOwnGas } from "./gas-hold-back";
 import { ownWalletChain, type OwnWalletNetwork, type OwnWalletToken } from "./config";
-import { activeConversionFor, conversionPhaseFor, getConversion, isConversionSettled, listConversions, updateConversion, type OwnWalletConversion } from "./conversions";
+import { activeConversionFor, applyStatus, getConversion, isConversionSettled, listConversions, needsRefresh, updateConversion, type OwnWalletConversion } from "./conversions";
+import type { ConversionProgress } from "./execute";
 import { oneAtATime, ownWalletErrorKey, runConversion, startOnce, type ShownEstimate } from "./run-conversion";
 
 type Hex = `0x${string}`;
@@ -77,6 +78,12 @@ export function ownWalletTransfer(walletClient: WalletClient, from: Address, net
       : walletClient.sendTransaction({ to, value: amount, account: from, chain });
 }
 
+/** A one-unit transfer to a fresh address, priced like the send to Aurora's new deposit address. */
+function gasProbe(token: Address) {
+  const recipient = bytesToHex(crypto.getRandomValues(new Uint8Array(20)));
+  return { to: token, value: "0x0" as const, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [recipient, 1n] }) };
+}
+
 /**
  * The one path that converts a balance, shared by the address screen,
  * "Convertir" and the home banner. Sends wait their turn (see oneAtATime).
@@ -85,13 +92,19 @@ export function useConversion(): (
   balance: OwnWalletBalance,
   convertible: { assetId: string; priceUsd: number },
   shown?: ShownEstimate,
+  onProgress?: (progress: ConversionProgress) => void,
 ) => Promise<OwnWalletConversion> {
   const { user, getAccessToken } = usePrivy();
   const getClient = useOwnWalletClient();
   const owner = user?.wallet?.address;
 
   return useCallback(
-    (balance: OwnWalletBalance, { assetId, priceUsd }: { assetId: string; priceUsd: number }, shown?: ShownEstimate) => {
+    (
+      balance: OwnWalletBalance,
+      { assetId, priceUsd }: { assetId: string; priceUsd: number },
+      shown?: ShownEstimate,
+      onProgress?: (progress: ConversionProgress) => void,
+    ) => {
       if (!owner || !isAddress(owner)) return Promise.reject(new Error("No wallet connected"));
       const run = () =>
         runConversion(balance, {
@@ -101,9 +114,11 @@ export function useConversion(): (
           assetId,
           priceUsd,
           shown,
+          onProgress,
           quote: async (request) => requestWithdrawQuote(request, await getAccessToken()),
           signer: async () => {
-            const { walletClient, address, gasCharges } = await getClient(balance.network, balance.token.address);
+            const { walletClient, address, gasCharges, setStageListener, priceGas } = await getClient(balance.network, balance.token.address);
+            const send = ownWalletTransfer(walletClient, address, balance.network, balance.token);
             const client = ownWalletClient(balance.network);
             const token = balance.token.address;
             return {
@@ -111,10 +126,18 @@ export function useConversion(): (
                 token
                   ? client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [address] })
                   : client.getBalance({ address }),
-              transfer: ownWalletTransfer(walletClient, address, balance.network, balance.token),
+              transfer: async (to, amount, onStage) => {
+                setStageListener(onStage);
+                try {
+                  return await send(to, amount);
+                } finally {
+                  setStageListener(undefined);
+                }
+              },
               waitForReceipt: ({ hash }) => client.waitForTransactionReceipt({ hash }),
               submitTx: async (hash, depositAddress) => submitDepositTx(hash, depositAddress, await getAccessToken()),
               networkCost: () => networkCostField(gasCharges),
+              gasCost: token && priceGas && paysOwnGas(balance.token) ? () => priceGas(gasProbe(token)) : undefined,
             };
           },
         });
@@ -126,13 +149,7 @@ export function useConversion(): (
 
 async function checkStatus(conversion: OwnWalletConversion, accessToken: string | null): Promise<OwnWalletConversion["phase"]> {
   const result = await fetchDepositStatus(conversion.depositAddress, undefined, accessToken);
-  const phase = conversionPhaseFor(conversion.phase, result.status);
-  updateConversion(localStorage, conversion.depositAddress, {
-    phase,
-    receivedFormatted: result.receivedFormatted,
-    ...(phase === "completed" ? { completedAt: new Date() } : {}),
-  });
-  return phase;
+  return applyStatus(localStorage, conversion.depositAddress, result) ?? conversion.phase;
 }
 
 /**
@@ -140,9 +157,7 @@ async function checkStatus(conversion: OwnWalletConversion, accessToken: string 
  * one tracked by nobody does not block that token forever.
  */
 export async function refreshOpenConversions(getAccessToken: () => Promise<string | null>): Promise<void> {
-  const open = listConversions(localStorage).filter(
-    (c) => !isConversionSettled(c.phase) && (c.transferTxHash || c.phase !== "signing"),
-  );
+  const open = listConversions(localStorage).filter(needsRefresh);
   if (open.length === 0) return;
   const token = await getAccessToken();
   await Promise.all(open.map((c) => checkStatus(c, token).catch((err) => console.error("Failed to refresh a conversion", err))));

@@ -5,7 +5,8 @@ import { toViemAccount, usePrivy, useSign7702Authorization, useWallets } from "@
 import { createWalletClient, custom, type Address, type Transport, type WalletClient } from "viem";
 import { FLAGS } from "@/lib/flags";
 import { serializableOwner } from "@/lib/gas/pimlico/owner";
-import { createPimlicoSender, type GasCharge, type PimlicoOwner } from "@/lib/gas/pimlico/sender";
+import { isShortOfGas, type RpcTransaction } from "@/lib/gas/client";
+import { createPimlicoSender, type GasCharge, type PimlicoOwner, type SendStage } from "@/lib/gas/pimlico/sender";
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
 import { OWN_WALLET_TOKENS, ownWalletChain, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { ownWalletClient } from "@/lib/viem";
@@ -16,6 +17,8 @@ import { providerOnChain } from "@/lib/wallet/chain";
  * the wallet cannot pay ETH gas for goes through Pimlico, paying in `gasToken`
  * (the token being sent); `gasToken: null` (ETH) uses the wallet as it is.
  * `gasCharges()` lists what Pimlico charged (in the gas token); ETH sends add none.
+ * `setStageListener` hears the stages of the next Pimlico send. `priceGas` says what
+ * a send would cost in the gas token without sending it: 0 when the wallet pays in ETH.
  */
 export function useOwnWalletClient() {
   const { user, getAccessToken } = usePrivy();
@@ -23,7 +26,13 @@ export function useOwnWalletClient() {
   const { signAuthorization } = useSign7702Authorization();
 
   return useCallback(
-    async (network: OwnWalletNetwork, gasToken: Address | null): Promise<{ walletClient: WalletClient; address: Address; gasCharges: () => GasCharge[] }> => {
+    async (network: OwnWalletNetwork, gasToken: Address | null): Promise<{
+      walletClient: WalletClient;
+      address: Address;
+      gasCharges: () => GasCharge[];
+      setStageListener: (listener: ((stage: SendStage) => void) | undefined) => void;
+      priceGas?: (tx: RpcTransaction) => Promise<bigint>;
+    }> => {
       const address = user?.wallet?.address as Address | undefined;
       if (!address) throw new Error("No wallet connected");
 
@@ -35,31 +44,37 @@ export function useOwnWalletClient() {
       const provider = await providerOnChain(wallet, chain.id);
       const charges: GasCharge[] = [];
       const onCharge = (charge: GasCharge) => charges.push(charge);
+      let stageListener: ((stage: SendStage) => void) | undefined;
 
-      const transport: Transport =
+      const sender =
         FLAGS.gasPimlico && gasToken
-          ? pimlicoTransport({
-              provider,
-              address,
-              send: createPimlicoSender({
-                // Privy bundles its own viem: same account shape, nominally distinct to TypeScript.
-                owner: serializableOwner((await toViemAccount({ wallet })) as unknown as PimlicoOwner),
-                client: ownWalletClient(network),
-                chain,
-                gasToken,
-                resetApproval: OWN_WALLET_TOKENS[network].some((t) => t.resetsApproval && t.address?.toLowerCase() === gasToken.toLowerCase()),
-                rpcUrl: `${window.location.origin}/api/aa/rpc?network=${network}`,
-                getToken: getAccessToken,
-                signAuthorization: (input) => signAuthorization(input, { address }),
-                // No p2p.me calls off Base.
-                diamond: null,
-              }),
-              onCharge,
+          ? createPimlicoSender({
+              // Privy bundles its own viem: same account shape, nominally distinct to TypeScript.
+              owner: serializableOwner((await toViemAccount({ wallet })) as unknown as PimlicoOwner),
+              client: ownWalletClient(network),
+              chain,
+              gasToken,
+              resetApproval: OWN_WALLET_TOKENS[network].some((t) => t.resetsApproval && t.address?.toLowerCase() === gasToken.toLowerCase()),
+              rpcUrl: `${window.location.origin}/api/aa/rpc?network=${network}`,
+              getToken: getAccessToken,
+              signAuthorization: (input) => signAuthorization(input, { address }),
+              // No p2p.me calls off Base.
+              diamond: null,
             })
-          : custom(provider);
+          : null;
+      const transport: Transport = sender ? pimlicoTransport({ provider, address, send: sender, onCharge, onStage: () => stageListener }) : custom(provider);
 
       const walletClient = createWalletClient({ account: address, chain, transport });
-      return { walletClient, address, gasCharges: () => [...charges] };
+      return {
+        walletClient,
+        address,
+        gasCharges: () => [...charges],
+        setStageListener: (listener) => {
+          stageListener = listener;
+        },
+        // Pimlico only sends what the wallet's ETH can't pay for (see pimlicoTransport).
+        priceGas: sender ? async (tx) => ((await isShortOfGas(provider, address, tx)) ? sender.price(tx) : 0n) : undefined,
+      };
     },
     [user?.wallet?.address, wallets, getAccessToken, signAuthorization],
   );

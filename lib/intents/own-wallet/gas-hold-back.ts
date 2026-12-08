@@ -9,6 +9,14 @@ export function gasShortfall(err: unknown): bigint | null {
   return findInCauses(err, (e): e is NotEnoughUsdcForGas => e instanceof NotEnoughUsdcForGas)?.neededUsdc ?? null;
 }
 
+/** Headroom over a cost priced before quoting: it moves a few units before the send. */
+const GAS_MARGIN_BPS = 1000n;
+
+/** `cost` plus the margin, rounded up. */
+export function gasWithMargin(cost: bigint): bigint {
+  return cost + (cost * GAS_MARGIN_BPS + 9_999n) / 10_000n;
+}
+
 /** Sends retried after a gas shortfall. */
 export const GAS_RETRIES = 2;
 

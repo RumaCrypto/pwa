@@ -14,6 +14,7 @@ import {
   createPimlicoSender,
   needsDelegation,
   prepareGasOperation,
+  priceGasOperation,
   rejectedByBundler,
   tokenQuoteRequest,
   waitForSponsoredReceipt,
@@ -31,6 +32,7 @@ vi.mock("viem/account-abstraction", async (importOriginal) => ({
   toSimple7702SmartAccount: async () => ({ encodeCalls: async () => "0x", getNonce: async () => 0n, entryPoint: { address: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" } }),
   createBundlerClient: (config: unknown) => (bundlerStub.config = config, {
     request: (args: unknown) => (bundlerStub.request as (a: unknown) => unknown)(args),
+    estimateUserOperationGas: async () => ({ callGasLimit: 100_000n, verificationGasLimit: 100_000n, preVerificationGas: 50_000n }),
     prepareUserOperation: async (args: PrepareArgs) => {
       bundlerStub.prepareCalls.push(args);
       if (bundlerStub.failWhen(args)) throw new Error("AA50 postOp reverted");
@@ -192,6 +194,29 @@ describe("prepareGasOperation", () => {
     expect(prepareCalls[0].calls).toEqual([call]);
     expect(prepareCalls[0].limits?.callGasLimit).toBe(130_000n);
     expect(deps.getQuote).not.toHaveBeenCalled();
+  });
+
+  it("prices an erc20 operation with one prepare, at the approval a full prepare would make", async () => {
+    const full = fakeDeps({ modes: ["erc20"] });
+    await prepareGasOperation(full.deps, transfer(1n));
+    const approved = approvalOf(full.prepareCalls[1].calls[0])?.amount;
+
+    const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"] });
+    await expect(priceGasOperation(deps, transfer(1n))).resolves.toBe(approved);
+    expect(prepareCalls).toHaveLength(1);
+    expect(deps.allowance).not.toHaveBeenCalled();
+  });
+
+  it("prices a sponsored operation at nothing, without estimating it", async () => {
+    const { deps, prepareCalls } = fakeDeps();
+    await expect(priceGasOperation(deps, transfer(1n))).resolves.toBe(0n);
+    expect(prepareCalls).toHaveLength(0);
+    expect(deps.estimate).not.toHaveBeenCalled();
+  });
+
+  it("says how much gas is needed when the wallet cannot pay it", async () => {
+    const { deps } = fakeDeps({ modes: ["erc20"], balance: vi.fn(async () => 5n) });
+    await expect(priceGasOperation(deps, transfer(1n))).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
   });
 
   it("prepends an exact USDC approval in erc20 mode", async () => {
@@ -407,6 +432,67 @@ describe("createPimlicoSender", () => {
     const approve = decodeFunctionData({ abi: erc20Abi, data: probe.calls[0].data });
     expect(approve.functionName).toBe("approve");
     expect(approve.args).toEqual([PAYMASTER, maxUint256]);
+  });
+
+  it("reports pricing before it finds the wallet short of gas", async () => {
+    bundlerStub.prepareCalls.length = 0;
+    bundlerStub.request = async ({ method }: { method: string }) =>
+      method === "ruma_getGasMode"
+        ? { mode: "erc20" }
+        : { quotes: [{ paymaster: PAYMASTER, exchangeRate: toHex(3_000_000_000n), postOpGas: toHex(30_000n) }] };
+    bundlerStub.failWhen = ({ calls }) => usdcTransferredBy(calls, USDC_ADDRESS_BASE) === 1_000_000n;
+    const client = {
+      getCode: vi.fn(async () => "0x"),
+      getTransactionCount: vi.fn(async () => 7),
+      readContract: vi.fn(async () => 1_000_000n),
+      estimateFeesPerGas: vi.fn(async () => ({ maxFeePerGas: 5_000_000n })),
+    };
+    const sender = createPimlicoSender({
+      owner: { address: OWNER } as never,
+      client: client as never,
+      chain: base,
+      gasToken: USDC_ADDRESS_BASE,
+      rpcUrl: "http://localhost/api/aa/rpc",
+      getToken: async () => null,
+      signAuthorization: vi.fn(async ({ chainId, nonce }: { chainId: number; nonce: number }) => ({ chainId, nonce, r: "0x01" as Hex, s: "0x02" as Hex, yParity: 0 })),
+      diamond: null,
+    });
+    const onStage = vi.fn();
+
+    await expect(sender(send(1_000_000n), onStage)).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+    expect(onStage.mock.calls).toEqual([["pricing"]]);
+  });
+
+  it("prices a send without signing or sending it: its most in USDC, or nothing when sponsored", async () => {
+    const quotes = { quotes: [{ paymaster: PAYMASTER, exchangeRate: toHex(3_000_000_000n), postOpGas: toHex(30_000n) }] };
+    let mode = "erc20";
+    bundlerStub.prepareCalls.length = 0;
+    bundlerStub.failWhen = () => false;
+    bundlerStub.request = async ({ method }: { method: string }) => (method === "ruma_getGasMode" ? { mode } : quotes);
+    const client = {
+      getCode: vi.fn(async () => "0x"),
+      getTransactionCount: vi.fn(async () => 7),
+      readContract: vi.fn(async () => 1_000_000n),
+      estimateFeesPerGas: vi.fn(async () => ({ maxFeePerGas: 5_000_000n })),
+    };
+    const sender = createPimlicoSender({
+      owner: { address: OWNER } as never,
+      client: client as never,
+      chain: base,
+      gasToken: USDC_ADDRESS_BASE,
+      rpcUrl: "http://localhost/api/aa/rpc",
+      getToken: async () => null,
+      signAuthorization: vi.fn(async ({ chainId, nonce }: { chainId: number; nonce: number }) => ({ chainId, nonce, r: "0x01" as Hex, s: "0x02" as Hex, yParity: 0 })),
+      diamond: null,
+    });
+
+    // (50k + 130k call, with its headroom + 100k + 30k postOp) gas × the max fee × the rate. The stub can't sign or send.
+    await expect(sender.price(send(1n))).resolves.toBe(9_300n);
+    // One prepare prices it; the exact-approval prepare is only for sending.
+    expect(bundlerStub.prepareCalls).toHaveLength(1);
+
+    mode = "sponsored";
+    await expect(sender.price(send(1n))).resolves.toBe(0n);
   });
 
   it("prices user operations at Pimlico's gas price, never the node's zero priority fee", async () => {

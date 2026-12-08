@@ -88,7 +88,7 @@ describe("runConversion", () => {
     const { deps, transfer } = setup();
     const result = await runConversion(BALANCE, deps);
     expect(vi.mocked(deps.quote).mock.calls[0][0]).toMatchObject({ amount: "20000000", recipient: OWNER, refundTo: OWNER, dry: false });
-    expect(transfer).toHaveBeenCalledWith(DEPOSIT, 20_000_000n);
+    expect(transfer).toHaveBeenCalledWith(DEPOSIT, 20_000_000n, expect.any(Function));
     expect(result).toMatchObject({ phase: "awaiting_deposit", networkCost: "paid:12000" });
     expect(getConversion(deps.storage, DEPOSIT)?.networkCost).toBe("paid:12000");
   });
@@ -144,6 +144,18 @@ describe("runConversion", () => {
     expect(vi.mocked(deps.quote).mock.calls[1][0].amount).toBe(String(20_000_000n - 50_000n));
   });
 
+  it("reports quoting before each quote, and pricing again on the gas retry", async () => {
+    const onProgress = vi.fn();
+    const { deps } = setup({ onProgress });
+    const execute = vi.fn(async (_input: unknown, d: { onProgress?: (p: { step: "pricing" }) => void }) => {
+      d.onProgress?.({ step: "pricing" });
+      if (execute.mock.calls.length === 1) throw new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(50_000n) });
+      return conversion({ depositAddress: DEPOSIT });
+    });
+    await runConversion(BALANCE, { ...deps, execute: execute as never });
+    expect(onProgress.mock.calls.map(([p]) => p.step)).toEqual(["quoting", "pricing", "quoting", "pricing"]);
+  });
+
   it("holds back the new shortfall plus 20% when the fee rose before the retry", async () => {
     const { deps } = setup();
     const short = (needed: bigint) => new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(needed) });
@@ -174,6 +186,51 @@ describe("runConversion", () => {
     expect(log).toHaveBeenCalledTimes(1);
     expect(log.mock.calls[0]).toContain(short);
     log.mockRestore();
+  });
+
+  it("prices the gas first and quotes once, holding it back with the margin", async () => {
+    const onProgress = vi.fn();
+    const gasCost = vi.fn(async () => 50_000n);
+    const { deps, transfer } = setup({ onProgress });
+    const signer = async () => ({ ...(await setup().deps.signer()), transfer, gasCost });
+    await runConversion(BALANCE, { ...deps, signer });
+    expect(gasCost).toHaveBeenCalledTimes(1);
+    expect(deps.quote).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(deps.quote).mock.calls[0][0].amount).toBe(String(20_000_000n - 55_000n));
+    expect(transfer).toHaveBeenCalledWith(DEPOSIT, 20_000_000n - 55_000n, expect.any(Function));
+    expect(onProgress.mock.calls.map(([p]) => p.step).slice(0, 2)).toEqual(["pricing", "quoting"]);
+  });
+
+  it("sends the whole balance when the gas costs it nothing", async () => {
+    const { deps } = setup();
+    const signer = async () => ({ ...(await setup().deps.signer()), gasCost: async () => 0n });
+    await runConversion(BALANCE, { ...deps, signer });
+    expect(vi.mocked(deps.quote).mock.calls[0][0].amount).toBe("20000000");
+  });
+
+  it("holds back the shortfall when pricing finds the gas short, keeping it as the cause", async () => {
+    const { deps } = setup();
+    const short = new NotEnoughUsdcForGas(50_000n);
+    const signer = async () => ({ ...(await setup().deps.signer()), gasCost: async () => Promise.reject(short) });
+    await runConversion(BALANCE, { ...deps, signer });
+    expect(vi.mocked(deps.quote).mock.calls[0][0].amount).toBe(String(20_000_000n - 55_000n));
+
+    const all = setup();
+    const empty = async () => ({ ...(await setup().deps.signer()), gasCost: async () => Promise.reject(new NotEnoughUsdcForGas(20_000_000n)) });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(runConversion(BALANCE, { ...all.deps, signer: empty })).rejects.toMatchObject({ code: "balance", cause: { neededUsdc: 20_000_000n } });
+    expect(all.deps.quote).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("falls back to the retry when the gas cannot be priced", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { deps } = setup();
+    const signer = async () => ({ ...(await setup().deps.signer()), gasCost: async () => Promise.reject(new Error("bundler down")) });
+    await runConversion(BALANCE, { ...deps, signer });
+    expect(vi.mocked(deps.quote).mock.calls[0][0].amount).toBe("20000000");
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   it("does not retry other failures", async () => {
@@ -260,11 +317,14 @@ describe("conversion quote floor", () => {
 describe("sponsored tokens", () => {
   it("convert the whole on-chain balance, not the one read earlier", async () => {
     const usdt0 = OWN_WALLET_TOKENS.op.find((t) => t.symbol === "USDT0")!;
-    const signer = async () => ({ ...(await setup().deps.signer()), readBalance: async () => 25_000_000n });
+    const gasCost = vi.fn(async () => 50_000n);
+    const signer = async () => ({ ...(await setup().deps.signer()), readBalance: async () => 25_000_000n, gasCost });
     const quote = vi.fn(async (request: WithdrawQuoteRequest) => ({ ...quoteFor(request), minAmountOut: "24750000" }));
     const { deps } = setup({ signer, quote });
     await runConversion({ network: "op", token: usdt0, amount: 20_000_000n }, deps);
     expect(vi.mocked(deps.quote).mock.calls[0][0].amount).toBe("25000000");
+    // Their gas is sponsored: nothing to price or hold back.
+    expect(gasCost).not.toHaveBeenCalled();
   });
 });
 

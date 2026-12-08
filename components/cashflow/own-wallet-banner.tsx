@@ -5,11 +5,10 @@ import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import { isAddress, type Address } from "viem";
 
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { ListRow } from "@/components/ui/list-row";
 import { NetworkLogo, NetworkLogoStack } from "@/components/ui/network-logos";
 
+import { typography } from "@/constants/typography";
 import { FLAGS } from "@/lib/flags";
 import { describeCauses } from "@/lib/gas/gas-error";
 import { useI18n } from "@/lib/i18n/i18n-context";
@@ -31,6 +30,17 @@ import {
 } from "@/lib/intents/own-wallet/use-conversion";
 
 const keyOf = (b: OwnWalletBalance) => `${b.network}:${b.token.symbol}`;
+
+// Loose rows under the balance card, as in the home design.
+const ROW = "rounded-xl px-1 py-2";
+
+function Action({ label }: { label: string }) {
+  return (
+    <span style={typography.body3} className="shrink-0 font-medium text-primary">
+      {label}
+    </span>
+  );
+}
 
 /** On home: a row per own-wallet balance to convert (manual) or review; in auto, opening the app converts. */
 export function OwnWalletBanner() {
@@ -125,20 +135,22 @@ function Banner() {
   if (summary) {
     const { ready } = summary;
     return (
-      <Card className="mt-4">
+      <div className="mt-2">
         <ListRow
+          compact
+          className={ROW}
           leading={<NetworkLogoStack networks={summary.networks.map(findNetwork)} max={3} />}
           title={t("intents.own.banner.many", { count: summary.count })}
           subtitle={ready === 0 ? undefined : ready === 1 ? t("intents.own.banner.readyOne") : t("intents.own.banner.ready", { count: ready })}
-          trailing={<Badge variant={ready > 0 ? "dark" : "outline"}>{t("intents.own.banner.view")}</Badge>}
+          trailing={<Action label={t("intents.own.banner.view")} />}
           onClick={() => router.push("/add-money/wallet/own/history")}
         />
-      </Card>
+      </div>
     );
   }
 
   return (
-    <Card divided className="mt-4">
+    <div className="mt-2">
       {items.map(({ balance, status }) => {
         const params = {
           network: findNetwork(balance.network).name,
@@ -153,14 +165,16 @@ function Banner() {
         return (
           <ListRow
             key={keyOf(balance)}
-            leading={<NetworkLogo network={findNetwork(balance.network)} />}
+            compact
+            className={ROW}
+            leading={<NetworkLogo network={findNetwork(balance.network)} size={32} />}
             title={t("intents.own.amountOn", params)}
             subtitle={subtitle}
-            trailing={<Badge variant={view ? "outline" : "dark"}>{view ? t("intents.own.banner.view") : t("intents.own.banner.convert")}</Badge>}
+            trailing={<Action label={view ? t("intents.own.banner.view") : t("intents.own.banner.convert")} />}
             onClick={() => router.push(ownBalancePath(balance.network, balance.token.symbol))}
           />
         );
       })}
-    </Card>
+    </div>
   );
 }
