@@ -169,11 +169,7 @@ function Return({ network, token }: { network: OwnWalletNetwork; token: OwnWalle
         </Card>
       )}
 
-      {network === "eth" && (
-        <p style={typography.body5} className="mt-3 text-text-secondary">
-          {t("intents.own.highCost", params)}
-        </p>
-      )}
+
       {upTo && (
         <p style={typography.body5} className="mt-3 text-text-secondary">
           {t("intents.own.gasNote", params)}

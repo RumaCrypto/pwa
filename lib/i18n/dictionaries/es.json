@@ -1057,6 +1057,5 @@
   "intents.own.belowMin.from": "Es menos del mínimo para convertir (desde ~USD {min}). Si envías más {symbol}, se suma.",
   "intents.own.banner.belowMin": "Menos del mínimo para convertir",
   "intents.own.history.belowMin": "Menos del mínimo",
-  "intents.own.highCost": "En {network} el costo de red es más alto: puede ser de varios dólares.",
   "intents.own.belowMin.arrived": "Llegó {amount} {symbol}"
 }

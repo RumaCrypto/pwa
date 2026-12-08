@@ -173,7 +173,6 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
       </Card>
 
       <p style={typography.body5} className="mt-3 text-text-secondary">
-        {balance.network === "eth" && `${t("intents.own.highCost", params)} `}
         {paysOwnGas(balance.token) && `${t("intents.own.gasNote", params)} `}
         {t("intents.own.convert.later")}
       </p>
