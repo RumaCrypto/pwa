@@ -9,9 +9,16 @@ export function gasShortfall(err: unknown): bigint | null {
   return findInCauses(err, (e): e is NotEnoughUsdcForGas => e instanceof NotEnoughUsdcForGas)?.neededUsdc ?? null;
 }
 
-/** What to send after a shortfall: less exactly the gas it asked for (already its most at the max fee). */
-export function holdBackGas(amount: bigint, shortfall: bigint): bigint {
-  return amount - shortfall;
+/** Sends retried after a gas shortfall. */
+export const GAS_RETRIES = 2;
+
+/**
+ * What to send after a shortfall. The first retry keeps back exactly the gas asked for
+ * (already its most at that max fee), leaving nothing extra behind. Every retry is priced
+ * afresh, so a second shortfall means the fee rose: that one adds 20% for it to keep moving.
+ */
+export function holdBackGas(balance: bigint, shortfall: bigint, retry: number = 0): bigint {
+  return balance - (retry === 0 ? shortfall : (shortfall * 6n) / 5n);
 }
 
 /**

@@ -4,7 +4,7 @@ import type { IntentsToken } from "../networks";
 import { WithdrawError } from "../withdraw-errors";
 import { spendableAmount, type OwnWalletBalance } from "./balances";
 import { OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
-import { gasShortfall, holdBackGas } from "./gas-hold-back";
+import { GAS_RETRIES, gasShortfall, holdBackGas } from "./gas-hold-back";
 import { leftoverAfter, recordLeftover } from "./conversions";
 import type { DepositStorage } from "../deposits";
 
@@ -64,7 +64,7 @@ export type ReturnOutcome = { ok: false; reason: ReturnRefusal } | { ok: true; h
 
 /**
  * Validates the destination, then sends the token's whole fresh balance there.
- * A token paying its own gas cannot send all of it: retries once holding that gas back.
+ * A token paying its own gas cannot send all of it: retries holding that gas back (see holdBackGas).
  */
 export async function runReturn(deps: RunReturnDeps): Promise<ReturnOutcome> {
   const check = checkReturnAddress(deps.input, deps.network, deps.owner, deps.tokens);
@@ -75,16 +75,18 @@ export async function runReturn(deps: RunReturnDeps): Promise<ReturnOutcome> {
   if (!fresh || spendableAmount(fresh) <= 0n) throw new WithdrawError("balance");
 
   let outcome: Extract<ReturnOutcome, { ok: true }>;
-  try {
-    const { hash } = await executeReturn(fresh, check.to, signer);
-    outcome = { ok: true, hash, to: check.to, amount: spendableAmount(fresh) };
-  } catch (err) {
-    const short = gasShortfall(err);
-    if (short === null) throw err;
-    const held = { ...fresh, amount: holdBackGas(fresh.amount, short) };
-    if (spendableAmount(held) <= 0n) throw err;
-    const { hash } = await executeReturn(held, check.to, signer);
-    outcome = { ok: true, hash, to: check.to, amount: spendableAmount(held) };
+  let sending = fresh;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const { hash } = await executeReturn(sending, check.to, signer);
+      outcome = { ok: true, hash, to: check.to, amount: spendableAmount(sending) };
+      break;
+    } catch (err) {
+      const short = gasShortfall(err);
+      if (short === null || attempt >= GAS_RETRIES) throw err;
+      sending = { ...fresh, amount: holdBackGas(fresh.amount, short, attempt) };
+      if (spendableAmount(sending) <= 0n) throw err;
+    }
   }
   // What stayed is ours, not a new deposit; the return already went out, so this never fails it.
   if (deps.storage) {

@@ -144,12 +144,24 @@ describe("runConversion", () => {
     expect(vi.mocked(deps.quote).mock.calls[1][0].amount).toBe(String(20_000_000n - 50_000n));
   });
 
-  it("gives up after the one gas retry", async () => {
+  it("holds back the new shortfall plus 20% when the fee rose before the retry", async () => {
+    const { deps } = setup();
+    const short = (needed: bigint) => new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(needed) });
+    const execute = vi
+      .fn()
+      .mockRejectedValueOnce(short(50_000n))
+      .mockRejectedValueOnce(short(55_000n))
+      .mockResolvedValueOnce(conversion({ depositAddress: DEPOSIT }));
+    await runConversion(BALANCE, { ...deps, execute });
+    expect(vi.mocked(deps.quote).mock.calls[2][0].amount).toBe(String(20_000_000n - 66_000n));
+  });
+
+  it("gives up after the two gas retries", async () => {
     const { deps } = setup();
     const short = new WithdrawError("reverted", undefined, { cause: new NotEnoughUsdcForGas(50_000n) });
     const execute = vi.fn().mockRejectedValue(short);
     await expect(runConversion(BALANCE, { ...deps, execute })).rejects.toBe(short);
-    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenCalledTimes(3);
   });
 
   it("keeps and logs the shortfall when holding back the gas leaves nothing to send", async () => {

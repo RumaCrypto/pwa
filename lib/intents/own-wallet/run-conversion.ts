@@ -11,7 +11,7 @@ import { CONVERSION_FEE_MARGIN_BPS, spendableAmount, type OwnWalletBalance } fro
 import type { OwnWalletNetwork, OwnWalletToken } from "./config";
 import { activeConversionFor, leftoverAfter, recordLeftover, updateConversion, type OwnWalletConversion } from "./conversions";
 import { executeConversion, type ConversionDeps } from "./execute";
-import { gasShortfall, holdBackGas, sendsWholeBalance } from "./gas-hold-back";
+import { GAS_RETRIES, gasShortfall, holdBackGas, sendsWholeBalance } from "./gas-hold-back";
 import { buildConversionQuoteRequest } from "./quote";
 
 export { CONVERSION_FEE_MARGIN_BPS };
@@ -83,8 +83,8 @@ export interface RunConversionDeps {
 /**
  * Quotes and sends a balance to Aurora. An active conversion of the token is
  * returned as is (also when `executeConversion` says "busy"). When the token
- * pays its own gas and the full balance leaves none for it, retries once with
- * that gas kept back. A quote under the floor is never signed.
+ * pays its own gas and the full balance leaves none for it, retries with that
+ * gas kept back (see holdBackGas). A quote under the floor is never signed.
  */
 export async function runConversion(balance: OwnWalletBalance, deps: RunConversionDeps): Promise<OwnWalletConversion> {
   const active = () => activeConversionFor(deps.storage, balance.network, balance.token.symbol, deps.now());
@@ -97,7 +97,8 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
   const onChain = sendsWholeBalance(balance.token) ? await signer.readBalance() : null;
   // What was there before sending: caps the leftover if the read after it is stale.
   const preSend = onChain ?? balance.amount;
-  let amount = onChain ?? spendableAmount(balance);
+  const full = onChain ?? spendableAmount(balance);
+  let amount = full;
   // The gas shortfall that lowered `amount`, kept as the cause if nothing is left to send.
   let shortfall: unknown;
   for (let attempt = 0; ; attempt++) {
@@ -114,8 +115,9 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
       conversion = await execute({ balance, quote, request }, { ...signer, storage: deps.storage, now: deps.now });
     } catch (err) {
       const short = gasShortfall(err);
-      if (short !== null && attempt === 0) {
-        amount = holdBackGas(amount, short);
+      if (short !== null && attempt < GAS_RETRIES) {
+        // From the full amount: the new shortfall replaces the last one, it does not add to it.
+        amount = holdBackGas(full, short, attempt);
         shortfall = err;
         continue;
       }

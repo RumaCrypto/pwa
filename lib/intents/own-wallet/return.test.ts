@@ -161,12 +161,12 @@ describe("runReturn", () => {
     expect(transfer).toHaveBeenLastCalledWith(getAddress(eoa), 10_000_000n - 100_000n);
   });
 
-  it("gives up after the one retry", async () => {
+  it("gives up after the two retries", async () => {
     const err = short();
     const transfer = vi.fn().mockRejectedValue(err);
     const { deps } = setup({}, transfer);
     await expect(runReturn(deps)).rejects.toBe(err);
-    expect(transfer).toHaveBeenCalledTimes(2);
+    expect(transfer).toHaveBeenCalledTimes(3);
   });
 
   it("does not retry other failures", async () => {
