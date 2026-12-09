@@ -8,13 +8,32 @@ const TO_SDK_SCALE = 10_000n;
 /** What else a send takes from the balance besides itself and Ruma's fee. */
 export type Reserve = (send: Money) => Money;
 
+type SellFees = { smallOrderThreshold: bigint; smallOrderFixedFeeSell: bigint };
+
+/** USDC units to cents, rounded up. */
+const toCents = (units: bigint, currency: Money["currency"]) => fromMinor((units + TO_SDK_SCALE - 1n) / TO_SDK_SCALE, currency);
+
+/** p2p.me's small-order fee on a sale, at or under its threshold. */
+function orderFeeOn(send: Money, fees: SellFees | null): Money {
+  const applies = fees && send.amount * TO_SDK_SCALE <= fees.smallOrderThreshold;
+  return toCents(applies ? fees.smallOrderFixedFeeSell : 0n, send.currency);
+}
+
 /** The gas of placing, plus p2p.me's small-order fee when it applies; fees null when unread. */
-export function sellReserve(fees: { smallOrderThreshold: bigint; smallOrderFixedFeeSell: bigint } | null): Reserve {
-  return (send) => {
-    let units = ORDER_GAS_RESERVE;
-    if (fees && send.amount * TO_SDK_SCALE <= fees.smallOrderThreshold) units += fees.smallOrderFixedFeeSell;
-    return fromMinor((units + TO_SDK_SCALE - 1n) / TO_SDK_SCALE, send.currency);
-  };
+export function sellReserve(fees: SellFees | null): Reserve {
+  return (send) => add(toCents(ORDER_GAS_RESERVE, send.currency), orderFeeOn(send, fees));
+}
+
+/**
+ * What Max holds back from the balance: Ruma's fee, the network reserve (a
+ * ceiling, not a charge) and p2p.me's small-order fee. Null when Max is zero
+ * or the sell limit caps it, since then the parts don't explain it.
+ */
+export function maxBreakdown(balance: Money, limit: Money | null, fees: SellFees | null) {
+  const reserve = sellReserve(fees);
+  const max = maxSend(balance, limit, reserve);
+  if (max.amount <= 0n || max.amount < maxSend(balance, null, reserve).amount) return null;
+  return { fee: feeOn(max), network: toCents(ORDER_GAS_RESERVE, max.currency), orderFee: orderFeeOn(max, fees) };
 }
 
 /**

@@ -898,6 +898,8 @@
   "withdrawFlow.amount.title": "Quanto você vai sacar?",
   "withdrawFlow.amount.receive": "Você recebe",
   "withdrawFlow.amount.available": "Disponível: {amount}",
+  "withdrawFlow.amount.breakdown": "Seu saldo {balance} − taxa {fee} − rede até {network}",
+  "withdrawFlow.amount.breakdownOrderFee": "Seu saldo {balance} − taxa {fee} − p2p.me {orderFee} − rede até {network}",
   "withdrawFlow.amount.overBalance": "Passa do seu saldo, contando a taxa",
   "withdrawFlow.review.youWithdraw": "Você saca",
   "withdrawFlow.review.youReceive": "Você recebe",

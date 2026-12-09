@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { balanceToMoney, fitsBalance, maxSend, sellReserve, shareOfMax, toDraft } from "./amount";
+import { balanceToMoney, fitsBalance, maxBreakdown, maxSend, sellReserve, shareOfMax, toDraft } from "./amount";
 import { feeOn } from "@/lib/send/quote";
 import { add, fromNumber } from "@/lib/money/money";
 
@@ -92,5 +92,22 @@ describe("toDraft", () => {
     expect(toDraft(usd(12.5))).toBe("12.5");
     expect(toDraft(usd(0.07))).toBe("0.07");
     expect(toDraft(usd(1234.56))).toBe("1234.56");
+  });
+});
+
+describe("maxBreakdown", () => {
+  const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeSell: 50_000n };
+
+  it("splits what Max holds back into Ruma's fee, the network and p2p.me's small-order fee", () => {
+    expect(maxBreakdown(usd(1.35), null, null)).toEqual({ fee: usd(0.1), network: usd(0.02), orderFee: usd(0) });
+    expect(maxBreakdown(usd(5), null, fees)).toEqual({ fee: usd(0.1), network: usd(0.02), orderFee: usd(0.05) });
+  });
+
+  it("is null when the sell limit caps Max, since the parts would not add up to the balance", () => {
+    expect(maxBreakdown(usd(100), usd(20), null)).toBeNull();
+  });
+
+  it("is null with nothing to send", () => {
+    expect(maxBreakdown(usd(0.1), null, null)).toBeNull();
   });
 });

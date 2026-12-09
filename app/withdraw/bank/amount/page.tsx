@@ -24,7 +24,7 @@ import { convert } from "@/lib/money/money";
 import { buildQuote } from "@/lib/send/quote";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { useLimits } from "@/lib/limits/limits-context";
-import { balanceToMoney, fitsBalance, maxSend, sellReserve, shareOfMax, toDraft } from "@/lib/withdraw/amount";
+import { balanceToMoney, fitsBalance, maxBreakdown, maxSend, sellReserve, shareOfMax, toDraft } from "@/lib/withdraw/amount";
 import { getP2pOrders } from "@/lib/send/p2p-orders";
 import type { FeeConfig } from "@p2pdotme/sdk/orders";
 import { usePrivy } from "@privy-io/react-auth";
@@ -75,6 +75,8 @@ export default function WithdrawAmountStep() {
   const sellLimit = limits ? limits.sell : null;
   // What can actually go out: the balance after the fee, capped at the sell limit.
   const max = available !== null ? maxSend(available, sellLimit, reserve) : null;
+  // Why Available is under the balance; the network part is a ceiling, charged only as used.
+  const held = available !== null ? maxBreakdown(available, sellLimit, fees) : null;
   const canUseShares = max !== null && max.amount > 0n;
   const overLimit = sellLimit !== null && send.amount > sellLimit.amount;
   const ready = send.amount > 0n && rate !== null && !overBalance && !overLimit;
@@ -156,6 +158,17 @@ export default function WithdrawAmountStep() {
             })}
           </div>
         </div>
+
+        {held && available && (
+          <p style={typography.body4} className="mt-2 text-text-tertiary">
+            {t(held.orderFee.amount > 0n ? "withdrawFlow.amount.breakdownOrderFee" : "withdrawFlow.amount.breakdown", {
+              balance: format(available),
+              fee: format(held.fee),
+              orderFee: format(held.orderFee),
+              network: format(held.network),
+            })}
+          </p>
+        )}
 
         <div className="my-4 border-t border-border-light" />
 

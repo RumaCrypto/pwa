@@ -898,6 +898,8 @@
   "withdrawFlow.amount.title": "How much are you withdrawing?",
   "withdrawFlow.amount.receive": "You receive",
   "withdrawFlow.amount.available": "Available: {amount}",
+  "withdrawFlow.amount.breakdown": "Your balance {balance} − fee {fee} − network up to {network}",
+  "withdrawFlow.amount.breakdownOrderFee": "Your balance {balance} − fee {fee} − p2p.me {orderFee} − network up to {network}",
   "withdrawFlow.amount.overBalance": "More than your balance, including the fee",
   "withdrawFlow.review.youWithdraw": "You withdraw",
   "withdrawFlow.review.youReceive": "You receive",
