@@ -3,7 +3,8 @@ import type { SupportedCurrency } from "@p2pdotme/sdk/qr-parsers";
 import type { CurrencyCode } from "@/lib/money/currencies";
 import { currencyForCountry } from "@/lib/money/currencies";
 import { sdkCurrencyForCountry } from "@/lib/contacts/contacts";
-import { RAMP_FEE, rampFeeOn } from "@/lib/fees/ramp-fee";
+import type { FeeConfig } from "@p2pdotme/sdk/orders";
+import { RAMP_FEE, rampFeeOn, waivesMinimum } from "@/lib/fees/ramp-fee";
 import { add, convert, type Money } from "@/lib/money/money";
 
 export interface PayQuote {
@@ -36,9 +37,9 @@ export function payCurrencyForCountry(country: string): SupportedCurrency {
 }
 
 /** `rate` is local units per USDC, so converting `local` -> USDC divides by it. */
-export function buildPayQuote(local: Money, rate: number, country: string): PayQuote {
+export function buildPayQuote(local: Money, rate: number, country: string, p2pFees: FeeConfig | null = null): PayQuote {
   const usdc = convert(local, 1 / rate, "USD");
-  const fee = rampFeeOn(usdc, RAMP_FEE);
+  const fee = rampFeeOn(usdc, RAMP_FEE, { waiveMinimum: waivesMinimum(usdc, "pay", p2pFees) });
 
   return {
     local,

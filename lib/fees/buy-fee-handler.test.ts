@@ -24,7 +24,8 @@ function setup(order: Partial<BuyFeeOrder> = {}, overrides: Partial<BuyFeeDeps> 
     store: createRedisBuyFeeStore(createMemoryBuyFeeRedis()),
     fee: FEE,
     // 100 USDC: a 0.50 fee.
-    getOrder: vi.fn(async () => ({ type: "buy" as const, status: "placed" as const, user: USER, usdcAmount: 100_000_000n, ...order })),
+    getOrder: vi.fn(async () => ({ type: "buy" as const, status: "placed" as const, user: USER, usdcAmount: 100_000_000n, currency: "BRL", ...order })),
+    getFeeConfig: vi.fn(async () => null),
     verifySignature: vi.fn(async () => true),
     ownsWallet: vi.fn(async () => true),
     usdcBalance: vi.fn(async () => 100_000_000n),
@@ -43,6 +44,13 @@ describe("expectedBuyFee", () => {
   it("is the ramp fee on the order's USDC, in USDC units", () => {
     expect(expectedBuyFee(100_000_000n, FEE)).toBe(500_000n);
     expect(expectedBuyFee(10_000_000n, FEE)).toBe(100_000n);
+  });
+
+  it("waives the minimum when p2p.me bills its fixed fee on the buy", () => {
+    const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 50_000n, smallOrderFixedFeeSell: 0n, smallOrderFixedFeePay: 0n };
+    // 5 USDC at 0.5%: 0.025, rounded up to 0.03, no 0.10 minimum.
+    expect(expectedBuyFee(5_000_000n, FEE, fees)).toBe(30_000n);
+    expect(expectedBuyFee(5_000_000n, FEE, null)).toBe(100_000n);
   });
 });
 

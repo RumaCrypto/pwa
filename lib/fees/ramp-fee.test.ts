@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fromMinor } from "@/lib/money/money";
-import { feeCharge, payoutFee, rampFeeOn, readRampFee, toUsdcUnits } from "./ramp-fee";
+import { feeCharge, payoutFee, rampFeeOn, readRampFee, toUsdcUnits, waivesMinimum } from "./ramp-fee";
 
 const T = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const usd = (cents: bigint) => fromMinor(cents, "USD");
@@ -78,5 +78,29 @@ describe("payoutFee", () => {
 
   it("charges nothing on orders stored before the fee went on chain", () => {
     expect(payoutFee({ fee: fromMinor(60n, "USD") }, on)).toBeNull();
+  });
+});
+
+describe("waivesMinimum", () => {
+  // 10 USDC threshold; 0.05 fixed fee on sell and pay, none on buy.
+  const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 50_000n, smallOrderFixedFeePay: 50_000n };
+
+  it("is true when p2p.me bills its fixed small-order fee on the order", () => {
+    expect(waivesMinimum(usd(500n), "sell", fees)).toBe(true);
+    expect(waivesMinimum(usd(1000n), "pay", fees)).toBe(true);
+  });
+
+  it("is false above the threshold, with no fixed fee for the kind, or without the config", () => {
+    expect(waivesMinimum(usd(1001n), "sell", fees)).toBe(false);
+    expect(waivesMinimum(usd(500n), "buy", fees)).toBe(false);
+    expect(waivesMinimum(usd(500n), "sell", null)).toBe(false);
+  });
+});
+
+describe("rampFeeOn without the minimum", () => {
+  it("charges only the rate, still at least a cent", () => {
+    expect(rampFeeOn(usd(500n), on, { waiveMinimum: true })).toEqual(usd(2n));
+    expect(rampFeeOn(usd(100n), on, { waiveMinimum: true })).toEqual(usd(1n));
+    expect(rampFeeOn(usd(500n), on)).toEqual(usd(10n));
   });
 });

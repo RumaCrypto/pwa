@@ -2,13 +2,11 @@ import { CURRENCIES } from "@/lib/money/currencies";
 import { add, fromMinor, type Money } from "@/lib/money/money";
 import { ORDER_GAS_RESERVE } from "@/lib/send/approval";
 import { feeOn } from "@/lib/send/quote";
+import type { FeeConfig } from "@p2pdotme/sdk/orders";
 
 const TO_SDK_SCALE = 10_000n;
 
-/** What else a send takes from the balance besides itself and Ruma's fee. */
-export type Reserve = (send: Money) => Money;
-
-type SellFees = { smallOrderThreshold: bigint; smallOrderFixedFeeSell: bigint };
+type SellFees = FeeConfig;
 
 /** USDC units to cents, rounded up. */
 const toCents = (units: bigint, currency: Money["currency"]) => fromMinor((units + TO_SDK_SCALE - 1n) / TO_SDK_SCALE, currency);
@@ -20,7 +18,7 @@ function orderFeeOn(send: Money, fees: SellFees | null): Money {
 }
 
 /** The gas of placing, plus p2p.me's small-order fee when it applies; fees null when unread. */
-export function sellReserve(fees: SellFees | null): Reserve {
+export function sellReserve(fees: SellFees | null): (send: Money) => Money {
   return (send) => add(toCents(ORDER_GAS_RESERVE, send.currency), orderFeeOn(send, fees));
 }
 
@@ -30,10 +28,9 @@ export function sellReserve(fees: SellFees | null): Reserve {
  * or the sell limit caps it, since then the parts don't explain it.
  */
 export function maxBreakdown(balance: Money, limit: Money | null, fees: SellFees | null) {
-  const reserve = sellReserve(fees);
-  const max = maxSend(balance, limit, reserve);
-  if (max.amount <= 0n || max.amount < maxSend(balance, null, reserve).amount) return null;
-  return { fee: feeOn(max), network: toCents(ORDER_GAS_RESERVE, max.currency), orderFee: orderFeeOn(max, fees) };
+  const max = maxSend(balance, limit, fees);
+  if (max.amount <= 0n || max.amount < maxSend(balance, null, fees).amount) return null;
+  return { fee: feeOn(max, fees), network: toCents(ORDER_GAS_RESERVE, max.currency), orderFee: orderFeeOn(max, fees) };
 }
 
 /**
@@ -46,10 +43,14 @@ export function balanceToMoney(balance: string): Money {
   return fromMinor(cents, "USD");
 }
 
-/** Whether a send, its fee and the reserve, together, fit in the balance. */
-export function fitsBalance(send: Money, balance: Money, reserve?: Reserve): boolean {
-  const total = add(send, feeOn(send));
-  return (reserve ? add(total, reserve(send)) : total).amount <= balance.amount;
+/**
+ * Whether a send and Ruma's fee fit in the balance. With `fees` (p2p.me's
+ * config, null when unread) the gas and small-order fee count too, and the
+ * fee follows the sale's own rule.
+ */
+export function fitsBalance(send: Money, balance: Money, fees?: SellFees | null): boolean {
+  const total = add(send, feeOn(send, fees ?? null));
+  return (fees === undefined ? total : add(total, sellReserve(fees)(send))).amount <= balance.amount;
 }
 
 /**
@@ -57,8 +58,8 @@ export function fitsBalance(send: Money, balance: Money, reserve?: Reserve): boo
  * stays within `limit` (the sell limit, in USDC) when one is known. Binary
  * search: the fee has a minimum and rounds up, so there is no closed form.
  */
-export function maxSend(balance: Money, limit?: Money | null, reserve?: Reserve): Money {
-  const fits = (c: bigint) => fitsBalance(fromMinor(c, balance.currency), balance, reserve);
+export function maxSend(balance: Money, limit?: Money | null, fees?: SellFees | null): Money {
+  const fits = (c: bigint) => fitsBalance(fromMinor(c, balance.currency), balance, fees);
   let low = 0n;
   let high = balance.amount > 0n ? balance.amount : 0n;
   while (low < high) {
@@ -72,8 +73,8 @@ export function maxSend(balance: Money, limit?: Money | null, reserve?: Reserve)
 }
 
 /** A share of the max send, rounded down to the cent so it always fits too. */
-export function shareOfMax(balance: Money, percent: number, limit?: Money | null, reserve?: Reserve): Money {
-  const max = maxSend(balance, limit, reserve);
+export function shareOfMax(balance: Money, percent: number, limit?: Money | null, fees?: SellFees | null): Money {
+  const max = maxSend(balance, limit, fees);
   return fromMinor((max.amount * BigInt(percent)) / 100n, balance.currency);
 }
 

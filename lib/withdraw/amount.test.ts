@@ -54,7 +54,7 @@ describe("maxSend", () => {
 });
 
 describe("sellReserve", () => {
-  const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeSell: 50_000n };
+  const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 50_000n, smallOrderFixedFeePay: 50_000n };
 
   it("holds back gas, plus the small-order fee at or under the threshold", () => {
     expect(sellReserve(fees)(usd(10))).toEqual(usd(0.07));
@@ -63,11 +63,10 @@ describe("sellReserve", () => {
   });
 
   it("leaves Max room for the fee, gas and small-order fee", () => {
-    const reserve = sellReserve(fees);
-    const max = maxSend(usd(5), null, reserve);
-    expect(fitsBalance(max, usd(5), reserve)).toBe(true);
-    // 4.83 + 0.10 fee + 0.07 = 5.00
-    expect(max).toEqual(usd(4.83));
+    const max = maxSend(usd(5), null, fees);
+    expect(fitsBalance(max, usd(5), fees)).toBe(true);
+    // 4.90 + 0.03 fee (no minimum: p2p.me bills its own) + 0.07 = 5.00
+    expect(max).toEqual(usd(4.9));
   });
 });
 
@@ -96,11 +95,11 @@ describe("toDraft", () => {
 });
 
 describe("maxBreakdown", () => {
-  const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeSell: 50_000n };
+  const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 50_000n, smallOrderFixedFeePay: 50_000n };
 
   it("splits what Max holds back into Ruma's fee, the network and p2p.me's small-order fee", () => {
     expect(maxBreakdown(usd(1.35), null, null)).toEqual({ fee: usd(0.1), network: usd(0.02), orderFee: usd(0) });
-    expect(maxBreakdown(usd(5), null, fees)).toEqual({ fee: usd(0.1), network: usd(0.02), orderFee: usd(0.05) });
+    expect(maxBreakdown(usd(20), null, fees)).toEqual({ fee: usd(0.1), network: usd(0.02), orderFee: usd(0) });
   });
 
   it("is null when the sell limit caps Max, since the parts would not add up to the balance", () => {
@@ -109,5 +108,15 @@ describe("maxBreakdown", () => {
 
   it("is null with nothing to send", () => {
     expect(maxBreakdown(usd(0.1), null, null)).toBeNull();
+  });
+});
+
+describe("Ruma's minimum on small sales", () => {
+  const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 50_000n, smallOrderFixedFeePay: 50_000n };
+
+  it("is waived when p2p.me bills its small-order fee, so Max holds back only the rate", () => {
+    // 4.90 + 0.03 fee (0.5%) + 0.02 gas + 0.05 p2p.me = 5.00
+    expect(maxBreakdown(usd(5), null, fees)).toEqual({ fee: usd(0.03), network: usd(0.02), orderFee: usd(0.05) });
+    expect(maxSend(usd(5), null, fees)).toEqual(usd(4.9));
   });
 });

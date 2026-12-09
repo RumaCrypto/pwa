@@ -51,8 +51,12 @@ export async function buyFeeDeps(): Promise<BuyFeeDeps | null> {
       const result = await serverOrders().getOrder({ orderId });
       if (result.isErr()) throw result.error;
       if (!result.value) return null;
-      const { type, status, user, usdcAmount } = result.value;
-      return { type, status, user, usdcAmount };
+      const { type, status, user, usdcAmount, currency } = result.value;
+      return { type, status, user, usdcAmount, currency };
+    },
+    async getFeeConfig(currency) {
+      const result = await serverOrders().getFeeConfig({ currency: currency as Parameters<ReturnType<typeof serverOrders>["getFeeConfig"]>[0]["currency"] });
+      return result.isOk() ? result.value : null;
     },
     verifySignature: ({ signature, ...auth }) => {
       const typed = buyFeeTypedData(auth);

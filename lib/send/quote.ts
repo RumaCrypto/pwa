@@ -1,4 +1,5 @@
-import { RAMP_FEE, rampFeeOn } from "@/lib/fees/ramp-fee";
+import type { FeeConfig } from "@p2pdotme/sdk/orders";
+import { RAMP_FEE, rampFeeOn, waivesMinimum } from "@/lib/fees/ramp-fee";
 import type { CurrencyCode } from "@/lib/money/currencies";
 import { add, convert, fromMinor, type Money } from "@/lib/money/money";
 
@@ -19,9 +20,9 @@ export interface Quote {
   feeOnChain?: boolean;
 }
 
-/** Ruma's fee on a sale through p2p.me. */
-export function feeOn(amount: Money): Money {
-  return rampFeeOn(amount, RAMP_FEE);
+/** Ruma's fee on a sale through p2p.me; `fees` (p2p.me's config) drops the minimum on small orders. */
+export function feeOn(amount: Money, fees: FeeConfig | null = null): Money {
+  return rampFeeOn(amount, RAMP_FEE, { waiveMinimum: waivesMinimum(amount, "sell", fees) });
 }
 
 /** `fee: "none"` for a plain USDC transfer to a Ruma contact, which is free. */
@@ -30,9 +31,9 @@ export function buildQuote(
   rate: number,
   to: CurrencyCode,
   at: Date = new Date(),
-  opts: { fee?: "ramp" | "none" } = {}
+  opts: { fee?: "ramp" | "none"; p2pFees?: FeeConfig | null } = {}
 ): Quote {
-  const fee = opts.fee === "none" ? fromMinor(0n, send.currency) : feeOn(send);
+  const fee = opts.fee === "none" ? fromMinor(0n, send.currency) : feeOn(send, opts.p2pFees);
 
   return {
     send,

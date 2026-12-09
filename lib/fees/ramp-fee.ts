@@ -1,4 +1,5 @@
 import { isAddress, type Address } from "viem";
+import type { FeeConfig } from "@p2pdotme/sdk/orders";
 import { FLAGS } from "@/lib/flags";
 import { parseAmount } from "@/lib/intents/quote";
 import { fromMinor, type Money } from "@/lib/money/money";
@@ -55,11 +56,28 @@ export const RAMP_FEE = readRampFee({
   pimlico: FLAGS.gasPimlico,
 });
 
-/** The fee on `amount` (in cents), rounded up to the cent, never under the minimum. */
-export function rampFeeOn(amount: Money, fee: RampFee = RAMP_FEE): Money {
+/**
+ * The fee on `amount` (in cents), rounded up to the cent, never under the
+ * minimum unless `waiveMinimum` (see waivesMinimum).
+ */
+export function rampFeeOn(amount: Money, fee: RampFee = RAMP_FEE, opts: { waiveMinimum?: boolean } = {}): Money {
   if (!fee.enabled || amount.amount <= 0n) return fromMinor(0n, amount.currency);
   const rated = (amount.amount * BigInt(fee.bps) + 9_999n) / 10_000n;
-  return fromMinor(rated > fee.minCents ? rated : fee.minCents, amount.currency);
+  const floor = opts.waiveMinimum ? 0n : fee.minCents;
+  return fromMinor(rated > floor ? rated : floor, amount.currency);
+}
+
+export type OrderKind = "buy" | "sell" | "pay";
+
+const FIXED_FEE = { buy: "smallOrderFixedFeeBuy", sell: "smallOrderFixedFeeSell", pay: "smallOrderFixedFeePay" } as const;
+
+/**
+ * Whether Ruma drops its minimum on an order: when p2p.me already bills its
+ * fixed small-order fee on it. Unread config (null) keeps the minimum.
+ */
+export function waivesMinimum(amount: Money, kind: OrderKind, fees: FeeConfig | null): boolean {
+  if (!fees || amount.amount <= 0n) return false;
+  return toUsdcUnits(amount) <= fees.smallOrderThreshold && fees[FIXED_FEE[kind]] > 0n;
 }
 
 /** Cents to USDC's 6-decimal units. */

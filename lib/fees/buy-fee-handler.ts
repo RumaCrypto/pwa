@@ -2,7 +2,8 @@ import type { Address, Hex } from "viem";
 import { fromMinor } from "@/lib/money/money";
 import { buyFeeProblem, parseSignedAuthorization, transferWithAuthorizationData, type SignedAuthorization } from "./buy-fee-authorization";
 import type { BuyFeeStore } from "./buy-fee-store";
-import { rampFeeOn, toUsdcUnits, type RampFee } from "./ramp-fee";
+import type { FeeConfig } from "@p2pdotme/sdk/orders";
+import { rampFeeOn, toUsdcUnits, waivesMinimum, type RampFee } from "./ramp-fee";
 
 /** The slice of a p2p.me order the handler reads (6-decimal amounts). */
 export interface BuyFeeOrder {
@@ -10,6 +11,8 @@ export interface BuyFeeOrder {
   status: "placed" | "accepted" | "paid" | "completed" | "cancelled";
   user: Address;
   usdcAmount: bigint;
+  /** p2p.me's currency code, e.g. "BRL". */
+  currency: string;
 }
 
 export interface BuyFeeDeps {
@@ -17,6 +20,8 @@ export interface BuyFeeDeps {
   fee: RampFee;
   /** Null when p2p.me does not know the order (yet). */
   getOrder(orderId: bigint): Promise<BuyFeeOrder | null>;
+  /** p2p.me's small-order fee config for a currency; null when unreadable. */
+  getFeeConfig(currency: string): Promise<FeeConfig | null>;
   /** EIP-712 check that accepts ERC-1271, so 7702-delegated wallets pass. */
   verifySignature(auth: SignedAuthorization): Promise<boolean>;
   ownsWallet(userId: string, address: Address): Promise<boolean>;
@@ -41,9 +46,10 @@ const MAX_REVERTS = 3;
 
 const orderIdOf = (raw: unknown): bigint | null => (typeof raw === "string" && /^\d{1,30}$/.test(raw) ? BigInt(raw) : null);
 
-/** The fee a buy order of `usdcAmount` (6 decimals) owes, in USDC units. */
-export function expectedBuyFee(usdcAmount: bigint, fee: RampFee): bigint {
-  return toUsdcUnits(rampFeeOn(fromMinor(usdcAmount / 10_000n, "USD"), fee));
+/** The fee a buy order of `usdcAmount` (6 decimals) owes, in USDC units; same rule as the client's quote. */
+export function expectedBuyFee(usdcAmount: bigint, fee: RampFee, fees: FeeConfig | null = null): bigint {
+  const usdc = fromMinor(usdcAmount / 10_000n, "USD");
+  return toUsdcUnits(rampFeeOn(usdc, fee, { waiveMinimum: waivesMinimum(usdc, "buy", fees) }));
 }
 
 /** Checks a buy order's signed fee authorization against the order on chain and saves it. */
@@ -63,7 +69,7 @@ export async function registerBuyFee(body: unknown, userId: string, deps: BuyFee
   const problem = buyFeeProblem(auth, {
     from: order.user,
     treasury: deps.fee.treasury,
-    value: expectedBuyFee(order.usdcAmount, deps.fee),
+    value: expectedBuyFee(order.usdcAmount, deps.fee, await deps.getFeeConfig(order.currency)),
     nowSeconds: deps.nowSeconds(),
   });
   if (problem) return fail(400, problem);

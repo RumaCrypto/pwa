@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 
@@ -14,7 +14,7 @@ import { typography } from "@/constants/typography";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useResidency } from "@/lib/settings/residency-context";
-import { countryName, formatLocalPayoutReference, localPayoutLabel, packLocalPayoutReference, sdkCurrencyForCountry } from "@/lib/contacts/contacts";
+import { countryName, formatLocalPayoutReference, localPayoutLabel, packLocalPayoutReference } from "@/lib/contacts/contacts";
 import { currencyForCountry } from "@/lib/money/currencies";
 import { useWithdraw } from "@/lib/withdraw/withdraw-context";
 import { useRate } from "@/lib/money/rates";
@@ -24,9 +24,8 @@ import { convert } from "@/lib/money/money";
 import { buildQuote } from "@/lib/send/quote";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { useLimits } from "@/lib/limits/limits-context";
-import { balanceToMoney, fitsBalance, maxBreakdown, maxSend, sellReserve, shareOfMax, toDraft } from "@/lib/withdraw/amount";
-import { getP2pOrders } from "@/lib/send/p2p-orders";
-import type { FeeConfig } from "@p2pdotme/sdk/orders";
+import { balanceToMoney, fitsBalance, maxBreakdown, maxSend, shareOfMax, toDraft } from "@/lib/withdraw/amount";
+import { useP2pFees } from "@/lib/fees/use-p2p-fees";
 import { usePrivy } from "@privy-io/react-auth";
 
 /** Shares of the most the user can send once the fee is counted; 100 is "Max". */
@@ -49,14 +48,8 @@ export default function WithdrawAmountStep() {
 
   const hasDetails = Object.keys(details).length > 0;
 
-  // p2p.me's small-order fee, held back by Max; without it only the gas is.
-  const [fees, setFees] = useState<FeeConfig | null>(null);
-  useEffect(() => {
-    if (!country) return;
-    getP2pOrders()
-      .getFeeConfig({ currency: sdkCurrencyForCountry(country) })
-      .match(setFees, () => setFees(null));
-  }, [country]);
+  // p2p.me's small-order fee, held back by Max; when it applies Ruma drops its minimum.
+  const fees = useP2pFees(country);
 
   useEffect(() => {
     // Details live in memory only for the session's flow; a reload restarts at step one.
@@ -69,12 +62,11 @@ export default function WithdrawAmountStep() {
   const receive = rate !== null ? convert(send, rate, target) : null;
   const available = balance !== null ? balanceToMoney(balance) : null;
   // The fee leaves the balance too, so the check is on the total, not just the send.
-  const reserve = sellReserve(fees);
-  const overBalance = available !== null && !fitsBalance(send, available, reserve);
+  const overBalance = available !== null && !fitsBalance(send, available, fees);
   // The limit caps the USDC sold, not the fiat paid out. Unknown until read; the contract stays the final word.
   const sellLimit = limits ? limits.sell : null;
   // What can actually go out: the balance after the fee, capped at the sell limit.
-  const max = available !== null ? maxSend(available, sellLimit, reserve) : null;
+  const max = available !== null ? maxSend(available, sellLimit, fees) : null;
   // Why Available is under the balance; the network part is a ceiling, charged only as used.
   const held = available !== null ? maxBreakdown(available, sellLimit, fees) : null;
   const canUseShares = max !== null && max.amount > 0n;
@@ -87,7 +79,7 @@ export default function WithdrawAmountStep() {
 
   const handleContinue = () => {
     if (rate === null) return;
-    setQuote(buildQuote(send, rate, target));
+    setQuote(buildQuote(send, rate, target, new Date(), { p2pFees: fees }));
     router.push("/withdraw/bank/review");
   };
 
@@ -138,7 +130,7 @@ export default function WithdrawAmountStep() {
           </p>
           <div className="flex shrink-0 gap-1">
             {SHARES.map((percent) => {
-              const share = available ? shareOfMax(available, percent, sellLimit, reserve) : null;
+              const share = available ? shareOfMax(available, percent, sellLimit, fees) : null;
               const active = draft !== "" && share !== null && share.amount === send.amount;
               return (
                 <button
