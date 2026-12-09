@@ -21,8 +21,8 @@ export type VerificationMethod = (typeof VERIFICATION_METHODS)[number];
 
 export const METHOD_COUNTRIES: Partial<Record<VerificationMethod, string>> = { aadhaar: "IN", bvn: "NG" };
 
-/** Only liveness is wired up; the rest show as coming soon. */
-export const ENABLED_METHODS: ReadonlySet<VerificationMethod> = new Set(["liveness"]);
+/** Liveness and social accounts are wired up; the rest show as coming soon. */
+export const ENABLED_METHODS: ReadonlySet<VerificationMethod> = new Set(["liveness", "social"]);
 
 /**
  * The SDK's zkkyc module only prepares writes, so the per-method views are
@@ -44,6 +44,11 @@ const verifiedViewsAbi = (["livenessVerified", "kycVerified", "bvnVerified"] as 
       outputs: [{ name: "", type: "bool" }],
     }) as const
 );
+
+/** Social proofs are minted server-side, so only the contract address is needed here. */
+export function isSocialConfigured(): boolean {
+  return Boolean(REPUTATION_MANAGER);
+}
 
 export function isLivenessConfigured(): boolean {
   return Boolean(REPUTATION_MANAGER && LIVENESS_PROXY_URL);

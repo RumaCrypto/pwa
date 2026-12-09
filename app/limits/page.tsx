@@ -26,6 +26,7 @@ import {
   VERIFICATION_METHODS,
   completeLiveness,
   isLivenessConfigured,
+  isSocialConfigured,
   readVerifiedMethods,
   startLiveness,
   type VerificationMethod,
@@ -166,7 +167,10 @@ export default function LimitsScreen() {
       <Card divided>
         {methods.map((method) => {
           const done = verified[method] === true;
-          const enabled = ENABLED_METHODS.has(method) && (method !== "liveness" || isLivenessConfigured());
+          const enabled =
+            ENABLED_METHODS.has(method) &&
+            (method !== "liveness" || isLivenessConfigured()) &&
+            (method !== "social" || isSocialConfigured());
           const busy = method === "liveness" && phase !== "idle";
           const Icon = METHOD_ICONS[method];
 
@@ -192,7 +196,13 @@ export default function LimitsScreen() {
                   </Badge>
                 )
               }
-              onClick={enabled && !done && !busy && address ? verifyLiveness : undefined}
+              onClick={
+                !enabled || done || busy || !address
+                  ? undefined
+                  : method === "social"
+                    ? () => router.push("/limits/social")
+                    : verifyLiveness
+              }
             />
           );
         })}
