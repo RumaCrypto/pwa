@@ -891,7 +891,7 @@
   "help.faq.q6": "¿Qué pasa si envío o retiro por billeteras por otra red?",
   "help.faq.a6": "Esta característica es para usuarios avanzados. Tus dólares digitales están en Base. Si ya usas billeteras sólo envía y retira a través de esta red o corres el riesgo de perderlos.",
   "help.contact.title": "¿Sigues atascado?",
-  "withdrawFlow.details.title": "¿Dónde te pagamos?",
+  "withdrawFlow.details.title": "¿A dónde te enviamos?",
   "withdrawFlow.details.subtitle": "Tus datos de {method} en {country}. Se guardan en tu dispositivo para siguientes retiros.",
   "withdrawFlow.details.savedNote": "Se guardan solo en este dispositivo. Revísalos bien: un dato incorrecto envía el dinero al lugar equivocado.",
   "withdrawFlow.details.noMethod": "Retirar a un método de pago local aún no está disponible para tu país.",
@@ -1083,5 +1083,13 @@
   "intents.own.belowMin.from": "Es menos del mínimo para convertir (desde ~USD {min}). Si envías más {symbol}, se suma.",
   "intents.own.banner.belowMin": "Menos del mínimo para convertir",
   "intents.own.history.belowMin": "Menos del mínimo",
-  "intents.own.belowMin.arrived": "Llegó {amount} {symbol}"
+  "intents.own.belowMin.arrived": "Llegó {amount} {symbol}",
+  "payoutForm.error.required": "Completa este dato",
+  "payoutForm.error.invalid": "Revisa este dato. Ejemplo: {example}",
+  "payoutForm.error.invalidNoExample": "Revisa este dato",
+  "payoutForm.group.label": "¿Cómo recibes?",
+  "payoutForm.group.note": "Solo llenas una opción.",
+  "payoutForm.other": "Otro",
+  "payoutForm.otherPlaceholder": "Escribe el nombre",
+  "payoutForm.search": "Buscar"
 }

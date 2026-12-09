@@ -891,7 +891,7 @@
   "help.faq.q6": "E se eu mandar por outra rede?",
   "help.faq.a6": "Este recurso é para usuários avançados. Seus dólares digitais estão na Base. Se você já utiliza carteiras, envie e saque apenas por meio desta rede; caso contrário, corre o risco de perdê-los.",
   "help.contact.title": "Ainda travado?",
-  "withdrawFlow.details.title": "Onde pagamos você?",
+  "withdrawFlow.details.title": "Para onde enviamos?",
   "withdrawFlow.details.subtitle": "Seus dados de {method} em {country}. Guardado na seu dispositivo para a próxima vez.",
   "withdrawFlow.details.savedNote": "Salvos apenas neste dispositivo. Confira bem: um dado errado envia o dinheiro para o lugar errado.",
   "withdrawFlow.details.noMethod": "Sacar para um método de pagamento local ainda não está disponível no seu país.",
@@ -1083,5 +1083,13 @@
   "intents.own.belowMin.from": "É menos que o mínimo para converter (a partir de ~USD {min}). Se você enviar mais {symbol}, soma.",
   "intents.own.banner.belowMin": "Menos que o mínimo para converter",
   "intents.own.history.belowMin": "Abaixo do mínimo",
-  "intents.own.belowMin.arrived": "Chegou {amount} {symbol}"
+  "intents.own.belowMin.arrived": "Chegou {amount} {symbol}",
+  "payoutForm.error.required": "Preencha este dado",
+  "payoutForm.error.invalid": "Confira este dado. Exemplo: {example}",
+  "payoutForm.error.invalidNoExample": "Confira este dado",
+  "payoutForm.group.label": "Como você recebe?",
+  "payoutForm.group.note": "Preencha só uma opção.",
+  "payoutForm.other": "Outro",
+  "payoutForm.otherPlaceholder": "Digite o nome",
+  "payoutForm.search": "Buscar"
 }

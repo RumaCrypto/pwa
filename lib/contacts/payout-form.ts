@@ -1,6 +1,7 @@
 import type { PaymentIdFieldConfig } from "@p2pdotme/sdk/country";
+import type { Translate } from "@/lib/i18n/i18n-context";
 import type { Language } from "@/lib/i18n/languages";
-import { localPayoutFieldLabel } from "./contacts";
+import { localPayoutFieldLabel, localPayoutFieldPlaceholder } from "./contacts";
 import { PAYOUT_CONFIG, fieldConfig } from "./payout-config";
 
 /** Keyboard and autofill hints for one payout field. */
@@ -86,4 +87,59 @@ export function valuesToSend(
       return [field.key, stripFormat(values[field.key] ?? "", fieldConfig(country, field.key).format).trim()];
     }),
   );
+}
+
+/** Groups digits in `blocks` with spaces; anything past the last block stays in it. */
+export function formatForDisplay(raw: string, blocks?: readonly number[]): string {
+  if (!blocks?.length) return raw;
+  const compact = raw.replace(/\s+/g, "");
+  const parts: string[] = [];
+  let at = 0;
+  for (const size of blocks) {
+    if (at >= compact.length) break;
+    parts.push(compact.slice(at, at + size));
+    at += size;
+  }
+  if (at < compact.length) parts[parts.length - 1] += compact.slice(at);
+  return parts.join(" ");
+}
+
+// The SDK ships some placeholders as unfilled constants (PERU_CCI_PLACEHOLDER).
+const PLACEHOLDER_CONSTANT = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/;
+
+function isMissing(country: string, field: PaymentIdFieldConfig, value: string): boolean {
+  return stripFormat(value, fieldConfig(country, field.key).format).trim() === "";
+}
+
+function isInvalid(country: string, field: PaymentIdFieldConfig, value: string): boolean {
+  return !field.validate(stripFormat(value, fieldConfig(country, field.key).format).trim());
+}
+
+/** The message for a shown field, or null when it's fine. A shown field is always needed: groups hide the rest. */
+export function checkField(country: string, field: PaymentIdFieldConfig, value: string, language: Language, t: Translate): string | null {
+  if (isMissing(country, field, value)) return t("payoutForm.error.required");
+  if (!isInvalid(country, field, value)) return null;
+  const own = fieldConfig(country, field.key).error?.[language];
+  if (own) return own;
+  const example = localPayoutFieldPlaceholder(country, field, language).trim();
+  return example && !PLACEHOLDER_CONSTANT.test(example)
+    ? t("payoutForm.error.invalid", { example })
+    : t("payoutForm.error.invalidNoExample");
+}
+
+/** Keys of the shown fields that fail, in order. */
+export function checkAll(
+  country: string,
+  fields: readonly PaymentIdFieldConfig[],
+  values: Record<string, string>,
+  groupId: string | null,
+): string[] {
+  const chosen = groupId === null ? null : new Set(groupId.split("+"));
+  return fields
+    .filter((field) => !chosen || chosen.has(field.key))
+    .filter((field) => {
+      const value = values[field.key] ?? "";
+      return isMissing(country, field, value) || isInvalid(country, field, value);
+    })
+    .map((field) => field.key);
 }

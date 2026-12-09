@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { PAYMENT_ID_FIELDS } from "@p2pdotme/sdk/country";
 import { localPayoutFields, validateLocalPayoutFields } from "./contacts";
-import { fieldInput, groupLabel, initialGroup, payoutGroups, valuesToSend } from "./payout-form";
+import type { Translate } from "@/lib/i18n/i18n-context";
+import { checkAll, checkField, fieldInput, formatForDisplay, groupLabel, initialGroup, payoutGroups, stripFormat, valuesToSend } from "./payout-form";
 
 const fields = (country: string) => localPayoutFields(country);
 
@@ -64,5 +65,52 @@ describe("valuesToSend", () => {
       "account-type": "Ahorros",
       cedula: "1710034065",
     });
+  });
+});
+
+describe("checkField", () => {
+  const t: Translate = (key, values) => `${key}${values ? JSON.stringify(values) : ""}`;
+  const pe = fields("PE");
+  const ec = fields("EC");
+  const f = (list: typeof pe, key: string) => list.find((field) => field.key === key)!;
+
+  it("asks for a missing required field", () => {
+    expect(checkField("EC", f(ec, "cedula"), "  ", "es", t)).toBe("payoutForm.error.required");
+  });
+
+  it("uses the country's own error when configured", () => {
+    expect(checkField("EC", f(ec, "cedula"), "171003", "es", t)).toBe("La cédula tiene 10 dígitos y el RUC 13.");
+  });
+
+  it("falls back to a generic error with the placeholder as example", () => {
+    expect(checkField("EC", f(ec, "account-number"), "12", "es", t)).toBe('payoutForm.error.invalid{"example":"2100123456"}');
+  });
+
+  it("never shows the SDK's placeholder constants as an example", () => {
+    const field = { ...f(pe, "cci"), placeholder: "PERU_CCI_PLACEHOLDER" };
+    expect(checkField("XX", field, "1", "es", t)).toBe("payoutForm.error.invalidNoExample");
+  });
+
+  it("validates a formatted value without its spaces", () => {
+    expect(checkField("PE", f(pe, "cci"), "0021 2345 6789 0123 4567", "es", t)).toBeNull();
+  });
+});
+
+describe("format", () => {
+  it("formats and strips blocks", () => {
+    expect(formatForDisplay("00212345678901234567", [4, 4, 4, 4, 4])).toBe("0021 2345 6789 0123 4567");
+    expect(formatForDisplay("0021 2345 67", [4, 4, 4, 4, 4])).toBe("0021 2345 67");
+    expect(formatForDisplay("juan perez")).toBe("juan perez");
+    expect(stripFormat("0021 2345 6789 0123 4567", [4, 4, 4, 4, 4])).toBe("00212345678901234567");
+    expect(stripFormat("juan perez")).toBe("juan perez");
+  });
+});
+
+describe("checkAll", () => {
+  it("marks every failing field in the chosen group only", () => {
+    const pe = fields("PE");
+    const ec = fields("EC");
+    expect(checkAll("PE", pe, { phone: "", cci: "bad" }, "phone")).toEqual(["phone"]);
+    expect(checkAll("EC", ec, {}, null)).toEqual(ec.map((field) => field.key));
   });
 });
