@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import clsx from "clsx";
 
 import { Sheet } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { PayoutFieldsForm, type PayoutFieldsFormHandle } from "./payout-fields-form";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
@@ -14,9 +15,6 @@ import {
   COUNTRIES,
   countryName,
   isValidRumaAddress,
-  localPayoutFieldLabel,
-  localPayoutFieldPlaceholder,
-  localPayoutFields,
   localPayoutLabel,
   packLocalPayoutReference,
   payoutKindsFor,
@@ -41,9 +39,9 @@ export function AddContactSheet({ open, onClose, onAdded }: AddContactSheetProps
   const [reference, setReference] = useState("");
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const form = useRef<PayoutFieldsFormHandle>(null);
 
   const kinds = payoutKindsFor(country);
-  const fields = localPayoutFields(country);
 
   const reset = () => {
     setName("");
@@ -63,17 +61,16 @@ export function AddContactSheet({ open, onClose, onAdded }: AddContactSheetProps
     setFieldValues({});
   };
 
-  const setFieldValue = (key: string, value: string) =>
-    setFieldValues((current) => ({ ...current, [key]: value }));
-
   const handleSave = () => {
     if (!name.trim()) return setError(t("contacts.add.nameRequired"));
 
     let payoutReference: string;
     if (kind === "local") {
-      const validationError = validateLocalPayoutFields(country, fieldValues);
+      const sent = form.current?.submit();
+      if (!sent) return;
+      const validationError = validateLocalPayoutFields(country, sent);
       if (validationError) return setError(validationError);
-      payoutReference = packLocalPayoutReference(country, fieldValues);
+      payoutReference = packLocalPayoutReference(country, sent);
     } else {
       if (!reference.trim()) return setError(t("contacts.add.referenceRequired"));
       if (kind === "ruma" && !isValidRumaAddress(reference)) return setError(t("contacts.add.invalidAddress"));
@@ -135,15 +132,17 @@ export function AddContactSheet({ open, onClose, onAdded }: AddContactSheetProps
       </Field>
 
       {kind === "local" ? (
-        fields.map((field) => (
-          <Field key={field.key} label={localPayoutFieldLabel(country, field, language)}>
-            <Input
-              value={fieldValues[field.key] ?? ""}
-              onChange={(event) => setFieldValue(field.key, event.target.value)}
-              placeholder={localPayoutFieldPlaceholder(country, field, language)}
-            />
-          </Field>
-        ))
+        <PayoutFieldsForm
+          key={country}
+          ref={form}
+          country={country}
+          owner="contact"
+          values={fieldValues}
+          onChange={(next) => {
+            setError(null);
+            setFieldValues(next);
+          }}
+        />
       ) : (
         <Field
           label={kind === "ruma" ? t("contacts.add.address") : t("contacts.add.reference")}

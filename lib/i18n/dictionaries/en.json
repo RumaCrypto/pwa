@@ -1091,5 +1091,6 @@
   "payoutForm.group.note": "Fill in just one option.",
   "payoutForm.other": "Other",
   "payoutForm.otherPlaceholder": "Type the name",
-  "payoutForm.search": "Search"
+  "payoutForm.search": "Search",
+  "payoutForm.group.labelContact": "Which one do they use?"
 }

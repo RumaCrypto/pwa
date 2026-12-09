@@ -33,11 +33,13 @@ interface PayoutFieldsFormProps {
   country: string;
   values: Record<string, string>;
   onChange: (values: Record<string, string>) => void;
+  /** Whose details these are: words the group selector to the user or to a contact. */
+  owner?: "self" | "contact";
 }
 
 /** The p2p.me payout fields for `country`, each with its own control, keyboard and check. */
 export const PayoutFieldsForm = forwardRef<PayoutFieldsFormHandle, PayoutFieldsFormProps>(function PayoutFieldsForm(
-  { country, values, onChange },
+  { country, values, onChange, owner = "self" },
   ref,
 ) {
   const { t, language } = useI18n();
@@ -49,6 +51,7 @@ export const PayoutFieldsForm = forwardRef<PayoutFieldsFormHandle, PayoutFieldsF
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const focusables = useRef(new Map<string, HTMLElement | null>());
 
+  const groupTitle = t(owner === "contact" ? "payoutForm.group.labelContact" : "payoutForm.group.label");
   const shown = groupId === null ? fields : fields.filter((field) => groupId.split("+").includes(field.key));
 
   const check = (key: string, value = values[key] ?? "") => {
@@ -92,10 +95,10 @@ export const PayoutFieldsForm = forwardRef<PayoutFieldsFormHandle, PayoutFieldsF
       {groups.length > 0 && groupId !== null && (
         <div className="mb-5">
           <p style={typography.label3} className="mb-2">
-            {t("payoutForm.group.label")}
+            {groupTitle}
           </p>
           <Segmented
-            ariaLabel={t("payoutForm.group.label")}
+            ariaLabel={groupTitle}
             value={groupId}
             onChange={(next) => {
               setGroupId(next);

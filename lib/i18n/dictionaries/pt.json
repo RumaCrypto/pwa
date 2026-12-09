@@ -1091,5 +1091,6 @@
   "payoutForm.group.note": "Preencha só uma opção.",
   "payoutForm.other": "Outro",
   "payoutForm.otherPlaceholder": "Digite o nome",
-  "payoutForm.search": "Buscar"
+  "payoutForm.search": "Buscar",
+  "payoutForm.group.labelContact": "Por onde a pessoa recebe?"
 }
