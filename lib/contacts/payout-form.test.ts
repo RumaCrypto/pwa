@@ -114,3 +114,14 @@ describe("checkAll", () => {
     expect(checkAll("EC", ec, {}, null)).toEqual(ec.map((field) => field.key));
   });
 });
+
+describe("checkField copy for described placeholders", () => {
+  const t: Translate = (key, values) => `${key}${values ? JSON.stringify(values) : ""}`;
+  const f = (country: string, key: string) => fields(country).find((field) => field.key === key)!;
+
+  it("gives fields whose placeholder is a description their own error", () => {
+    expect(checkField("PE", f("PE", "cci"), "123", "es", t)).toBe("El CCI tiene 20 dígitos.");
+    expect(checkField("BO", f("BO", "account"), "12", "es", t)).toBe("El número de cuenta tiene de 8 a 20 dígitos.");
+    expect(checkField("BR", f("BR", "pix"), "x", "es", t)).not.toContain("payoutForm.error.invalid");
+  });
+});

@@ -17,7 +17,8 @@ interface SelectFieldProps {
   searchPlaceholder: string;
   placeholder?: string;
   onChange: (value: string) => void;
-  onBlur?: () => void;
+  /** Gets the value just set: the prop has not caught up yet when a pick calls it. */
+  onBlur?: (value: string) => void;
   invalid?: boolean;
   valid?: boolean;
 }
@@ -46,7 +47,7 @@ export const SelectField = forwardRef<HTMLButtonElement, SelectFieldProps>(funct
     } else {
       setOther(false);
       onChange(choice);
-      onBlur?.();
+      onBlur?.(choice);
     }
   };
 
@@ -74,7 +75,7 @@ export const SelectField = forwardRef<HTMLButtonElement, SelectFieldProps>(funct
           value={value}
           autoFocus={other && value === ""}
           onChange={(event) => onChange(event.target.value)}
-          onBlur={onBlur}
+          onBlur={(event) => onBlur?.(event.target.value)}
           placeholder={otherPlaceholder}
         />
       )}

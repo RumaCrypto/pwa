@@ -82,6 +82,11 @@ export const PAYOUT_CONFIG: Record<string, CountryPayoutConfig> = {
           es: "Clave Pix, correo, teléfono o código",
           pt: "Chave Pix, e-mail, telefone ou código",
         },
+        error: {
+          en: "Check the Pix key: an email, phone, CPF, or random key.",
+          es: "Revisa la clave Pix: un correo, teléfono, CPF o clave aleatoria.",
+          pt: "Confira a chave Pix: e-mail, telefone, CPF ou chave aleatória.",
+        },
       },
     },
   },
@@ -121,6 +126,11 @@ export const PAYOUT_CONFIG: Record<string, CountryPayoutConfig> = {
           en: "8–20 digit account number",
           es: "Número de cuenta (8 a 20 dígitos)",
           pt: "Número da conta (8 a 20 dígitos)",
+        },
+        error: {
+          en: "The account number has 8 to 20 digits.",
+          es: "El número de cuenta tiene de 8 a 20 dígitos.",
+          pt: "O número da conta tem de 8 a 20 dígitos.",
         },
       },
     },
@@ -185,6 +195,7 @@ export const PAYOUT_CONFIG: Record<string, CountryPayoutConfig> = {
       cci: {
         label: same("CCI"),
         placeholder: { en: "20-digit CCI", es: "CCI de 20 dígitos", pt: "CCI de 20 dígitos" },
+        error: { en: "The CCI has 20 digits.", es: "El CCI tiene 20 dígitos.", pt: "O CCI tem 20 dígitos." },
         format: [4, 4, 4, 4, 4],
       },
     },

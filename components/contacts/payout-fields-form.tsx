@@ -149,6 +149,8 @@ function PayoutField({ country, field, value, error, valid, onChange, onBlur, re
   const allowOther = config.allowOther ?? false;
   const fitsButtons = options.length > 0 && options.length <= 3 && !allowOther && (value === "" || options.some((option) => option.value === value));
   const input = fieldInput(country, field.key);
+  // Blocks only while not editing: reformatting under the cursor makes it jump.
+  const [editing, setEditing] = useState(false);
 
   let control: React.ReactNode;
   if (fitsButtons) {
@@ -178,7 +180,7 @@ function PayoutField({ country, field, value, error, valid, onChange, onBlur, re
         searchPlaceholder={t("payoutForm.search")}
         placeholder={placeholder}
         onChange={onChange}
-        onBlur={() => onBlur(value)}
+        onBlur={onBlur}
         invalid={error !== null}
         valid={valid}
       />
@@ -187,9 +189,13 @@ function PayoutField({ country, field, value, error, valid, onChange, onBlur, re
     control = (
       <Input
         ref={register}
-        value={formatForDisplay(value, config.format)}
+        value={editing ? value : formatForDisplay(value, config.format)}
         onChange={(event) => onChange(event.target.value)}
-        onBlur={(event) => onBlur(event.target.value)}
+        onFocus={() => setEditing(true)}
+        onBlur={(event) => {
+          setEditing(false);
+          onBlur(event.target.value);
+        }}
         placeholder={placeholder}
         inputMode={input.inputMode}
         type={input.inputMode === "tel" ? "tel" : input.inputMode === "email" ? "email" : "text"}
