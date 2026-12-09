@@ -7,8 +7,8 @@ const usd = (cents: bigint) => fromMinor(cents, "USD");
 const on = readRampFee({ enabled: "true", treasury: T, pimlico: true });
 
 describe("readRampFee", () => {
-  it("defaults to 0.5% with a $0.10 minimum once enabled", () => {
-    expect(on).toEqual({ enabled: true, bps: 50, minCents: 10n, treasury: T });
+  it("defaults to 0.25% with a $0.10 minimum once enabled", () => {
+    expect(on).toEqual({ enabled: true, bps: 25, minCents: 10n, treasury: T });
   });
 
   it("reads the rate and minimum", () => {
@@ -40,9 +40,9 @@ describe("readRampFee", () => {
 
 describe("rampFeeOn", () => {
   it("charges the rate, rounded up to the cent, never under the minimum", () => {
-    expect(rampFeeOn(usd(10000n), on).amount).toBe(50n);
+    expect(rampFeeOn(usd(10000n), on).amount).toBe(25n);
     expect(rampFeeOn(usd(1000n), on).amount).toBe(10n);
-    expect(rampFeeOn(usd(2001n), on).amount).toBe(11n);
+    expect(rampFeeOn(usd(4001n), on).amount).toBe(11n);
     expect(rampFeeOn(usd(10000n), on).currency).toBe("USD");
   });
 

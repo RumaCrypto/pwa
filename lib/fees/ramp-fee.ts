@@ -7,12 +7,12 @@ import { fromMinor, type Money } from "@/lib/money/money";
 const MAX_BPS = 200;
 /** $5, in cents. */
 const MAX_MIN_CENTS = 500n;
-const DEFAULT_BPS = 50;
+const DEFAULT_BPS = 25;
 const DEFAULT_MIN_USD = "0.10";
 
 export interface RampFee {
   enabled: boolean;
-  /** Basis points: 50 = 0.5%. */
+  /** Basis points: 25 = 0.25%. */
   bps: number;
   minCents: bigint;
   treasury: Address | null;

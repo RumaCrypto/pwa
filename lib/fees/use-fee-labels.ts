@@ -8,7 +8,7 @@ import { useMoney } from "@/lib/money/money-context";
 import { fromMinor } from "@/lib/money/money";
 
 export interface FeeLabels {
-  /** Ruma's fee through p2p.me: "0,5%", or "Gratis" when off. */
+  /** Ruma's fee through p2p.me: "0,25%", or "Gratis" when off. */
   ramp: string;
   /** Its minimum, "$0,10"; null when off. */
   rampMin: string | null;
