@@ -1,26 +1,31 @@
 import { CURRENCIES } from "@/lib/money/currencies";
 import { add, fromMinor, type Money } from "@/lib/money/money";
 import { ORDER_GAS_RESERVE } from "@/lib/send/approval";
-import { feeOn } from "@/lib/send/quote";
-import { RAMP_FEE, rampFeeOn } from "@/lib/fees/ramp-fee";
+import { RAMP_FEE, rampFeeOn, waivesMinimum } from "@/lib/fees/ramp-fee";
 import type { FeeConfig } from "@p2pdotme/sdk/orders";
 
 const TO_SDK_SCALE = 10_000n;
 
 type SellFees = FeeConfig;
+/** A sale to a bank (sell) or a QR payment (pay); p2p.me bills each its own small-order fee. */
+export type PullKind = "sell" | "pay";
+
+/** Ruma's fee, without the minimum when p2p.me bills its small-order fee. */
+const feeOn = (send: Money, fees: SellFees | null, kind: PullKind) =>
+  rampFeeOn(send, RAMP_FEE, { waiveMinimum: waivesMinimum(send, kind, fees) });
 
 /** USDC units to cents, rounded up. */
 const toCents = (units: bigint, currency: Money["currency"]) => fromMinor((units + TO_SDK_SCALE - 1n) / TO_SDK_SCALE, currency);
 
-/** p2p.me's small-order fee on a sale, at or under its threshold. */
-function orderFeeOn(send: Money, fees: SellFees | null): Money {
-  const applies = fees && send.amount * TO_SDK_SCALE <= fees.smallOrderThreshold;
-  return toCents(applies ? fees.smallOrderFixedFeeSell : 0n, send.currency);
+/** p2p.me's small-order fee on a sale or payment, at or under its threshold. */
+export function orderFeeOn(send: Money, fees: SellFees | null, kind: PullKind = "sell"): Money {
+  const applies = fees && send.amount > 0n && send.amount * TO_SDK_SCALE <= fees.smallOrderThreshold;
+  return toCents(applies ? (kind === "pay" ? fees.smallOrderFixedFeePay : fees.smallOrderFixedFeeSell) : 0n, send.currency);
 }
 
 /** The gas of placing, plus p2p.me's small-order fee when it applies; fees null when unread. */
-export function sellReserve(fees: SellFees | null): (send: Money) => Money {
-  return (send) => add(toCents(ORDER_GAS_RESERVE, send.currency), orderFeeOn(send, fees));
+export function sellReserve(fees: SellFees | null, kind: PullKind = "sell"): (send: Money) => Money {
+  return (send) => add(toCents(ORDER_GAS_RESERVE, send.currency), orderFeeOn(send, fees, kind));
 }
 
 /**
@@ -28,10 +33,10 @@ export function sellReserve(fees: SellFees | null): (send: Money) => Money {
  * network (a ceiling, not a charge), p2p.me's small-order fee, and the total
  * that leaves the balance.
  */
-export function sendCosts(send: Money, fees: SellFees | null) {
-  const fee = feeOn(send, fees);
+export function sendCosts(send: Money, fees: SellFees | null, kind: PullKind = "sell") {
+  const fee = feeOn(send, fees, kind);
   const network = toCents(ORDER_GAS_RESERVE, send.currency);
-  const orderFee = orderFeeOn(send, fees);
+  const orderFee = orderFeeOn(send, fees, kind);
   const atMinimum = fee.amount > rampFeeOn(send, RAMP_FEE, { waiveMinimum: true }).amount;
   return { fee, atMinimum, network, orderFee, total: add(add(add(send, fee), network), orderFee) };
 }
@@ -51,9 +56,9 @@ export function balanceToMoney(balance: string): Money {
  * config, null when unread) the gas and small-order fee count too, and the
  * fee follows the sale's own rule.
  */
-export function fitsBalance(send: Money, balance: Money, fees?: SellFees | null): boolean {
-  const total = add(send, feeOn(send, fees ?? null));
-  return (fees === undefined ? total : add(total, sellReserve(fees)(send))).amount <= balance.amount;
+export function fitsBalance(send: Money, balance: Money, fees?: SellFees | null, kind: PullKind = "sell"): boolean {
+  const total = add(send, feeOn(send, fees ?? null, kind));
+  return (fees === undefined ? total : add(total, sellReserve(fees, kind)(send))).amount <= balance.amount;
 }
 
 /**
@@ -61,8 +66,8 @@ export function fitsBalance(send: Money, balance: Money, fees?: SellFees | null)
  * stays within `limit` (the sell limit, in USDC) when one is known. Binary
  * search: the fee has a minimum and rounds up, so there is no closed form.
  */
-export function maxSend(balance: Money, limit?: Money | null, fees?: SellFees | null): Money {
-  const fits = (c: bigint) => fitsBalance(fromMinor(c, balance.currency), balance, fees);
+export function maxSend(balance: Money, limit?: Money | null, fees?: SellFees | null, kind: PullKind = "sell"): Money {
+  const fits = (c: bigint) => fitsBalance(fromMinor(c, balance.currency), balance, fees, kind);
   let low = 0n;
   let high = balance.amount > 0n ? balance.amount : 0n;
   while (low < high) {

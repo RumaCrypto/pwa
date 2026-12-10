@@ -6,6 +6,7 @@ import { sdkCurrencyForCountry } from "@/lib/contacts/contacts";
 import type { FeeConfig } from "@p2pdotme/sdk/orders";
 import { RAMP_FEE, rampFeeOn, waivesMinimum } from "@/lib/fees/ramp-fee";
 import { add, convert, type Money } from "@/lib/money/money";
+import { orderFeeOn } from "@/lib/withdraw/amount";
 
 export interface PayQuote {
   /** What the business is asking for, in its local currency. */
@@ -13,7 +14,9 @@ export interface PayQuote {
   /** USDC debited to cover it, before the fee — mirrors `send.total`'s role but in reverse. */
   usdc: Money;
   fee: Money;
-  /** What actually leaves the balance: usdc plus fee. */
+  /** p2p.me's small-order fee; absent on orders stored before it was shown. */
+  orderFee?: Money;
+  /** What actually leaves the balance: usdc, fee and p2p.me's fee. */
   total: Money;
   /** 1 USDC = `rate` units of `local.currency`, locked in at order placement. */
   rate: number;
@@ -40,12 +43,14 @@ export function payCurrencyForCountry(country: string): SupportedCurrency {
 export function buildPayQuote(local: Money, rate: number, country: string, p2pFees: FeeConfig | null = null): PayQuote {
   const usdc = convert(local, 1 / rate, "USD");
   const fee = rampFeeOn(usdc, RAMP_FEE, { waiveMinimum: waivesMinimum(usdc, "pay", p2pFees) });
+  const orderFee = orderFeeOn(usdc, p2pFees, "pay");
 
   return {
     local,
     usdc,
     fee,
-    total: add(usdc, fee),
+    orderFee,
+    total: add(add(usdc, fee), orderFee),
     rate,
     country,
     feeOnChain: true,

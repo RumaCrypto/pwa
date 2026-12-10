@@ -29,4 +29,15 @@ describe("buildPayQuote", () => {
     // R$1080 is 200 USDC; 0.5% of it is 1.
     expect(buildPayQuote(fromNumber(1080, "BRL"), 5.4, "BR").fee).toEqual(fromNumber(1, "USD"));
   });
+
+  it("counts p2p.me's small-order pay fee in the total, and drops Ruma's minimum", () => {
+    const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 50_000n, smallOrderFixedFeePay: 70_000n };
+    // R$27 is 5 USDC: 0.5% = 0.03, plus p2p.me's 0.07.
+    const quote = buildPayQuote(fromNumber(27, "BRL"), 5.4, "BR", fees);
+    expect(quote.fee).toEqual(fromNumber(0.03, "USD"));
+    expect(quote.orderFee).toEqual(fromNumber(0.07, "USD"));
+    expect(quote.total).toEqual(fromNumber(5.1, "USD"));
+    // Above the threshold p2p.me bills nothing.
+    expect(buildPayQuote(fromNumber(108, "BRL"), 5.4, "BR", fees).orderFee).toEqual(fromNumber(0, "USD"));
+  });
 });

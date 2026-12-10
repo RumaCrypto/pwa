@@ -101,6 +101,7 @@ function readOrders(): Order[] {
         local: reviveMoney(order.quote.local),
         usdc: reviveMoney(order.quote.usdc),
         fee: reviveMoney(order.quote.fee),
+        orderFee: order.quote.orderFee ? reviveMoney(order.quote.orderFee) : undefined,
         total: reviveMoney(order.quote.total),
       },
     }));

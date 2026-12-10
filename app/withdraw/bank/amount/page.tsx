@@ -25,7 +25,7 @@ import { buildQuote } from "@/lib/send/quote";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { useLimits } from "@/lib/limits/limits-context";
 import { balanceToMoney, fitsBalance, maxSend, sendCosts, shareOfMax, toDraft } from "@/lib/withdraw/amount";
-import { useFeeLabels } from "@/lib/fees/use-fee-labels";
+import { CostBreakdown } from "@/components/ui/cost-breakdown";
 import { useP2pFees } from "@/lib/fees/use-p2p-fees";
 import { usePrivy } from "@privy-io/react-auth";
 
@@ -51,7 +51,6 @@ export default function WithdrawAmountStep() {
 
   // p2p.me's small-order fee, held back by Max; when it applies Ruma drops its minimum.
   const fees = useP2pFees(country);
-  const feeLabels = useFeeLabels();
 
   useEffect(() => {
     // Details live in memory only for the session's flow; a reload restarts at step one.
@@ -155,15 +154,7 @@ export default function WithdrawAmountStep() {
         </div>
 
         {costs && (
-          <dl style={typography.body4} className="mt-4 space-y-1.5 border-t border-border-light pt-4">
-            <CostRow
-              label={costs.atMinimum ? t("withdrawFlow.costs.feeMin") : t("withdrawFlow.costs.fee", { percent: feeLabels.ramp })}
-              value={format(costs.fee)}
-            />
-            {costs.orderFee.amount > 0n && <CostRow label={t("withdrawFlow.costs.orderFee")} value={format(costs.orderFee)} />}
-            <CostRow label={t("withdrawFlow.costs.network")} value={t("withdrawFlow.costs.upTo", { amount: format(costs.network) })} />
-            <CostRow label={t("withdrawFlow.costs.total")} value={format(costs.total)} strong />
-          </dl>
+          <CostBreakdown costs={costs} className="mt-4 border-t border-border-light pt-4" />
         )}
 
         <div className="my-4 border-t border-border-light" />
@@ -210,14 +201,5 @@ export default function WithdrawAmountStep() {
         />
       </div>
     </Screen>
-  );
-}
-
-function CostRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <div className="flex items-baseline justify-between gap-4">
-      <dt className={strong ? "text-text" : "text-text-tertiary"}>{label}</dt>
-      <dd className={strong ? "font-semibold text-text" : "text-text-secondary"}>{value}</dd>
-    </div>
   );
 }

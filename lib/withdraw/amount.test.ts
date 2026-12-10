@@ -108,6 +108,16 @@ describe("sendCosts", () => {
   });
 });
 
+describe("pay orders", () => {
+  const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 50_000n, smallOrderFixedFeePay: 70_000n };
+
+  it("use p2p.me's pay fee, not the sell one", () => {
+    expect(sendCosts(usd(4.9), fees, "pay")).toEqual({ fee: usd(0.03), atMinimum: false, network: usd(0.02), orderFee: usd(0.07), total: usd(5.02) });
+    expect(fitsBalance(usd(4.9), usd(5), fees, "pay")).toBe(false);
+    expect(maxSend(usd(5), null, fees, "pay")).toEqual(usd(4.88));
+  });
+});
+
 describe("Ruma's minimum on small sales", () => {
   const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 50_000n, smallOrderFixedFeePay: 50_000n };
 
