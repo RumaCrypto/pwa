@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { toNumber, type Money } from "@/lib/money/money";
-import { describeCauses, gasErrorMessage } from "./gas-error";
+import { describeCauses, gasErrorMessage, isUncoveredGas } from "./gas-error";
 import { NotEnoughUsdcForGas, SponsorshipRefused } from "./pimlico/sender";
+import { InsufficientFundsForGas } from "./pimlico/transport";
 
 const t = (key: string, values?: Record<string, string | number>) => `${key}|${JSON.stringify(values ?? {})}`;
 const format = (m: Money) => `${toNumber(m)} ${m.currency}`;
@@ -21,6 +22,18 @@ describe("gasErrorMessage", () => {
   it("maps a SponsorshipRefused cause to gas.notCovered", () => {
     const err = new Error("The network cost could not be covered", { cause: new SponsorshipRefused("no") });
     expect(gasErrorMessage(err, t as never, format, { kind: "usdc" })).toBe("gas.notCovered|{}");
+  });
+
+  it("maps InsufficientFundsForGas to gas.insufficientFunds, under the SDK's wrapper", () => {
+    const insufficient = new InsufficientFundsForGas({ cause: new SponsorshipRefused("no") });
+    const err = new Error("walletClient.sendTransaction rejected", { cause: insufficient });
+    expect(gasErrorMessage(err, t as never, format, { kind: "usdc" })).toBe("gas.insufficientFunds|{}");
+    expect(isUncoveredGas(err)).toBe(true);
+  });
+
+  it("still names the USDC to keep when that is why Pimlico could not pay", () => {
+    const err = new Error("outer", { cause: new InsufficientFundsForGas({ cause: new NotEnoughUsdcForGas(500_000n) }) });
+    expect(gasErrorMessage(err, t as never, format, { kind: "usdc" })).toBe('gas.notEnoughUsdc|{"amount":"0.5 USD"}');
   });
 
   it("returns null for a plain Error and non-errors", () => {

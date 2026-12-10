@@ -1,7 +1,13 @@
 import { hexToBigInt, type Address, type EIP1193Provider, type Hex } from "viem";
 
-/** Headroom over an estimate, for fee movement between the check and the send. */
-const CLIENT_GAS_MARGIN = 2n;
+/**
+ * Headroom over `estimate × eth_gasPrice`. A wallet reserves `gasLimit ×
+ * maxFeePerGas` up front, and the fees it fills in run above eth_gasPrice
+ * (~2.2× on Base for a 1.5M-gas placeOrder), plus whatever buffer it adds to
+ * the limit. ×2 let a wallet just over the line send in ETH and be refused
+ * for insufficient funds; ×4 sends such small balances through Pimlico.
+ */
+const CLIENT_GAS_MARGIN = 4n;
 
 /** What a wallet needs to send one transaction of `gas`, with headroom. */
 const requiredBalanceWei = (gas: bigint, maxFeePerGas: bigint) => gas * maxFeePerGas * CLIENT_GAS_MARGIN;
