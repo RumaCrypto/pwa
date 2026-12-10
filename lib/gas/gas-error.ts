@@ -2,6 +2,7 @@ import type { Translate } from "@/lib/i18n/i18n-context";
 import type { Money } from "@/lib/money/money";
 import { networkCostMoney, type CostDisplay } from "./operating-costs";
 import { NotEnoughUsdcForGas, SponsorshipRefused } from "./pimlico/sender";
+import { InsufficientFundsForGas } from "./pimlico/transport";
 
 /** viem, the p2p.me SDK and sendTransaction each wrap what the transport threw; this is deep enough to reach it. */
 const MAX_CAUSE_DEPTH = 8;
@@ -42,7 +43,13 @@ export function describeCauses(error: unknown): string {
 
 /** Whether the network cost could not be paid, so nothing was signed or sent. */
 export function isUncoveredGas(error: unknown): boolean {
-  return findInCauses(error, (e): e is NotEnoughUsdcForGas | SponsorshipRefused => e instanceof NotEnoughUsdcForGas || e instanceof SponsorshipRefused) !== null;
+  return (
+    findInCauses(
+      error,
+      (e): e is NotEnoughUsdcForGas | SponsorshipRefused | InsufficientFundsForGas =>
+        e instanceof NotEnoughUsdcForGas || e instanceof SponsorshipRefused || e instanceof InsufficientFundsForGas,
+    ) !== null
+  );
 }
 
 /**
@@ -60,6 +67,7 @@ export function gasErrorMessage(
     const money = networkCostMoney({ kind: "paid", usdc: short.neededUsdc }, display);
     if (money) return t("gas.notEnoughUsdc", { amount: format(money) });
   }
+  if (findInCauses(error, (e): e is InsufficientFundsForGas => e instanceof InsufficientFundsForGas)) return t("gas.insufficientFunds");
   if (findInCauses(error, (e): e is SponsorshipRefused => e instanceof SponsorshipRefused)) return t("gas.notCovered");
   return null;
 }
