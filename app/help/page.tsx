@@ -18,6 +18,8 @@ import { useMoney } from "@/lib/money/money-context";
 import { fromNumber } from "@/lib/money/money";
 import { STAGES } from "@/lib/send/orders";
 import { useFeeLabels } from "@/lib/fees/use-fee-labels";
+import { payQrAvailable } from "@/lib/flags";
+import { useResidency } from "@/lib/settings/residency-context";
 
 const TOPICS = [
   { key: "send", Icon: ArrowUpRight },
@@ -31,6 +33,8 @@ const FAQS = [1, 2, 3, 4, 5, 6] as const;
 
 export default function HelpScreen() {
   const { t } = useI18n();
+  const { country } = useResidency();
+  const topics = TOPICS.filter(({ key }) => key !== "qr" || payQrAvailable(country));
 
   return (
     <Screen title={t("help.title")} backLabel={t("common.back")}>
@@ -43,7 +47,7 @@ export default function HelpScreen() {
 
       <Section title={t("help.topics.title")}>
         <Card divided>
-          {TOPICS.map(({ key, Icon }) => (
+          {topics.map(({ key, Icon }) => (
             <AccordionItem
               key={key}
               title={t(`help.topic.${key}` as "help.topic.send")}
@@ -60,6 +64,10 @@ export default function HelpScreen() {
       </Section>
 
       <Costs />
+
+      <p style={typography.body4} className="mt-6 text-text-tertiary">
+        {t("legal.disclaimer")}
+      </p>
 
       <Section title={t("help.faq.title")}>
         <Card divided>
@@ -144,6 +152,7 @@ function Costs() {
   const { t } = useI18n();
   const fees = useFeeLabels();
   const free = t("help.costs.free");
+  const { country } = useResidency();
 
   // Grouped by price, so each fee is read once.
   return (
@@ -152,7 +161,7 @@ function Costs() {
         <DetailRow label={t("help.costs.sendRuma")} value={free} />
         <DetailRow label={t("help.costs.receiveCrypto")} value={free} />
         <DetailRow label={t("help.costs.sendBank")} value={fees.ramp} />
-        <DetailRow label={t("help.costs.pay")} value={fees.ramp} />
+        {payQrAvailable(country) && <DetailRow label={t("help.costs.pay")} value={fees.ramp} />}
         <DetailRow label={t("help.costs.addBank")} value={fees.ramp} />
         <DetailRow label={t("help.costs.withdrawBank")} value={fees.ramp} />
         <DetailRow label={t("help.costs.withdrawWallet")} value={fees.wallet} />

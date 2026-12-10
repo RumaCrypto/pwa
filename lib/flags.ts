@@ -21,6 +21,8 @@ export interface Flags {
    * to USDC on Base. Their gas goes through Pimlico, so it is off without gasPimlico.
    */
   ownWalletDeposits: boolean;
+  /** Residency countries where paying a QR is hidden, e.g. ["EC"]. */
+  payQrBlockedCountries: string[];
 }
 
 export const FLAGS: Flags = {
@@ -29,4 +31,15 @@ export const FLAGS: Flags = {
   multichainDeposits: process.env.NEXT_PUBLIC_FEATURE_MULTICHAIN_DEPOSITS === "true",
   gasPimlico: process.env.NEXT_PUBLIC_FEATURE_PIMLICO === "true",
   ownWalletDeposits: process.env.NEXT_PUBLIC_FEATURE_OWN_WALLET_DEPOSITS === "true" && process.env.NEXT_PUBLIC_FEATURE_PIMLICO === "true",
+  payQrBlockedCountries: parseCountries(process.env.NEXT_PUBLIC_PAY_QR_BLOCKED_COUNTRIES),
 };
+
+/** "ec, PE" → ["EC", "PE"]. */
+export function parseCountries(raw: string | undefined): string[] {
+  return (raw ?? "").split(",").map((c) => c.trim().toUpperCase()).filter(Boolean);
+}
+
+/** Whether paying a QR is offered to someone living in `country`. */
+export function payQrAvailable(country: string | null | undefined, blocked: string[] = FLAGS.payQrBlockedCountries): boolean {
+  return !country || !blocked.includes(country.toUpperCase());
+}

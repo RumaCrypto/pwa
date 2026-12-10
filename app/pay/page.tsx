@@ -18,6 +18,7 @@ import { useRate } from "@/lib/money/rates";
 import { convert } from "@/lib/money/money";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
 import { useResidency } from "@/lib/settings/residency-context";
+import { payQrAvailable } from "@/lib/flags";
 import { useP2pFees } from "@/lib/fees/use-p2p-fees";
 
 export default function PayAmountStep() {
@@ -35,6 +36,16 @@ export default function PayAmountStep() {
   const { rate, loading, error } = useRate("USD", currency, country ?? undefined);
 
   if (!loaded) return null;
+
+  if (!payQrAvailable(country)) {
+    return (
+      <Screen title={t("payFlow.amount.title")} backLabel={t("common.back")}>
+        <p style={typography.body3} className="text-text-secondary">
+          {t("payFlow.unavailable")}
+        </p>
+      </Screen>
+    );
+  }
 
   if (!country) {
     return (

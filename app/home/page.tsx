@@ -29,7 +29,8 @@ import { useSend } from "@/lib/send/send-context";
 import { useActivity, type ActivityEntry } from "@/lib/activity/activity";
 import { useLimits } from "@/lib/limits/limits-context";
 import { MAX_LEVEL } from "@/lib/limits/limits";
-import { FLAGS } from "@/lib/flags";
+import { FLAGS, payQrAvailable } from "@/lib/flags";
+import { useResidency } from "@/lib/settings/residency-context";
 import { formatDayAndTime } from "@/lib/datetime";
 import { truncateAddress } from "@/lib/format";
 import { useUsername } from "@/lib/settings/use-username";
@@ -41,6 +42,7 @@ import { useBalanceHidden, useCardBackground } from "@/lib/settings/home-card-se
 
 export default function HomePage() {
   const router = useRouter();
+  const { country: residency } = useResidency();
   const { t } = useI18n();
   const { ready, authenticated, user } = usePrivy();
   const address = user?.wallet?.address;
@@ -183,7 +185,7 @@ export default function HomePage() {
             actions={{
               add: { label: t("home.card.add"), onClick: () => router.push("/add-money"), highlighted: isNew },
               withdraw: { label: t("home.card.withdraw"), onClick: () => router.push("/withdraw") },
-              pay: { label: t("home.scanQr"), onClick: () => router.push("/pay") },
+              pay: payQrAvailable(residency) ? { label: t("home.scanQr"), onClick: () => router.push("/pay") } : undefined,
             }}
           />,
           // The debit card joins the carousel once an issuer is connected.

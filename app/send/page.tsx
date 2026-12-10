@@ -22,9 +22,12 @@ import {
   type Contact,
 } from "@/lib/contacts/contacts";
 import { useSend } from "@/lib/send/send-context";
+import { payQrAvailable } from "@/lib/flags";
+import { useResidency } from "@/lib/settings/residency-context";
 
 export default function SendRecipientStep() {
   const router = useRouter();
+  const { country: residency } = useResidency();
   const { t, language } = useI18n();
   const { contacts } = useContacts();
   const { setContactId } = useSend();
@@ -62,13 +65,15 @@ export default function SendRecipientStep() {
           chevron
           onClick={() => setAdding(true)}
         />
-        <ListRow
-          leading={<Dot><QrCode size={16} /></Dot>}
-          title={t("sendFlow.step1.scanQr")}
-          subtitle={t("sendFlow.step1.scanQrHint")}
-          chevron
-          onClick={() => router.push("/pay")}
-        />
+        {payQrAvailable(residency) && (
+          <ListRow
+            leading={<Dot><QrCode size={16} /></Dot>}
+            title={t("sendFlow.step1.scanQr")}
+            subtitle={t("sendFlow.step1.scanQrHint")}
+            chevron
+            onClick={() => router.push("/pay")}
+          />
+        )}
       </Card>
 
       <Input

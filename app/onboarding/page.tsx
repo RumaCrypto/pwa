@@ -8,7 +8,7 @@ import { RumaLogo } from "@/components/ui/ruma-logo";
 import { OnboardingCarousel, type OnboardingSlide } from "@/components/onboarding/onboarding-carousel";
 import {
   SendMoneyIllustration,
-  QrIllustration,
+  ControlIllustration,
   WalletIllustration,
 } from "@/components/onboarding/illustrations";
 import { typography } from "@/constants/typography";
@@ -26,7 +26,7 @@ export default function OnboardingWelcome() {
       line: t("onboarding.welcome.slide1.line"),
     },
     {
-      illustration: <QrIllustration className="h-full w-full" />,
+      illustration: <ControlIllustration className="h-full w-full" />,
       title: t("onboarding.welcome.slide2.title"),
       line: t("onboarding.welcome.slide2.line"),
     },
@@ -58,6 +58,9 @@ export default function OnboardingWelcome() {
         >
           {t("onboarding.welcome.login")}
         </button>
+        <p style={typography.body4} className="mt-2 text-center text-text-tertiary">
+          {t("legal.disclaimer")}
+        </p>
       </div>
     </div>
   );
