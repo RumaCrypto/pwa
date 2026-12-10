@@ -58,7 +58,7 @@ export default function OnboardingWelcome() {
         >
           {t("onboarding.welcome.login")}
         </button>
-        <p style={typography.body4} className="mt-2 text-center text-text-tertiary">
+        <p style={{ ...typography.body5, fontSize: "11px", lineHeight: "15px" }} className="mt-1 px-2 text-center text-text-tertiary">
           {t("legal.disclaimer")}
         </p>
       </div>
