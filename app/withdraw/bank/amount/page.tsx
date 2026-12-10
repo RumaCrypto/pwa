@@ -24,7 +24,8 @@ import { convert } from "@/lib/money/money";
 import { buildQuote } from "@/lib/send/quote";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { useLimits } from "@/lib/limits/limits-context";
-import { balanceToMoney, fitsBalance, maxBreakdown, maxSend, shareOfMax, toDraft } from "@/lib/withdraw/amount";
+import { balanceToMoney, fitsBalance, maxSend, sendCosts, shareOfMax, toDraft } from "@/lib/withdraw/amount";
+import { useFeeLabels } from "@/lib/fees/use-fee-labels";
 import { useP2pFees } from "@/lib/fees/use-p2p-fees";
 import { usePrivy } from "@privy-io/react-auth";
 
@@ -50,6 +51,7 @@ export default function WithdrawAmountStep() {
 
   // p2p.me's small-order fee, held back by Max; when it applies Ruma drops its minimum.
   const fees = useP2pFees(country);
+  const feeLabels = useFeeLabels();
 
   useEffect(() => {
     // Details live in memory only for the session's flow; a reload restarts at step one.
@@ -67,8 +69,9 @@ export default function WithdrawAmountStep() {
   const sellLimit = limits ? limits.sell : null;
   // What can actually go out: the balance after the fee, capped at the sell limit.
   const max = available !== null ? maxSend(available, sellLimit, fees) : null;
-  // Why Available is under the balance; the network part is a ceiling, charged only as used.
-  const held = available !== null ? maxBreakdown(available, sellLimit, fees) : null;
+  // Itemized for what's typed, or for Max before typing, so Available explains itself.
+  const costed = send.amount > 0n ? send : max && max.amount > 0n ? max : null;
+  const costs = costed ? sendCosts(costed, fees) : null;
   const canUseShares = max !== null && max.amount > 0n;
   const overLimit = sellLimit !== null && send.amount > sellLimit.amount;
   const ready = send.amount > 0n && rate !== null && !overBalance && !overLimit;
@@ -151,15 +154,16 @@ export default function WithdrawAmountStep() {
           </div>
         </div>
 
-        {held && available && (
-          <p style={typography.body4} className="mt-2 text-text-tertiary">
-            {t(held.orderFee.amount > 0n ? "withdrawFlow.amount.breakdownOrderFee" : "withdrawFlow.amount.breakdown", {
-              balance: format(available),
-              fee: format(held.fee),
-              orderFee: format(held.orderFee),
-              network: format(held.network),
-            })}
-          </p>
+        {costs && (
+          <dl style={typography.body4} className="mt-4 space-y-1.5 border-t border-border-light pt-4">
+            <CostRow
+              label={costs.atMinimum ? t("withdrawFlow.costs.feeMin") : t("withdrawFlow.costs.fee", { percent: feeLabels.ramp })}
+              value={format(costs.fee)}
+            />
+            {costs.orderFee.amount > 0n && <CostRow label={t("withdrawFlow.costs.orderFee")} value={format(costs.orderFee)} />}
+            <CostRow label={t("withdrawFlow.costs.network")} value={t("withdrawFlow.costs.upTo", { amount: format(costs.network) })} />
+            <CostRow label={t("withdrawFlow.costs.total")} value={format(costs.total)} strong />
+          </dl>
         )}
 
         <div className="my-4 border-t border-border-light" />
@@ -206,5 +210,14 @@ export default function WithdrawAmountStep() {
         />
       </div>
     </Screen>
+  );
+}
+
+function CostRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4">
+      <dt className={strong ? "text-text" : "text-text-tertiary"}>{label}</dt>
+      <dd className={strong ? "font-semibold text-text" : "text-text-secondary"}>{value}</dd>
+    </div>
   );
 }

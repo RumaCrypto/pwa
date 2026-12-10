@@ -2,6 +2,7 @@ import { CURRENCIES } from "@/lib/money/currencies";
 import { add, fromMinor, type Money } from "@/lib/money/money";
 import { ORDER_GAS_RESERVE } from "@/lib/send/approval";
 import { feeOn } from "@/lib/send/quote";
+import { RAMP_FEE, rampFeeOn } from "@/lib/fees/ramp-fee";
 import type { FeeConfig } from "@p2pdotme/sdk/orders";
 
 const TO_SDK_SCALE = 10_000n;
@@ -23,14 +24,16 @@ export function sellReserve(fees: SellFees | null): (send: Money) => Money {
 }
 
 /**
- * What Max holds back from the balance: Ruma's fee, the network reserve (a
- * ceiling, not a charge) and p2p.me's small-order fee. Null when Max is zero
- * or the sell limit caps it, since then the parts don't explain it.
+ * What a sale costs, itemized: Ruma's fee (at its minimum or not), the
+ * network (a ceiling, not a charge), p2p.me's small-order fee, and the total
+ * that leaves the balance.
  */
-export function maxBreakdown(balance: Money, limit: Money | null, fees: SellFees | null) {
-  const max = maxSend(balance, limit, fees);
-  if (max.amount <= 0n || max.amount < maxSend(balance, null, fees).amount) return null;
-  return { fee: feeOn(max, fees), network: toCents(ORDER_GAS_RESERVE, max.currency), orderFee: orderFeeOn(max, fees) };
+export function sendCosts(send: Money, fees: SellFees | null) {
+  const fee = feeOn(send, fees);
+  const network = toCents(ORDER_GAS_RESERVE, send.currency);
+  const orderFee = orderFeeOn(send, fees);
+  const atMinimum = fee.amount > rampFeeOn(send, RAMP_FEE, { waiveMinimum: true }).amount;
+  return { fee, atMinimum, network, orderFee, total: add(add(add(send, fee), network), orderFee) };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { balanceToMoney, fitsBalance, maxBreakdown, maxSend, sellReserve, shareOfMax, toDraft } from "./amount";
+import { balanceToMoney, fitsBalance, maxSend, sellReserve, sendCosts, shareOfMax, toDraft } from "./amount";
 import { feeOn } from "@/lib/send/quote";
 import { add, fromNumber } from "@/lib/money/money";
 
@@ -94,20 +94,17 @@ describe("toDraft", () => {
   });
 });
 
-describe("maxBreakdown", () => {
+describe("sendCosts", () => {
   const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 50_000n, smallOrderFixedFeePay: 50_000n };
 
-  it("splits what Max holds back into Ruma's fee, the network and p2p.me's small-order fee", () => {
-    expect(maxBreakdown(usd(1.35), null, null)).toEqual({ fee: usd(0.1), network: usd(0.02), orderFee: usd(0) });
-    expect(maxBreakdown(usd(20), null, fees)).toEqual({ fee: usd(0.1), network: usd(0.02), orderFee: usd(0) });
+  it("itemizes a send: Ruma's fee, the network ceiling, p2p.me's small-order fee, and what leaves the balance", () => {
+    expect(sendCosts(usd(1.23), null)).toEqual({ fee: usd(0.1), atMinimum: true, network: usd(0.02), orderFee: usd(0), total: usd(1.35) });
+    // 500 at 0.5%: 2.50, above the minimum.
+    expect(sendCosts(usd(500), null)).toEqual({ fee: usd(2.5), atMinimum: false, network: usd(0.02), orderFee: usd(0), total: usd(502.52) });
   });
 
-  it("is null when the sell limit caps Max, since the parts would not add up to the balance", () => {
-    expect(maxBreakdown(usd(100), usd(20), null)).toBeNull();
-  });
-
-  it("is null with nothing to send", () => {
-    expect(maxBreakdown(usd(0.1), null, null)).toBeNull();
+  it("adds p2p.me's fee and drops Ruma's minimum on a small sale", () => {
+    expect(sendCosts(usd(4.9), fees)).toEqual({ fee: usd(0.03), atMinimum: false, network: usd(0.02), orderFee: usd(0.05), total: usd(5) });
   });
 });
 
@@ -116,7 +113,6 @@ describe("Ruma's minimum on small sales", () => {
 
   it("is waived when p2p.me bills its small-order fee, so Max holds back only the rate", () => {
     // 4.90 + 0.03 fee (0.5%) + 0.02 gas + 0.05 p2p.me = 5.00
-    expect(maxBreakdown(usd(5), null, fees)).toEqual({ fee: usd(0.03), network: usd(0.02), orderFee: usd(0.05) });
-    expect(maxSend(usd(5), null, fees)).toEqual(usd(4.9));
+        expect(maxSend(usd(5), null, fees)).toEqual(usd(4.9));
   });
 });
