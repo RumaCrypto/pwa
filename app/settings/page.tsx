@@ -89,6 +89,13 @@ export default function SettingsPage() {
 
       {FLAGS.ownWalletDeposits && <ConvertModeSection />}
 
+      <Section title={t("settings.legal")}>
+        <Card divided>
+          <ListRow title={t("legal.terms.title")} chevron onClick={() => router.push("/legal/terms")} />
+          <ListRow title={t("legal.privacy.title")} chevron onClick={() => router.push("/legal/privacy")} />
+        </Card>
+      </Section>
+
       <Section title={t("settings.security")}>
         <Card divided>
           <ListRow title={t("settings.signOut")} className="text-danger" onClick={handleSignOut} />
