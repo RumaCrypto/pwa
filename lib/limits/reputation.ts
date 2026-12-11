@@ -16,7 +16,7 @@ const LIVENESS_TENANT = "p2p-reputation-liveness-mainnet";
  * which is what a BUY limit is made of — a wallet with no RP can sell but
  * cannot buy at all. Aadhaar and BVN only exist for India and Nigeria.
  */
-export const VERIFICATION_METHODS = ["liveness", "document", "zkPassport", "social", "aadhaar", "bvn"] as const;
+export const VERIFICATION_METHODS = ["liveness", "social", "document", "zkPassport", "aadhaar", "bvn"] as const;
 export type VerificationMethod = (typeof VERIFICATION_METHODS)[number];
 
 export const METHOD_COUNTRIES: Partial<Record<VerificationMethod, string>> = { aadhaar: "IN", bvn: "NG" };
