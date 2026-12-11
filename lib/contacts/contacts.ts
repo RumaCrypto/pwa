@@ -175,3 +175,32 @@ export function displayName(contact: Contact): string {
 export function countryName(country: string, language: Language): string {
   return new Intl.DisplayNames(LOCALES[language], { type: "region" }).of(country) ?? country;
 }
+
+const SCAN_PREFIX = "scan:";
+
+/** An unsaved Ruma recipient read from a friend's QR; its id carries the address. */
+export function scannedContact(address: `0x${string}`): Contact {
+  return {
+    id: `${SCAN_PREFIX}${address}`,
+    name: `${address.slice(0, 6)}…${address.slice(-4)}`,
+    country: "",
+    payout: { kind: "ruma", reference: address },
+  };
+}
+
+/** Rebuilds a scanned contact from its id, so orders to it survive a reload. */
+export function contactFromScanId(id: string): Contact | undefined {
+  if (!id.startsWith(SCAN_PREFIX)) return undefined;
+  const address = id.slice(SCAN_PREFIX.length);
+  return isAddress(address, { strict: true }) ? scannedContact(address) : undefined;
+}
+
+export function isScannedContact(contact: Contact): boolean {
+  return contact.id.startsWith(SCAN_PREFIX);
+}
+
+/** A saved Ruma contact with this wallet address, in any case. */
+export function findRumaContact(contacts: Contact[], address: string): Contact | undefined {
+  const wanted = address.toLowerCase();
+  return contacts.find((c) => c.payout.kind === "ruma" && c.payout.reference.trim().toLowerCase() === wanted);
+}

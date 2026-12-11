@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, QrCode, Search } from "lucide-react";
+import { Plus, QrCode, ScanLine, Search } from "lucide-react";
 
 import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
@@ -64,6 +64,13 @@ export default function SendRecipientStep() {
           subtitle={t("sendFlow.step1.addNewHint")}
           chevron
           onClick={() => setAdding(true)}
+        />
+        <ListRow
+          leading={<Dot><ScanLine size={16} /></Dot>}
+          title={t("sendFlow.step1.scanFriend")}
+          subtitle={t("sendFlow.step1.scanFriendHint")}
+          chevron
+          onClick={() => router.push("/qr?tab=scan")}
         />
         {payQrAvailable(residency) && (
           <ListRow

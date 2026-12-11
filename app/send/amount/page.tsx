@@ -90,7 +90,7 @@ export default function SendAmountStep() {
         <ListRow
           leading={<Avatar name={displayName(contact)} />}
           title={contact.name}
-          subtitle={`${countryName(contact.country, language)} · ${payoutReferenceDisplay(contact, language)}`}
+          subtitle={[contact.country && countryName(contact.country, language), payoutReferenceDisplay(contact, language)].filter(Boolean).join(" · ")}
           trailing={
             <span style={typography.body3} className="shrink-0 text-text-secondary">
               {t("sendFlow.step2.change")}
