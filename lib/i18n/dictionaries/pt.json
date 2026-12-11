@@ -977,6 +977,7 @@
   "gas.notEnoughUsdc": "Você não tem USDC suficiente para o custo da rede. Deixe pelo menos {amount}.",
   "gas.notEnoughForFee": "Você não tem USDC suficiente para o pedido e a taxa Ruma. Você precisa de {amount}.",
   "gas.notCovered": "Não conseguimos cobrir o custo da rede. Tente novamente em alguns minutos.",
+  "gas.insufficientFunds": "Não há fundos suficientes para pagar o custo da rede. Adicione USDC e tente novamente.",
   "intents.own.amountOn": "{amount} {symbol} na {network}",
   "intents.own.tokensFailed": "Não conseguimos verificar este saldo. Tente novamente em instantes.",
   "intents.own.address.title": "Receber na {network}",
