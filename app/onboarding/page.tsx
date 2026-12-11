@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ChevronDown } from "lucide-react";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { Button } from "@/components/ui/button";
 import { LanguagePicker } from "@/components/ui/language-picker";
@@ -81,9 +82,13 @@ export default function OnboardingWelcome() {
         >
           {t("onboarding.welcome.login")}
         </button>
-        <p style={{ ...typography.body5, fontSize: "11px", lineHeight: "15px" }} className="mt-1 px-2 text-center text-text-tertiary">
-          {t("legal.disclaimer")}
-        </p>
+        <details className="group mt-1 px-2 text-center text-text-tertiary" style={typography.body7}>
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1 [&::-webkit-details-marker]:hidden">
+            {t("legal.disclaimer.short")}
+            <ChevronDown size={12} className="transition-transform group-open:rotate-180" />
+          </summary>
+          <p className="mt-1">{t("legal.disclaimer")}</p>
+        </details>
       </div>
     </div>
   );

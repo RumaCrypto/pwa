@@ -483,6 +483,7 @@
   "sendFlow.rumaStage.confirmedPendingHint": "Esperando que la red lo confirme.",
   "payFlow.amount.title": "Pagar con QR",
   "legal.disclaimer": "Ruma es una app de autocustodia: tú controlas tus activos digitales y solo tú puedes moverlos. Ruma no es un banco ni recibe depósitos. Los cambios a moneda local los hacen comerciantes independientes de p2p.me.",
+  "legal.disclaimer.short": "Ruma es una app de autocustodia, no un banco.",
   "legal.terms.title": "Términos y Condiciones",
   "legal.privacy.title": "Política de Privacidad",
   "legal.translationNote": "",

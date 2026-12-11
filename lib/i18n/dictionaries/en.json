@@ -483,6 +483,7 @@
   "sendFlow.rumaStage.confirmedPendingHint": "Waiting for the network to confirm.",
   "payFlow.amount.title": "Pay with QR",
   "legal.disclaimer": "Ruma is a self-custody app: you control your digital assets and only you can move them. Ruma is not a bank and does not take deposits. Exchanges to local currency are made by independent p2p.me merchants.",
+  "legal.disclaimer.short": "Ruma is a self-custody app, not a bank.",
   "legal.terms.title": "Terms and Conditions",
   "legal.privacy.title": "Privacy Policy",
   "legal.translationNote": "This is a translation. If it differs from the Spanish original, the Spanish version applies.",
