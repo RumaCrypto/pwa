@@ -33,6 +33,7 @@ export default function AddMoneyScreen() {
             href={`/add-money/${option}`}
           />
         ))}
+        <OptionCard title={t("receive.entry")} description={t("receive.entryHint")} href="/qr" />
       </div>
     </Screen>
   );

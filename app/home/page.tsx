@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
-import { ArrowDownLeft, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, Copy, Plus, Settings, Store } from "lucide-react";
+import { ArrowDownLeft, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, Copy, Plus, QrCode, Settings, Store } from "lucide-react";
 import clsx from "clsx";
 
 import { Button } from "@/components/ui/button";
@@ -144,6 +144,13 @@ export default function HomePage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+          <button
+            onClick={() => router.push("/qr")}
+            aria-label={t("home.qr")}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-light bg-white text-text-secondary active:opacity-70"
+          >
+            <QrCode size={16} />
+          </button>
           <button
             onClick={() => router.push("/help")}
             aria-label={t("tabs.help")}

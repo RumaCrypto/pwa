@@ -20,7 +20,8 @@ import { truncateAddress } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useContacts } from "@/lib/contacts/contacts-context";
-import { countryName, displayName, localPayoutLabel, payoutReferenceDisplay } from "@/lib/contacts/contacts";
+import { countryName, displayName, findRumaContact, isScannedContact, localPayoutLabel, payoutReferenceDisplay } from "@/lib/contacts/contacts";
+import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
 import { useSend } from "@/lib/send/send-context";
 import { useMoney } from "@/lib/money/money-context";
 import { useOrderTracking } from "@/lib/send/use-order-tracking";
@@ -80,7 +81,7 @@ export default function SendTrackingScreen() {
   const name = contact ? displayName(contact) : t("common.to");
 
   if (order.kind === "ruma") {
-    return <RumaTransferScreen order={order} name={name} contactName={contact?.name} country={contact ? countryName(contact.country, language) : undefined} address={contact?.payout.reference} />;
+    return <RumaTransferScreen order={order} name={name} contactName={contact?.name} country={contact?.country ? countryName(contact.country, language) : undefined} address={contact?.payout.reference} scanned={contact ? isScannedContact(contact) : false} />;
   }
 
   const failed = order.phase === "failed";
@@ -162,7 +163,7 @@ export default function SendTrackingScreen() {
               : "—"
           }
         />
-        {contact && (
+        {contact?.country && (
           <DetailRow label={t("contacts.add.country")} value={countryName(contact.country, language)} />
         )}
       </Card>
@@ -184,16 +185,22 @@ interface RumaTransferScreenProps {
   contactName?: string;
   country?: string;
   address?: string;
+  /** Sent to an unsaved address from a friend's QR: offer to save it. */
+  scanned?: boolean;
 }
 
 /**
  * A plain USDC transfer has no merchant and no conversion, so it gets its own
  * two-step view: submitted on the blockchain, then confirmed by its receipt.
  */
-function RumaTransferScreen({ order, name, contactName, country, address }: RumaTransferScreenProps) {
+function RumaTransferScreen({ order, name, contactName, country, address, scanned }: RumaTransferScreenProps) {
   const router = useRouter();
   const { t } = useI18n();
   const { format } = useMoney();
+  const { contacts } = useContacts();
+  const [saving, setSaving] = useState(false);
+  // Hidden once saved; the order keeps its scan: id either way.
+  const canSave = Boolean(scanned && address && !findRumaContact(contacts, address));
 
   const failed = order.phase === "failed";
   const completed = order.phase === "completed";
@@ -225,11 +232,23 @@ function RumaTransferScreen({ order, name, contactName, country, address }: Ruma
       title={t("sendFlow.track.title", { id: truncateAddress(order.id) })}
       backLabel={t("common.back")}
       footer={
-        <Button variant="secondary" onClick={() => router.replace("/home")}>
-          {t("sendFlow.track.backHome")}
-        </Button>
+        <div className="flex flex-col gap-3">
+          {canSave && (
+            <Button onClick={() => setSaving(true)}>{t("contacts.saveScanned")}</Button>
+          )}
+          <Button variant="secondary" onClick={() => router.replace("/home")}>
+            {t("sendFlow.track.backHome")}
+          </Button>
+        </div>
       }
     >
+      {canSave && address && (
+        <AddContactSheet
+          open={saving}
+          onClose={() => setSaving(false)}
+          initial={{ kind: "ruma", reference: address }}
+        />
+      )}
       <StatusCard
         label={label}
         progress={failed ? undefined : rumaProgressFor(order)}

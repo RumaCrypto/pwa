@@ -27,16 +27,18 @@ interface AddContactSheetProps {
   open: boolean;
   onClose: () => void;
   onAdded?: (contact: Contact) => void;
+  /** Presets a Ruma address, e.g. one read from a friend's QR. */
+  initial?: { kind: "ruma"; reference: string };
 }
 
-export function AddContactSheet({ open, onClose, onAdded }: AddContactSheetProps) {
+export function AddContactSheet({ open, onClose, onAdded, initial }: AddContactSheetProps) {
   const { t, language } = useI18n();
   const { addContact } = useContacts();
 
   const [name, setName] = useState("");
   const [country, setCountry] = useState(COUNTRIES[0]);
-  const [kind, setKind] = useState<PayoutKind>(payoutKindsFor(COUNTRIES[0])[0]);
-  const [reference, setReference] = useState("");
+  const [kind, setKind] = useState<PayoutKind>(initial?.kind ?? payoutKindsFor(COUNTRIES[0])[0]);
+  const [reference, setReference] = useState(initial?.reference ?? "");
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const form = useRef<PayoutFieldsFormHandle>(null);
@@ -46,8 +48,8 @@ export function AddContactSheet({ open, onClose, onAdded }: AddContactSheetProps
   const reset = () => {
     setName("");
     setCountry(COUNTRIES[0]);
-    setKind(payoutKindsFor(COUNTRIES[0])[0]);
-    setReference("");
+    setKind(initial?.kind ?? payoutKindsFor(COUNTRIES[0])[0]);
+    setReference(initial?.reference ?? "");
     setFieldValues({});
     setError(null);
   };

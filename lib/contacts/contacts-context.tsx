@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { Contact } from "./contacts";
+import { contactFromScanId, type Contact } from "./contacts";
 
 const CONTACTS_KEY = "ruma-contacts";
 
@@ -54,7 +54,7 @@ export function ContactsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const findContact = useCallback(
-    (id: string) => contacts.find((contact) => contact.id === id),
+    (id: string) => contacts.find((contact) => contact.id === id) ?? contactFromScanId(id),
     [contacts]
   );
 
