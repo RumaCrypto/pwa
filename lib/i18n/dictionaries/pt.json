@@ -623,7 +623,7 @@
   "limits.social.intro": "Prove de forma privada que você tem uma conta real. Nunca vemos sua senha nem suas publicações.",
   "limits.social.raises": "Aumenta seu limite {amount}",
   "limits.social.other": "Outros métodos",
-  "limits.social.privacy": "A verificação é feita pela Reclaim com uma prova de conhecimento zero: só se compartilha que a conta existe.",
+  "limits.social.privacy": "A verificação é feita pela Reclaim com uma prova de conhecimento zero. Só se compartilha que a conta existe e que atende aos requisitos mínimos.",
   "limits.social.connect": "Conecte {platform}",
   "limits.social.useApp": "Não carregou? Use o app da Reclaim",
   "limits.social.inApp": "Siga o processo no app da Reclaim",

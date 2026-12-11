@@ -623,7 +623,7 @@
   "limits.social.intro": "Privately prove you have a real account. We never see your password or your posts.",
   "limits.social.raises": "Raises your limit {amount}",
   "limits.social.other": "Other methods",
-  "limits.social.privacy": "Reclaim does the check with a zero-knowledge proof: only the fact that the account exists is shared.",
+  "limits.social.privacy": "Reclaim does a private verification: Only the fact that the account exists and that the minimum requirements are met is shared.",
   "limits.social.connect": "Connect {platform}",
   "limits.social.useApp": "Not loading? Use the Reclaim app",
   "limits.social.inApp": "Follow the steps in the Reclaim app",
