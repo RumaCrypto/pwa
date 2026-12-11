@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toNumber, type Money } from "@/lib/money/money";
 import { describeCauses, gasErrorMessage, isUncoveredGas } from "./gas-error";
+import { NotEnoughUsdcForFee } from "@/lib/send/order-execution";
 import { NotEnoughUsdcForGas, SponsorshipRefused } from "./pimlico/sender";
 import { InsufficientFundsForGas } from "./pimlico/transport";
 
@@ -17,6 +18,11 @@ describe("gasErrorMessage", () => {
   it("shows the amount in USDC for the usdc display", () => {
     const err = new Error("outer", { cause: new NotEnoughUsdcForGas(500_000n) });
     expect(gasErrorMessage(err, t as never, format, { kind: "usdc" })).toBe('gas.notEnoughUsdc|{"amount":"0.5 USD"}');
+  });
+
+  it("says how much USDC the order and Ruma's fee need", () => {
+    const err = new Error("outer", { cause: new NotEnoughUsdcForFee(10_100_000n) });
+    expect(gasErrorMessage(err, t as never, format, { kind: "usdc" })).toBe('gas.notEnoughForFee|{"amount":"10.1 USD"}');
   });
 
   it("maps a SponsorshipRefused cause to gas.notCovered", () => {

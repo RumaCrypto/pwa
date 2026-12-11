@@ -1,6 +1,7 @@
 import type { Translate } from "@/lib/i18n/i18n-context";
 import type { Money } from "@/lib/money/money";
 import { networkCostMoney, type CostDisplay } from "./operating-costs";
+import { NotEnoughUsdcForFee } from "@/lib/send/order-execution";
 import { NotEnoughUsdcForGas, SponsorshipRefused } from "./pimlico/sender";
 import { InsufficientFundsForGas } from "./pimlico/transport";
 
@@ -66,6 +67,11 @@ export function gasErrorMessage(
   if (short) {
     const money = networkCostMoney({ kind: "paid", usdc: short.neededUsdc }, display);
     if (money) return t("gas.notEnoughUsdc", { amount: format(money) });
+  }
+  const forFee = findInCauses(error, (e): e is NotEnoughUsdcForFee => e instanceof NotEnoughUsdcForFee);
+  if (forFee) {
+    const money = networkCostMoney({ kind: "paid", usdc: forFee.needed }, display);
+    if (money) return t("gas.notEnoughForFee", { amount: format(money) });
   }
   if (findInCauses(error, (e): e is InsufficientFundsForGas => e instanceof InsufficientFundsForGas)) return t("gas.insufficientFunds");
   if (findInCauses(error, (e): e is SponsorshipRefused => e instanceof SponsorshipRefused)) return t("gas.notCovered");

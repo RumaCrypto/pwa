@@ -115,6 +115,28 @@ describe("fee-aware approvals", () => {
     expect(orders.approveUsdc.execute).toHaveBeenCalledWith(expect.objectContaining({ amount: 6_050_000n }));
   });
 
+  it("refuses to place when the balance can't cover pull, Ruma's fee and gas", async () => {
+    const { profile, orders } = setup({ allowance: 0n });
+    // 6 + 0.05 small-order + 0.10 Ruma + 0.02 gas = 6.17 USDC
+    const balanceOf = vi.fn(async () => 6_169_999n);
+    await expect(
+      ensureAllowanceBeforePlacing(
+        { orders: orders as never, walletClient: {} as WalletClient, userAddress: USER, currency: "ARS" as never, usdcAmount: 6_000_000n, orderType: 1, rumaFee: 100_000n },
+        { profile: profile as never, balanceOf },
+      ),
+    ).rejects.toMatchObject({ name: "NotEnoughUsdcForFee", needed: 6_170_000n });
+    expect(orders.approveUsdc.execute).not.toHaveBeenCalled();
+  });
+
+  it("places when the balance covers everything, and skips the check without a fee", async () => {
+    const { profile, orders } = setup({ allowance: 0n });
+    const balanceOf = vi.fn(async () => 6_170_000n);
+    const params = { orders: orders as never, walletClient: {} as WalletClient, userAddress: USER, currency: "ARS" as never, usdcAmount: 6_000_000n, orderType: 1 as const };
+    await ensureAllowanceBeforePlacing({ ...params, rumaFee: 100_000n }, { profile: profile as never, balanceOf });
+    await ensureAllowanceBeforePlacing(params, { profile: profile as never, balanceOf: vi.fn(async () => 0n) });
+    expect(orders.approveUsdc.execute).toHaveBeenCalledTimes(2);
+  });
+
   it("tops up an allowance that covers the amount but not the fee before the payout pull", async () => {
     const { profile, orders } = setup({ allowance: 6_000_000n });
     await ensureAllowanceForPlacedOrder({ orders: orders as never, walletClient: {} as WalletClient, orderId: 900765n }, { profile: profile as never });

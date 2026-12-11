@@ -36,6 +36,9 @@ export interface Order {
   failureReason?: OrderFailureReason;
   errorMessage?: string;
 
+  /** Ruma's quoted fee went out with the payout details. */
+  rumaFeeCharged?: boolean;
+
   /** Set as soon as a merchant is seen accepting, before the QR is even scanned. */
   acceptedMerchant?: string;
   /** The accepted merchant's ECIES public key — needed to encrypt the scanned address. */

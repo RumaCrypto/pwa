@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ChevronDown } from "lucide-react";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { Button } from "@/components/ui/button";
 import { LanguagePicker } from "@/components/ui/language-picker";
@@ -8,16 +10,32 @@ import { RumaLogo } from "@/components/ui/ruma-logo";
 import { OnboardingCarousel, type OnboardingSlide } from "@/components/onboarding/onboarding-carousel";
 import {
   SendMoneyIllustration,
-  QrIllustration,
+  ControlIllustration,
   WalletIllustration,
 } from "@/components/onboarding/illustrations";
+import { AcceptLegal } from "@/components/legal/accept-legal";
 import { typography } from "@/constants/typography";
+import { useLegalAcceptance } from "@/lib/legal/use-legal-acceptance";
 
 export default function OnboardingWelcome() {
   const { t } = useI18n();
   const router = useRouter();
 
-  const goToLogin = () => router.push("/onboarding/login");
+  const { accepted, accept } = useLegalAcceptance();
+  const [checked, setChecked] = useState(false);
+
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect --
+       The stored acceptance is read after mount. */
+    if (accepted) setChecked(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [accepted]);
+
+  const goToLogin = () => {
+    if (!checked) return;
+    accept();
+    router.push("/onboarding/login");
+  };
 
   const slides: OnboardingSlide[] = [
     {
@@ -26,7 +44,7 @@ export default function OnboardingWelcome() {
       line: t("onboarding.welcome.slide1.line"),
     },
     {
-      illustration: <QrIllustration className="h-full w-full" />,
+      illustration: <ControlIllustration className="h-full w-full" />,
       title: t("onboarding.welcome.slide2.title"),
       line: t("onboarding.welcome.slide2.line"),
     },
@@ -50,14 +68,27 @@ export default function OnboardingWelcome() {
       <OnboardingCarousel slides={slides} />
 
       <div className="mt-8 flex flex-col items-center gap-3 px-6">
-        <Button onClick={goToLogin}>{t("onboarding.welcome.startbutton")}</Button>
+        <div className="mb-1 w-full px-1">
+          <AcceptLegal checked={checked} onChange={setChecked} />
+        </div>
+        <Button onClick={goToLogin} disabled={!checked}>
+          {t("onboarding.welcome.startbutton")}
+        </Button>
         <button
           onClick={goToLogin}
+          disabled={!checked}
           style={typography.label1}
-          className="py-2 text-text active:opacity-60"
+          className="py-2 text-text active:opacity-60 disabled:opacity-40"
         >
           {t("onboarding.welcome.login")}
         </button>
+        <details className="group mt-1 px-2 text-center text-text-tertiary" style={typography.body7}>
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1 [&::-webkit-details-marker]:hidden">
+            {t("legal.disclaimer.short")}
+            <ChevronDown size={12} className="transition-transform group-open:rotate-180" />
+          </summary>
+          <p className="mt-1">{t("legal.disclaimer")}</p>
+        </details>
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 import { mergeNetworkCostField } from "@/lib/gas/operating-costs";
 import { baseClient } from "@/lib/viem";
 import { getP2pOrders } from "./p2p-orders";
+import { payoutFee } from "@/lib/fees/ramp-fee";
 import { confirmUsdcTransfer, submitPayoutAddress } from "./order-execution";
 import { isTerminal, type P2pOrder, type RumaTransferOrder } from "./orders";
 import type { OrderPatch } from "./send-context";
@@ -110,16 +111,23 @@ export function useOrderTracking(
         updateOrder(currentOrder.id, { acceptedMerchant: fetched.acceptedMerchant });
 
         try {
-          const { walletClient, gasCharges } = await getWalletClient();
+          const { walletClient, gasCharges, sendBatch } = await getWalletClient();
+          const fee = payoutFee(currentOrder.quote);
           await submitPayoutAddress({
             orders: getP2pOrders(),
             walletClient,
             orderId: currentOrder.p2pOrderId,
             merchantPublicKey: fetched.pubkey,
             paymentAddress: currentPayoutReference,
+            fee,
+            sendBatch,
           });
           // Adds this transaction's gas to what placing the order cost.
-          updateOrder(currentOrder.id, { phase: "awaiting_completion", networkCost: mergeNetworkCostField(currentOrder.networkCost, gasCharges) });
+          updateOrder(currentOrder.id, {
+            phase: "awaiting_completion",
+            networkCost: mergeNetworkCostField(currentOrder.networkCost, gasCharges),
+            rumaFeeCharged: fee !== null,
+          });
         } catch (err) {
           updateOrder(currentOrder.id, {
             phase: "failed",

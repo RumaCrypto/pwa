@@ -5,6 +5,7 @@ import type { DepositStorage } from "../deposits";
 import { SIGN_MARGIN_MS, type WithdrawQuote, type WithdrawQuoteRequest } from "../quote";
 import { failedBeforeBroadcast, isMissingGas, isUserRejection } from "../withdraw-execution";
 import { WithdrawError } from "../withdraw-errors";
+import { gasShortfall } from "./gas-hold-back";
 import { activeConversionFor, saveConversion, updateConversion, type OwnWalletConversion } from "./conversions";
 import type { OwnWalletBalance } from "./balances";
 
@@ -90,7 +91,8 @@ export async function executeConversion(
   } catch (err) {
     if (isUncoveredGas(err) || isUserRejection(err) || failedBeforeBroadcast(err)) {
       const code = isUncoveredGas(err) ? "reverted" : isUserRejection(err) ? "rejected" : isMissingGas(err) ? "gas" : "reverted";
-      console.error(`Conversion transfer not sent (${code})\n${describeCauses(err)}`, err);
+      // A gas shortfall is logged by runConversion, which retries it with the gas held back.
+      if (gasShortfall(err) === null) console.error(`Conversion transfer not sent (${code})\n${describeCauses(err)}`, err);
       updateConversion(deps.storage, address, { phase: "transfer_failed" });
       throw new WithdrawError(code, undefined, { cause: err });
     }

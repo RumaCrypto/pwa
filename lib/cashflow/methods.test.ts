@@ -2,13 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   ADD_METHODS,
   OUT_METHODS,
-  WITHDRAW_FEE,
   enabledMethods,
   isAdvanced,
   isAvailable,
-  withdrawTotal,
 } from "./methods";
-import { fromNumber } from "@/lib/money/money";
 import type { Flags } from "@/lib/flags";
 
 describe("method catalogues", () => {
@@ -48,16 +45,5 @@ describe("isAvailable", () => {
     expect(isAvailable("wallet")).toBe(true);
     expect(isAvailable("bank")).toBe(true);
     expect(isAvailable("cash")).toBe(false);
-  });
-});
-
-describe("withdrawTotal", () => {
-  it("adds the flat fee from the designs", () => {
-    expect(WITHDRAW_FEE).toEqual(fromNumber(0.5, "USD"));
-    expect(withdrawTotal(fromNumber(100, "USD"))).toEqual(fromNumber(100.5, "USD"));
-  });
-
-  it("charges nothing on nothing", () => {
-    expect(withdrawTotal(fromNumber(0, "USD")).amount).toBe(50n);
   });
 });

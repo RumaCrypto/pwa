@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import type { Address, WalletClient } from "viem";
 
 import { getP2pOrders } from "@/lib/send/p2p-orders";
+import { placeWithBuyFee, registerBuyFeeAuth, type GetToken, type SignBuyFee } from "@/lib/fees/buy-fee-client";
 import { sdkCurrencyForCountry } from "@/lib/contacts/contacts";
 import { placeBuyOrder, confirmBuyOrderPaid } from "./order-execution";
 import type { DepositQuote } from "./quote";
@@ -22,6 +23,10 @@ export interface PlaceDepositOrderParams {
   /** The wallet client's `gasCharges`, to store this action's network cost on the order. */
   gasCharges?: () => GasCharge[];
   userAddress: Address;
+  /** Signs Ruma's fee authorization; asked before the order is placed. */
+  signTypedData: SignBuyFee | null;
+  /** The Privy session token, to hand the fee authorization to the server. */
+  getToken: GetToken;
 }
 
 export interface MarkDepositOrderPaidParams {
@@ -62,7 +67,7 @@ type StoredOrder = Omit<
   p2pOrderId: string;
   actualUsdcAmount?: string;
   actualFiatAmount?: string;
-  quote: Omit<DepositQuote, "local" | "usdc"> & { local: SerialisedMoney; usdc: SerialisedMoney };
+  quote: Omit<DepositQuote, "local" | "usdc" | "fee"> & { local: SerialisedMoney; usdc: SerialisedMoney; fee?: SerialisedMoney };
 };
 
 function readOrders(): Order[] {
@@ -82,6 +87,8 @@ function readOrders(): Order[] {
         // JSON has no bigint; amounts were written as decimal strings.
         local: reviveMoney(order.quote.local),
         usdc: reviveMoney(order.quote.usdc),
+        // Orders stored before the fee existed had none.
+        fee: order.quote.fee ? reviveMoney(order.quote.fee) : { amount: 0n, currency: "USD" },
       },
     }));
   } catch {
@@ -99,19 +106,29 @@ function writeOrders(orders: Order[]): void {
 export function DepositProvider({ children }: { children: ReactNode }) {
   const [quote, setQuote] = useState<DepositQuote | null>(null);
 
-  const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, gasCharges }: PlaceDepositOrderParams) => {
+  const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, gasCharges, signTypedData, getToken }: PlaceDepositOrderParams) => {
     // Consistent by construction: `usdc` was derived from `local` via the
     // same locked rate, so the pair won't trip the contract's slippage check.
     const usdcAmount = placed.usdc.amount * TO_SDK_SCALE;
     const fiatAmount = placed.local.amount * TO_SDK_SCALE;
 
-    const { orderId: p2pOrderId, txHash } = await placeBuyOrder({
-      orders: getP2pOrders(),
-      walletClient,
-      userAddress,
-      currency: sdkCurrencyForCountry(placed.country),
-      usdcAmount,
-      fiatAmount,
+    const {
+      placed: { orderId: p2pOrderId, txHash },
+      buyFee,
+    } = await placeWithBuyFee({
+      fee: placed.fee,
+      from: userAddress,
+      sign: signTypedData,
+      place: () =>
+        placeBuyOrder({
+          orders: getP2pOrders(),
+          walletClient,
+          userAddress,
+          currency: sdkCurrencyForCountry(placed.country),
+          usdcAmount,
+          fiatAmount,
+        }),
+      register: (orderId, auth) => registerBuyFeeAuth(orderId, auth, getToken),
     });
 
     const order: Order = {
@@ -125,6 +142,7 @@ export function DepositProvider({ children }: { children: ReactNode }) {
       placeTxHash: txHash,
       networkCost: networkCostField(gasCharges),
       phase: "awaiting_merchant",
+      buyFee,
     };
     writeOrders([order, ...readOrders()]);
     return order;

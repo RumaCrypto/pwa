@@ -12,17 +12,14 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { useConverted, useMoney } from "@/lib/money/money-context";
 import { fromDecimalString, fromMinor } from "@/lib/money/money";
-import {
-  OUT_METHODS,
-  WITHDRAW_FEE,
-  enabledMethods,
-  isAdvanced,
-} from "@/lib/cashflow/methods";
+import { OUT_METHODS, enabledMethods, isAdvanced } from "@/lib/cashflow/methods";
+import { useFeeLabels } from "@/lib/fees/use-fee-labels";
 
 export default function WithdrawScreen() {
   const { t } = useI18n();
   const { format } = useMoney();
   const methods = enabledMethods(OUT_METHODS);
+  const fees = useFeeLabels();
 
   const { user } = usePrivy();
   const { balance } = useUsdcBalance(user?.wallet?.address);
@@ -54,7 +51,11 @@ export default function WithdrawScreen() {
 
       <div className="mt-6 border-t border-border-light pt-2">
         <DetailRow label={t("cashflow.available")} value={format(displayBalance ?? usdBalance)} />
-        <DetailRow label={t("cashflow.cost")} value={format(WITHDRAW_FEE)} />
+        <DetailRow
+          label={t("cashflow.costBank")}
+          value={fees.rampMin ? `${fees.ramp} · ${t("help.costs.min", { amount: fees.rampMin })}` : fees.ramp}
+        />
+        <DetailRow label={t("cashflow.costWallet")} value={fees.wallet} />
         <DetailRow label={t("cashflow.arrives")} value={t("cashflow.arrivesToday")} />
       </div>
     </Screen>

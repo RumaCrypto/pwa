@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeFunctionData, parseAbi, type Address } from "viem";
-import { ALLOWED_AA_METHODS, SIMPLE_7702_IMPLEMENTATION, PIMLICO_PAYMASTER, paymasterModeOf, allowedTargets, diamondAddress, isPayoutDetailsOnly, SET_SELL_ORDER_UPI_SELECTOR, callGasLimitFor, callsOfUserOperation, sponsorshipProblem, userOperationShapeProblem } from "./policy";
+import { ALLOWED_AA_METHODS, SIMPLE_7702_IMPLEMENTATION, PIMLICO_PAYMASTER, paymasterModeOf, allowedTargets, diamondAddress, isPayoutDetailsCall, SET_SELL_ORDER_UPI_SELECTOR, callGasLimitFor, callsOfUserOperation, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 const DIAMOND = "0x4cad6eC90e65baBec9335cAd728DDC610c316368" as Address;
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address;
@@ -67,7 +67,7 @@ describe("callGasLimitFor", () => {
   });
 });
 
-describe("isPayoutDetailsOnly", () => {
+describe("isPayoutDetailsCall", () => {
   const setUpiData = encodeFunctionData({
     abi: parseAbi(["function setSellOrderUpiWithFiat(uint256,string,uint256)"]),
     functionName: "setSellOrderUpiWithFiat",
@@ -79,11 +79,32 @@ describe("isPayoutDetailsOnly", () => {
     expect(SET_SELL_ORDER_UPI_SELECTOR).toBe(setUpiData.slice(0, 10));
   });
 
+  const T = "0x7777777777777777777777777777777777777777" as Address;
+  const OTHER = "0x2222222222222222222222222222222222222222" as Address;
+  const call = (target: Address, data: `0x${string}`) => ({ target, value: 0n, data });
+  const upi = call(DIAMOND, setUpiData);
+  const feeTo = (to: Address, amount: bigint) =>
+    call(USDC, encodeFunctionData({ abi: parseAbi(["function transfer(address,uint256)"]), functionName: "transfer", args: [to, amount] }));
+  const approveTo = (to: Address, amount: bigint) =>
+    call(USDC, encodeFunctionData({ abi: parseAbi(["function approve(address,uint256)"]), functionName: "approve", args: [to, amount] }));
+  const calls = (...items: ReturnType<typeof call>[]) => encodeFunctionData({ abi: SIMPLE_7702, functionName: "executeBatch", args: [items] });
+
   it("accepts exactly one setSellOrderUpiWithFiat call to the diamond", () => {
-    expect(isPayoutDetailsOnly(setUpi, DIAMOND)).toBe(true);
-    expect(isPayoutDetailsOnly(setUpi, null)).toBe(false);
-    expect(isPayoutDetailsOnly(execute(DIAMOND), DIAMOND)).toBe(false);
-    expect(isPayoutDetailsOnly(encodeFunctionData({ abi: SIMPLE_7702, functionName: "execute", args: [DIAMOND, 1n, setUpiData] }), DIAMOND)).toBe(false);
+    expect(isPayoutDetailsCall(setUpi, DIAMOND, T)).toBe(true);
+    expect(isPayoutDetailsCall(calls(upi), DIAMOND, T)).toBe(true);
+    expect(isPayoutDetailsCall(setUpi, null, T)).toBe(false);
+    expect(isPayoutDetailsCall(execute(DIAMOND), DIAMOND, T)).toBe(false);
+    expect(isPayoutDetailsCall(encodeFunctionData({ abi: SIMPLE_7702, functionName: "execute", args: [DIAMOND, 1n, setUpiData] }), DIAMOND, T)).toBe(false);
+  });
+
+  it("accepts it preceded by Ruma's fee to the treasury, and nothing else", () => {
+    expect(isPayoutDetailsCall(calls(feeTo(T, 500_000n), upi), DIAMOND, T)).toBe(true);
+    expect(isPayoutDetailsCall(calls(feeTo(OTHER, 500_000n), upi), DIAMOND, T)).toBe(false);
+    expect(isPayoutDetailsCall(calls(feeTo(T, 0n), upi), DIAMOND, T)).toBe(false);
+    expect(isPayoutDetailsCall(calls(upi, feeTo(T, 1n)), DIAMOND, T)).toBe(false);
+    expect(isPayoutDetailsCall(calls(feeTo(T, 1n), upi), DIAMOND, null)).toBe(false);
+    expect(isPayoutDetailsCall(calls(approveTo(T, 1n), upi), DIAMOND, T)).toBe(false);
+    expect(isPayoutDetailsCall(calls(feeTo(T, 1n), feeTo(T, 1n), upi), DIAMOND, T)).toBe(false);
   });
 });
 

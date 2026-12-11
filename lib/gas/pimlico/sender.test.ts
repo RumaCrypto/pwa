@@ -187,7 +187,7 @@ describe("prepareGasOperation", () => {
   it("prepares a sponsored operation without an approval while free operations remain", async () => {
     const { deps, prepareCalls } = fakeDeps();
     const call = transfer(1_000_000n);
-    const { mode, quote } = await prepareGasOperation(deps, call);
+    const { mode, quote } = await prepareGasOperation(deps, [call]);
     expect(mode).toBe("sponsored");
     expect(quote).toBeNull();
     expect(prepareCalls).toHaveLength(1);
@@ -198,31 +198,31 @@ describe("prepareGasOperation", () => {
 
   it("prices an erc20 operation with one prepare, at the approval a full prepare would make", async () => {
     const full = fakeDeps({ modes: ["erc20"] });
-    await prepareGasOperation(full.deps, transfer(1n));
+    await prepareGasOperation(full.deps, [transfer(1n)]);
     const approved = approvalOf(full.prepareCalls[1].calls[0])?.amount;
 
     const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"] });
-    await expect(priceGasOperation(deps, transfer(1n))).resolves.toBe(approved);
+    await expect(priceGasOperation(deps, [transfer(1n)])).resolves.toBe(approved);
     expect(prepareCalls).toHaveLength(1);
     expect(deps.allowance).not.toHaveBeenCalled();
   });
 
   it("prices a sponsored operation at nothing, without estimating it", async () => {
     const { deps, prepareCalls } = fakeDeps();
-    await expect(priceGasOperation(deps, transfer(1n))).resolves.toBe(0n);
+    await expect(priceGasOperation(deps, [transfer(1n)])).resolves.toBe(0n);
     expect(prepareCalls).toHaveLength(0);
     expect(deps.estimate).not.toHaveBeenCalled();
   });
 
   it("says how much gas is needed when the wallet cannot pay it", async () => {
     const { deps } = fakeDeps({ modes: ["erc20"], balance: vi.fn(async () => 5n) });
-    await expect(priceGasOperation(deps, transfer(1n))).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+    await expect(priceGasOperation(deps, [transfer(1n)])).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
   });
 
   it("prepends an exact USDC approval in erc20 mode", async () => {
     const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"] });
     const call = transfer(1_000_000n);
-    const { mode, quote } = await prepareGasOperation(deps, call);
+    const { mode, quote } = await prepareGasOperation(deps, [call]);
     expect(mode).toBe("erc20");
     expect(quote).toEqual(QUOTE);
     expect(deps.estimate).not.toHaveBeenCalled();
@@ -243,14 +243,14 @@ describe("prepareGasOperation", () => {
     const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"], token: ARB_USDC, balance: vi.fn(async () => 1_000_000n) });
     const call = { ...transfer(1_000_000n), to: ARB_USDC };
     // The whole balance is being sent, so nothing is left for gas.
-    await expect(prepareGasOperation(deps, call)).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+    await expect(prepareGasOperation(deps, [call])).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
     expect(prepareCalls[0].calls[0].to).toBe(ARB_USDC);
   });
 
   it("resets the approval to 0 first in both passes when the token needs it", async () => {
     const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"], resetApproval: true, allowance: vi.fn(async () => 7n) });
     const call = transfer(1_000_000n);
-    await prepareGasOperation(deps, call);
+    await prepareGasOperation(deps, [call]);
     for (const { calls } of prepareCalls) {
       expect(calls).toHaveLength(3);
       expect(approvalOf(calls[0])).toEqual({ spender: PAYMASTER, amount: 0n });
@@ -261,14 +261,14 @@ describe("prepareGasOperation", () => {
   it("skips the approval when the allowance already covers the cost", async () => {
     const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"], allowance: vi.fn(async () => maxUint256) });
     const call = transfer(1_000_000n);
-    await prepareGasOperation(deps, call);
+    await prepareGasOperation(deps, [call]);
     expect(prepareCalls[1].calls).toEqual([call]);
     expect(deps.allowance).toHaveBeenCalledWith(PAYMASTER);
   });
 
   it("refuses before signing when the transfer leaves too little USDC for gas", async () => {
     const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"], balance: vi.fn(async () => 1_000_000n) });
-    const error = await prepareGasOperation(deps, transfer(1_000_000n)).catch((e: unknown) => e);
+    const error = await prepareGasOperation(deps, [transfer(1_000_000n)]).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NotEnoughUsdcForGas);
     expect((error as NotEnoughUsdcForGas).neededUsdc).toBe((390_000n * 10_000_000n * 3_000_000_000n) / 10n ** 18n);
     expect(prepareCalls).toHaveLength(1); // the estimate pass only
@@ -280,7 +280,7 @@ describe("prepareGasOperation", () => {
       balance: vi.fn(async () => 1_000_000n),
       prepare: vi.fn(async () => Promise.reject(new Error("UserOperation reverted during simulation"))),
     });
-    const error = await prepareGasOperation(deps, transfer(1_000_000n)).catch((e: unknown) => e);
+    const error = await prepareGasOperation(deps, [transfer(1_000_000n)]).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NotEnoughUsdcForGas);
     expect((error as NotEnoughUsdcForGas).neededUsdc).toBe(((3_000_000n + 30_000n) * 5_000_000n * 3_000_000_000n) / 10n ** 18n);
     // The whole send, then the probe that could not be estimated either.
@@ -297,7 +297,7 @@ describe("prepareGasOperation", () => {
       if (sent === 1_000_000n) throw new Error("AA50 postOp reverted");
       return echo(calls, limits);
     });
-    const error = await prepareGasOperation(deps, transfer(1_000_000n)).catch((e: unknown) => e);
+    const error = await prepareGasOperation(deps, [transfer(1_000_000n)]).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NotEnoughUsdcForGas);
     // The same limits as an operation that can pay (see "leaves too little USDC" above).
     expect((error as NotEnoughUsdcForGas).neededUsdc).toBe((390_000n * 10_000_000n * 3_000_000_000n) / 10n ** 18n);
@@ -311,7 +311,7 @@ describe("prepareGasOperation", () => {
       if (usdcTransferredBy(calls, USDC_ADDRESS_BASE) === 1_000_000n) throw cause;
       return echo(calls, limits);
     });
-    const error = await prepareGasOperation(deps, transfer(1_000_000n)).catch((e: unknown) => e);
+    const error = await prepareGasOperation(deps, [transfer(1_000_000n)]).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SponsorshipRefused);
     expect((error as Error).cause).toBe(cause);
   });
@@ -319,7 +319,7 @@ describe("prepareGasOperation", () => {
   it("calls a failed erc20 estimate a refusal when the balance covers the gas", async () => {
     const cause = new Error("UserOperation reverted during simulation");
     const { deps } = fakeDeps({ modes: ["erc20"], prepare: vi.fn(async () => Promise.reject(cause)) });
-    const error = await prepareGasOperation(deps, transfer(1_000_000n)).catch((e: unknown) => e);
+    const error = await prepareGasOperation(deps, [transfer(1_000_000n)]).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SponsorshipRefused);
     expect((error as Error).cause).toBe(cause);
   });
@@ -331,20 +331,38 @@ describe("prepareGasOperation", () => {
       const op = await echo(calls, limits);
       return limits ? { ...op, paymasterVerificationGasLimit: 400_000n } : op;
     });
-    await expect(prepareGasOperation(deps, transfer(1_000_000n))).rejects.toBeInstanceOf(SponsorshipRefused);
+    await expect(prepareGasOperation(deps, [transfer(1_000_000n)])).rejects.toBeInstanceOf(SponsorshipRefused);
     expect(prepareCalls).toHaveLength(2);
   });
 
   it("asks for the gas mode of this call, so the proxy can always sponsor payout details", async () => {
     const { deps } = fakeDeps();
     const call = transfer(1_000_000n);
-    await prepareGasOperation(deps, call);
-    expect(deps.getMode).toHaveBeenCalledWith(call);
+    await prepareGasOperation(deps, [call]);
+    expect(deps.getMode).toHaveBeenCalledWith([call]);
+  });
+
+  it("prepares several calls as one operation, in order", async () => {
+    const { deps, prepareCalls } = fakeDeps();
+    const calls = [transfer(100_000n), transfer(1_000_000n)];
+    await prepareGasOperation(deps, calls);
+    expect(deps.getMode).toHaveBeenCalledWith(calls);
+    expect(deps.estimate).toHaveBeenCalledWith(calls);
+    expect(prepareCalls[0].calls).toEqual(calls);
+  });
+
+  it("puts the paymaster approval before all the calls in erc20 mode", async () => {
+    const { deps, prepareCalls } = fakeDeps({ modes: ["erc20"] });
+    const calls = [transfer(100_000n), transfer(1_000_000n)];
+    await prepareGasOperation(deps, calls);
+    const last = prepareCalls[prepareCalls.length - 1].calls;
+    expect(approvalOf(last[0])?.spender).toBe(PAYMASTER);
+    expect(last.slice(1)).toEqual(calls);
   });
 
   it("refuses erc20 mode when there is no USDC quote", async () => {
     const { deps } = fakeDeps({ modes: ["erc20"], getQuote: vi.fn(async () => null) });
-    await expect(prepareGasOperation(deps, transfer(1n))).rejects.toThrow(new SponsorshipRefused("USDC gas is not available"));
+    await expect(prepareGasOperation(deps, [transfer(1n)])).rejects.toThrow(new SponsorshipRefused("USDC gas is not available"));
     expect(deps.prepare).not.toHaveBeenCalled();
   });
 
@@ -353,7 +371,7 @@ describe("prepareGasOperation", () => {
       modes: ["sponsored", "erc20"],
       estimate: vi.fn(async () => Promise.reject(new SponsorshipRefused("sponsorshipPolicy limit reached"))),
     });
-    const { mode } = await prepareGasOperation(deps, transfer(1_000_000n));
+    const { mode } = await prepareGasOperation(deps, [transfer(1_000_000n)]);
     expect(mode).toBe("erc20");
     expect(deps.getMode).toHaveBeenCalledTimes(2);
   });
@@ -363,7 +381,7 @@ describe("prepareGasOperation", () => {
       modes: ["sponsored"],
       estimate: vi.fn(async () => Promise.reject(new SponsorshipRefused("sponsorshipPolicy limit reached"))),
     });
-    await expect(prepareGasOperation(deps, transfer(1_000_000n))).rejects.toBeInstanceOf(SponsorshipRefused);
+    await expect(prepareGasOperation(deps, [transfer(1_000_000n)])).rejects.toBeInstanceOf(SponsorshipRefused);
     expect(deps.getMode).toHaveBeenCalledTimes(2);
     expect(deps.estimate).toHaveBeenCalledTimes(2);
   });
@@ -388,9 +406,9 @@ describe("createPimlicoSender", () => {
   const OWNER: Address = "0x1111111111111111111111111111111111111111";
   const PAYMASTER: Address = "0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402";
   const RECIPIENT: Address = "0x2222222222222222222222222222222222222222";
-  const send = (amount: bigint) => ({
+  const send = (amount: bigint): AaCall => ({
     to: USDC_ADDRESS_BASE,
-    value: "0x0" as Hex,
+    value: 0n,
     data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [RECIPIENT, amount] }),
   });
 
@@ -420,7 +438,7 @@ describe("createPimlicoSender", () => {
       diamond: null,
     });
 
-    await expect(sender(send(1_000_000n))).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+    await expect(sender([send(1_000_000n)])).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
 
     expect(client.getCode).toHaveBeenCalled();
     expect(signAuthorization).toHaveBeenCalledWith(expect.objectContaining({ contractAddress: SIMPLE_7702_IMPLEMENTATION, chainId: base.id }));
@@ -459,7 +477,7 @@ describe("createPimlicoSender", () => {
     });
     const onStage = vi.fn();
 
-    await expect(sender(send(1_000_000n), onStage)).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+    await expect(sender([send(1_000_000n)], onStage)).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
     expect(onStage.mock.calls).toEqual([["pricing"]]);
   });
 
@@ -487,12 +505,12 @@ describe("createPimlicoSender", () => {
     });
 
     // (50k + 130k call, with its headroom + 100k + 30k postOp) gas × the max fee × the rate. The stub can't sign or send.
-    await expect(sender.price(send(1n))).resolves.toBe(9_300n);
+    await expect(sender.price([send(1n)])).resolves.toBe(9_300n);
     // One prepare prices it; the exact-approval prepare is only for sending.
     expect(bundlerStub.prepareCalls).toHaveLength(1);
 
     mode = "sponsored";
-    await expect(sender.price(send(1n))).resolves.toBe(0n);
+    await expect(sender.price([send(1n)])).resolves.toBe(0n);
   });
 
   it("prices user operations at Pimlico's gas price, never the node's zero priority fee", async () => {

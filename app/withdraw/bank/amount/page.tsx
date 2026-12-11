@@ -24,7 +24,9 @@ import { convert } from "@/lib/money/money";
 import { buildQuote } from "@/lib/send/quote";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { useLimits } from "@/lib/limits/limits-context";
-import { balanceToMoney, fitsBalance, maxSend, shareOfMax, toDraft } from "@/lib/withdraw/amount";
+import { balanceToMoney, fitsBalance, maxSend, sendCosts, shareOfMax, toDraft } from "@/lib/withdraw/amount";
+import { CostBreakdown } from "@/components/ui/cost-breakdown";
+import { useP2pFees } from "@/lib/fees/use-p2p-fees";
 import { usePrivy } from "@privy-io/react-auth";
 
 /** Shares of the most the user can send once the fee is counted; 100 is "Max". */
@@ -47,6 +49,9 @@ export default function WithdrawAmountStep() {
 
   const hasDetails = Object.keys(details).length > 0;
 
+  // p2p.me's small-order fee, held back by Max; when it applies Ruma drops its minimum.
+  const fees = useP2pFees(country);
+
   useEffect(() => {
     // Details live in memory only for the session's flow; a reload restarts at step one.
     if (loaded && (!country || !hasDetails)) router.replace("/withdraw/bank");
@@ -58,11 +63,14 @@ export default function WithdrawAmountStep() {
   const receive = rate !== null ? convert(send, rate, target) : null;
   const available = balance !== null ? balanceToMoney(balance) : null;
   // The fee leaves the balance too, so the check is on the total, not just the send.
-  const overBalance = available !== null && !fitsBalance(send, available);
+  const overBalance = available !== null && !fitsBalance(send, available, fees);
   // The limit caps the USDC sold, not the fiat paid out. Unknown until read; the contract stays the final word.
   const sellLimit = limits ? limits.sell : null;
   // What can actually go out: the balance after the fee, capped at the sell limit.
-  const max = available !== null ? maxSend(available, sellLimit) : null;
+  const max = available !== null ? maxSend(available, sellLimit, fees) : null;
+  // Itemized for what's typed, or for Max before typing, so Available explains itself.
+  const costed = send.amount > 0n ? send : max && max.amount > 0n ? max : null;
+  const costs = costed ? sendCosts(costed, fees) : null;
   const canUseShares = max !== null && max.amount > 0n;
   const overLimit = sellLimit !== null && send.amount > sellLimit.amount;
   const ready = send.amount > 0n && rate !== null && !overBalance && !overLimit;
@@ -73,7 +81,7 @@ export default function WithdrawAmountStep() {
 
   const handleContinue = () => {
     if (rate === null) return;
-    setQuote(buildQuote(send, rate, target));
+    setQuote(buildQuote(send, rate, target, new Date(), { p2pFees: fees }));
     router.push("/withdraw/bank/review");
   };
 
@@ -124,7 +132,7 @@ export default function WithdrawAmountStep() {
           </p>
           <div className="flex shrink-0 gap-1">
             {SHARES.map((percent) => {
-              const share = available ? shareOfMax(available, percent, sellLimit) : null;
+              const share = available ? shareOfMax(available, percent, sellLimit, fees) : null;
               const active = draft !== "" && share !== null && share.amount === send.amount;
               return (
                 <button
@@ -144,6 +152,10 @@ export default function WithdrawAmountStep() {
             })}
           </div>
         </div>
+
+        {costs && (
+          <CostBreakdown costs={costs} className="mt-4 border-t border-border-light pt-4" />
+        )}
 
         <div className="my-4 border-t border-border-light" />
 

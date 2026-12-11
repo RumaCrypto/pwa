@@ -68,60 +68,25 @@ export function SendMoneyIllustration(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** Slide 2 — pay local QR codes in your country. */
-export function QrIllustration(props: SVGProps<SVGSVGElement>) {
-  // Build a 21x21 matrix (real QR "version 1" proportions): three finder
-  // patterns, a timing row/column and a dense, deterministic data fill so it
-  // reads like an actual scannable code rather than a few loose squares.
-  const N = 21;
-  const size = 60;
-  const qx = 110;
-  const qy = 110;
-  const m = size / N;
-  const finderZone = (x: number, y: number) =>
-    (x < 8 && y < 8) || (x >= N - 8 && y < 8) || (x < 8 && y >= N - 8);
-  const finderOn = (x: number, y: number) => {
-    for (const [bx, by] of [[0, 0], [N - 7, 0], [0, N - 7]]) {
-      if (x >= bx && x < bx + 7 && y >= by && y < by + 7) {
-        const lx = x - bx;
-        const ly = y - by;
-        const ring = lx === 0 || lx === 6 || ly === 0 || ly === 6;
-        const center = lx >= 2 && lx <= 4 && ly >= 2 && ly <= 4;
-        return ring || center;
-      }
-    }
-    return false;
-  };
-  const cells: Array<[number, number]> = [];
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      let on: boolean;
-      if (finderZone(x, y)) on = finderOn(x, y);
-      else if (x === 6 || y === 6) on = (x + y) % 2 === 0; // timing pattern
-      else on = (x * 17 + y * 31 + x * y * 7) % 13 < 6; // pseudo-random data
-      if (on) cells.push([x, y]);
-    }
-  }
-
+/** Slide 2 — your money stays in your own wallet. */
+export function ControlIllustration(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...svg} {...props}>
       <Disc />
 
-      {/* phone */}
-      <rect x="94" y="60" width="92" height="160" rx="22" fill={NAVY} opacity="0.08" transform="translate(0 6)" />
-      <rect x="94" y="60" width="92" height="160" rx="22" fill={BLUE} />
-      <rect x="104" y="74" width="72" height="132" rx="13" fill={WHITE} />
+      {/* shield */}
+      <path d="M140 66l56 20v52c0 38-24 64-56 76-32-12-56-38-56-76V86z" fill={NAVY} opacity="0.08" transform="translate(0 6)" />
+      <path d="M140 66l56 20v52c0 38-24 64-56 76-32-12-56-38-56-76V86z" fill={BLUE} />
+      <path d="M140 82l42 15v41c0 29-18 50-42 60z" fill={BLUE_SOFT} opacity="0.35" />
 
-      {/* QR matrix */}
-      <g fill={NAVY}>
-        {cells.map(([x, y], i) => (
-          <rect key={i} x={qx + x * m} y={qy + y * m} width={m + 0.35} height={m + 0.35} rx="0.6" />
-        ))}
-      </g>
+      {/* keyhole */}
+      <circle cx="140" cy="128" r="14" fill={WHITE} />
+      <path d="M133 136h14l4 30h-22z" fill={WHITE} />
 
-      {/* amber scan line */}
-      <ellipse cx="140" cy="140" rx="34" ry="7" fill={ACCENT} opacity="0.25" />
-      <rect x="108" y="137.5" width="64" height="4" rx="2" fill={ACCENT} />
+      {/* amber check: only you */}
+      <circle cx="192" cy="190" r="23" fill={NAVY} opacity="0.08" transform="translate(0 5)" />
+      <circle cx="192" cy="190" r="22" fill={ACCENT} />
+      <path d="M182 190l7 7 13-14" stroke={ACCENT_DARK} strokeWidth="4" fill="none" />
     </svg>
   );
 }

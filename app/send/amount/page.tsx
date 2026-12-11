@@ -24,6 +24,7 @@ import { convert } from "@/lib/money/money";
 import { buildQuote } from "@/lib/send/quote";
 import { usePrivy } from "@privy-io/react-auth";
 import { useTxLimits } from "@/hooks/use-tx-limits";
+import { useP2pFees } from "@/lib/fees/use-p2p-fees";
 
 const QUICK = [20, 50, 100];
 
@@ -46,6 +47,8 @@ export default function SendAmountStep() {
   // The order settles in the contact's corridor, so that is the limit that applies.
   // A Ruma contact is a plain USDC transfer that never touches p2p.me's limits.
   const { limits } = useTxLimits(user?.wallet?.address, contact && !isRuma ? contact.country : null);
+  // When p2p.me bills its small-order fee, Ruma drops its minimum.
+  const p2pFees = useP2pFees(contact && !isRuma ? contact.country : null);
 
   useEffect(() => {
     // Waiting for `loaded` matters most right after creating a contact, when the
@@ -68,7 +71,7 @@ export default function SendAmountStep() {
 
   const handleContinue = () => {
     if (rate === null) return;
-    setQuote(buildQuote(send, rate, target));
+    setQuote(buildQuote(send, rate, target, new Date(), { fee: isRuma ? "none" : "ramp", p2pFees }));
     router.push("/send/review");
   };
 
