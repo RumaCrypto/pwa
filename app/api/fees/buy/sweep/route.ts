@@ -5,7 +5,7 @@ import { buyFeeConfigProblem, buyFeeDeps } from "@/lib/fees/buy-fee-server";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-/** Vercel Cron: collects every completed buy order's fee the app did not. */
+/** Scheduled by QStash (Bearer CRON_SECRET): collects every completed buy order's fee the app did not. */
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
