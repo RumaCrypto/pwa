@@ -31,12 +31,22 @@ const setUpiWithApproval = encodeFunctionData({
   functionName: "executeBatch",
   args: [[{ target: USDC, value: 0n, data: "0x" }, { target: DIAMOND, value: 0n, data: setUpiData }]],
 });
+const TREASURY = "0x7777777777777777777777777777777777777777" as Address;
+const feeTo = (to: Address, amount: bigint) =>
+  encodeFunctionData({ abi: parseAbi(["function transfer(address to, uint256 amount)"]), functionName: "transfer", args: [to, amount] });
+const setUpiWithFee = (to: Address = TREASURY, amount = 500_000n) =>
+  encodeFunctionData({
+    abi: SIMPLE_7702,
+    functionName: "executeBatch",
+    args: [[{ target: USDC, value: 0n, data: feeTo(to, amount) }, { target: DIAMOND, value: 0n, data: setUpiData }]],
+  });
 const userOp = (callData = execute(USDC), nonce = "0x0") => ({ sender: USER_WALLET, callData, nonce });
 
 function deps(overrides: Partial<AaProxyDeps> = {}): AaProxyDeps {
   return {
     targets: [DIAMOND, USDC],
     diamond: DIAMOND,
+    treasury: TREASURY,
     policyId: "sp_real",
     freeOps: createMemoryFreeOps(),
     freeOpsLimit: 2,
@@ -331,6 +341,26 @@ describe("handleAaRpc", () => {
         expect(await handleAaRpc({ jsonrpc: "2.0", id: 24, method: "eth_sendUserOperation", params: [payout(setUpiWithApproval), ENTRY_POINT] }, "u1", d)).toMatchObject({
           error: { code: -32001, message: "Sponsorship refused: free operations used up" },
         });
+      });
+
+      it("sponsors Ruma's fee batched with setUpi, and never counts it", async () => {
+        const d = deps();
+        await d.freeOps.exhaust("u1");
+        expect(await modeFor(d, setUpiWithFee())).toMatchObject({ result: { mode: "sponsored" } });
+        await handleAaRpc(pm([userOp(setUpiWithFee()), ENTRY_POINT, "0x2105", {}]), "u1", d);
+        expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
+        expect(await handleAaRpc({ jsonrpc: "2.0", id: 24, method: "eth_sendUserOperation", params: [payout(setUpiWithFee()), ENTRY_POINT] }, "u1", d)).toMatchObject({ result: "ok" });
+      });
+
+      it("does not exempt a fee sent anywhere but the treasury", async () => {
+        const d = deps();
+        await d.freeOps.exhaust("u1");
+        expect(await modeFor(d, setUpiWithFee(USER_WALLET))).toMatchObject({ result: { mode: "erc20" } });
+        expect(await modeFor(d, setUpiWithFee(TREASURY, 0n))).toMatchObject({ result: { mode: "erc20" } });
+        expect(await modeFor(d, setUpiWithFee(TREASURY))).toMatchObject({ result: { mode: "sponsored" } });
+        const noTreasury = deps({ treasury: null });
+        await noTreasury.freeOps.exhaust("u1");
+        expect(await modeFor(noTreasury, setUpiWithFee())).toMatchObject({ result: { mode: "erc20" } });
       });
 
       it("does not exempt setUpi sent to another contract", async () => {

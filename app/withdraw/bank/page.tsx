@@ -1,24 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Screen } from "@/components/ui/screen";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Callout } from "@/components/ui/callout";
+import { PayoutFieldsForm, type PayoutFieldsFormHandle } from "@/components/contacts/payout-fields-form";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useResidency } from "@/lib/settings/residency-context";
-import {
-  countryName,
-  localPayoutFieldLabel,
-  localPayoutFieldPlaceholder,
-  localPayoutFields,
-  localPayoutLabel,
-  validateLocalPayoutFields,
-} from "@/lib/contacts/contacts";
+import { countryName, localPayoutLabel, validateLocalPayoutFields } from "@/lib/contacts/contacts";
 import { loadPayoutDetails, savePayoutDetails } from "@/lib/withdraw/payout-details";
 import { useWithdraw } from "@/lib/withdraw/withdraw-context";
 
@@ -28,8 +21,10 @@ export default function WithdrawDetailsStep() {
   const { country, loaded } = useResidency();
   const { setDetails } = useWithdraw();
 
-  const [values, setValues] = useState<Record<string, string>>({});
+  // null until the saved details are read: the form picks its group from them.
+  const [values, setValues] = useState<Record<string, string> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const form = useRef<PayoutFieldsFormHandle>(null);
 
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect --
@@ -52,14 +47,15 @@ export default function WithdrawDetailsStep() {
     );
   }
 
-  const fields = localPayoutFields(country);
-
   const handleContinue = () => {
-    const validationError = validateLocalPayoutFields(country, values);
+    const sent = form.current?.submit();
+    if (!sent) return;
+    // The SDK's own check stays the last word on what p2p.me accepts.
+    const validationError = validateLocalPayoutFields(country, sent);
     if (validationError) return setError(validationError);
 
-    savePayoutDetails(country, values);
-    setDetails(values);
+    savePayoutDetails(country, sent);
+    setDetails(sent);
     router.push("/withdraw/bank/amount");
   };
 
@@ -74,21 +70,18 @@ export default function WithdrawDetailsStep() {
         {t("withdrawFlow.details.subtitle", { method: methodLabel, country: countryName(country, language) })}
       </p>
 
-      {fields.map((field) => (
-        <div key={field.key} className="mb-5">
-          <p style={typography.label3} className="mb-2">
-            {localPayoutFieldLabel(country, field, language)}
-          </p>
-          <Input
-            value={values[field.key] ?? ""}
-            onChange={(event) => {
-              setError(null);
-              setValues((current) => ({ ...current, [field.key]: event.target.value }));
-            }}
-            placeholder={localPayoutFieldPlaceholder(country, field, language)}
-          />
-        </div>
-      ))}
+      {values && (
+        <PayoutFieldsForm
+          key={country}
+          ref={form}
+          country={country}
+          values={values}
+          onChange={(next) => {
+            setError(null);
+            setValues(next);
+          }}
+        />
+      )}
 
       {error && (
         <p style={typography.body3} className="text-danger">

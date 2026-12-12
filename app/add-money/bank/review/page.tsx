@@ -31,7 +31,7 @@ export default function AddMoneyBankReviewScreen() {
   const { t, language } = useI18n();
   const { quote, placeOrder, reset } = useDeposit();
   const { format } = useMoney();
-  const { user } = usePrivy();
+  const { user, getAccessToken } = usePrivy();
   const address = user?.wallet?.address as Address | undefined;
   const { limits } = useTxLimits(address, quote?.country);
   const getWalletClient = useP2pWalletClient();
@@ -74,8 +74,8 @@ export default function AddMoneyBankReviewScreen() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address, gasCharges } = await getWalletClient();
-      const order = await placeOrder({ quote, walletClient, userAddress: address, gasCharges });
+      const { walletClient, address, gasCharges, signTypedData } = await getWalletClient();
+      const order = await placeOrder({ quote, walletClient, userAddress: address, gasCharges, signTypedData, getToken: getAccessToken });
       reset();
       router.replace(`/add-money/bank/${order.id}`);
     } catch (err) {
@@ -116,6 +116,7 @@ export default function AddMoneyBankReviewScreen() {
       <Card className="mt-4 px-5 py-3">
         <DetailRow label={t("depositFlow.review.usdc")} value={format(quote.usdc)} emphasis />
         <DetailRow label={t("depositFlow.review.cost")} value={feeLabel} />
+        {quote.fee.amount > 0n && <DetailRow label={t("cashflow.rumaFee")} value={format(quote.fee)} />}
 
         <div className="my-2 border-t border-border-light" />
 

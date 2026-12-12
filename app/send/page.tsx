@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, QrCode, Search } from "lucide-react";
+import { Plus, QrCode, ScanLine, Search } from "lucide-react";
 
 import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
@@ -22,9 +22,12 @@ import {
   type Contact,
 } from "@/lib/contacts/contacts";
 import { useSend } from "@/lib/send/send-context";
+import { payQrAvailable } from "@/lib/flags";
+import { useResidency } from "@/lib/settings/residency-context";
 
 export default function SendRecipientStep() {
   const router = useRouter();
+  const { country: residency } = useResidency();
   const { t, language } = useI18n();
   const { contacts } = useContacts();
   const { setContactId } = useSend();
@@ -63,12 +66,21 @@ export default function SendRecipientStep() {
           onClick={() => setAdding(true)}
         />
         <ListRow
-          leading={<Dot><QrCode size={16} /></Dot>}
-          title={t("sendFlow.step1.scanQr")}
-          subtitle={t("sendFlow.step1.scanQrHint")}
+          leading={<Dot><ScanLine size={16} /></Dot>}
+          title={t("sendFlow.step1.scanFriend")}
+          subtitle={t("sendFlow.step1.scanFriendHint")}
           chevron
-          onClick={() => router.push("/pay")}
+          onClick={() => router.push("/qr?tab=scan")}
         />
+        {payQrAvailable(residency) && (
+          <ListRow
+            leading={<Dot><QrCode size={16} /></Dot>}
+            title={t("sendFlow.step1.scanQr")}
+            subtitle={t("sendFlow.step1.scanQrHint")}
+            chevron
+            onClick={() => router.push("/pay")}
+          />
+        )}
       </Card>
 
       <Input

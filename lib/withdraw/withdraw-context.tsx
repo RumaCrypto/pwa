@@ -1,5 +1,6 @@
 "use client";
 
+import { feeCharge } from "@/lib/fees/ramp-fee";
 import type { GasCharge } from "@/lib/gas/pimlico/sender";
 import { networkCostField } from "@/lib/gas/operating-costs";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
@@ -61,7 +62,7 @@ export function WithdrawProvider({ children }: { children: ReactNode }) {
 
   const placeOrder = useCallback(
     async ({ quote: placed, country, payoutReference, walletClient, userAddress, gasCharges }: PlaceWithdrawParams) => {
-      // As in send: only `send` is actually sold; the fee line isn't an on-chain charge yet.
+      // Only `send` is sold here; Ruma's fee goes out with the payout details (useOrderTracking).
       const { orderId: p2pOrderId, txHash } = await placeSellOrder({
         orders: getP2pOrders(),
         walletClient,
@@ -69,6 +70,7 @@ export function WithdrawProvider({ children }: { children: ReactNode }) {
         currency: sdkCurrencyForCountry(country),
         usdcAmount: placed.send.amount * TO_SDK_SCALE,
         fiatAmount: placed.receive.amount * TO_SDK_SCALE,
+        rumaFee: feeCharge(placed.fee)?.amount,
       });
 
       const order: WithdrawOrder = {

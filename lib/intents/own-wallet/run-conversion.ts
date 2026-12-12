@@ -142,9 +142,11 @@ export async function runConversion(balance: OwnWalletBalance, deps: RunConversi
       if (short !== null && attempt < GAS_RETRIES) {
         // From the full amount: the new shortfall replaces the last one, it does not add to it.
         amount = holdBackGas(full, short, attempt);
+        console.warn(`Conversion left too little for its gas; retrying with ${full - amount} units held back`);
         shortfall = err;
         continue;
       }
+      if (short !== null) console.error(`Conversion still short of gas after holding it back\n${describeCauses(err)}`, err);
       if (err instanceof WithdrawError && err.code === "busy") {
         const current = active();
         if (current) return current;

@@ -88,6 +88,9 @@ export default function PayReviewScreen() {
       <Card className="mt-4 px-5 py-3">
         <DetailRow label={t("payFlow.review.usdc")} value={format(quote.usdc)} />
         <DetailRow label={t("payFlow.review.cost")} value={format(quote.fee)} />
+        {quote.orderFee && quote.orderFee.amount > 0n && (
+          <DetailRow label={t("payFlow.review.orderFee")} value={format(quote.orderFee)} />
+        )}
         <DetailRow label={t("payFlow.review.total")} value={format(quote.total)} emphasis />
 
         <div className="my-2 border-t border-border-light" />

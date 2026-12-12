@@ -1,10 +1,21 @@
 import type { ExecuteBase, FeeConfig, OrdersClient } from "@p2pdotme/sdk/orders";
 import type { CurrencyCode as SdkCurrencyCode } from "@p2pdotme/sdk/country";
-import type { Address, WalletClient } from "viem";
-import { USDC_DECIMALS } from "@/lib/usdc";
+import { erc20Abi, type Address, type WalletClient } from "viem";
+import { USDC_ADDRESS_BASE, USDC_DECIMALS } from "@/lib/usdc";
+import { baseClient } from "@/lib/viem";
 import { p2pProfile } from "./p2p-profile";
 
 const USDC_UNIT = 10 ** USDC_DECIMALS;
+
+/** Room for the gas of placing and approving, paid in USDC once the free operations are used. */
+export const ORDER_GAS_RESERVE = 20_000n;
+
+export class NotEnoughUsdcForFee extends Error {
+  constructor(readonly needed: bigint) {
+    super("Not enough USDC for the order and Ruma's fee");
+    this.name = "NotEnoughUsdcForFee";
+  }
+}
 
 /**
  * How much USDC to approve the diamond for: up to the user's sell limit, so
@@ -51,14 +62,27 @@ export function expectedPull(usdcAmount: bigint, orderType: PullOrderType, fees:
  * Approves (if needed) what a not-yet-placed order will pull, fee included.
  * When the fee config cannot be read it falls back to the bare amount;
  * `ensureAllowanceForPlacedOrder` tops it up before the pull.
+ * With Ruma's fee (USDC units), first refuses an order the balance could not
+ * see through to its payout: pull, fee and gas, so no accepted order strands.
  */
 export async function ensureAllowanceBeforePlacing(
-  params: EnsureAllowanceParams & { orderType: PullOrderType },
-  deps: { profile: Pick<typeof p2pProfile, "getUsdcAllowance" | "getTxLimits"> } = { profile: p2pProfile },
+  params: EnsureAllowanceParams & { orderType: PullOrderType; rumaFee?: bigint },
+  deps: { profile: Pick<typeof p2pProfile, "getUsdcAllowance" | "getTxLimits">; balanceOf?: (owner: Address) => Promise<bigint> } = {
+    profile: p2pProfile,
+  },
 ): Promise<void> {
   const fees = await params.orders.getFeeConfig({ currency: params.currency });
   const usdcAmount = expectedPull(params.usdcAmount, params.orderType, fees.isOk() ? fees.value : null);
+  if (params.rumaFee && params.rumaFee > 0n) {
+    const needed = usdcAmount + params.rumaFee + ORDER_GAS_RESERVE;
+    const balanceOf = deps.balanceOf ?? usdcBalanceOf;
+    if ((await balanceOf(params.userAddress)) < needed) throw new NotEnoughUsdcForFee(needed);
+  }
   await ensureUsdcAllowance({ ...params, usdcAmount }, deps);
+}
+
+function usdcBalanceOf(owner: Address): Promise<bigint> {
+  return baseClient.readContract({ address: USDC_ADDRESS_BASE, abi: erc20Abi, functionName: "balanceOf", args: [owner] });
 }
 
 /**
@@ -69,7 +93,7 @@ export async function ensureAllowanceBeforePlacing(
 export async function ensureAllowanceForPlacedOrder(
   { orders, walletClient, orderId }: { orders: OrdersClient; walletClient: WalletClient; orderId: bigint },
   deps: { profile: Pick<typeof p2pProfile, "getUsdcAllowance" | "getTxLimits"> } = { profile: p2pProfile },
-): Promise<void> {
+): Promise<{ user: Address; actualUsdcAmount: bigint }> {
   const order = await orders.getOrder({ orderId });
   if (order.isErr()) throw order.error;
   const { user, currency, actualUsdcAmount } = order.value;
@@ -78,6 +102,7 @@ export async function ensureAllowanceForPlacedOrder(
     { orders, walletClient, userAddress: user, currency: currency as SdkCurrencyCode, usdcAmount: actualUsdcAmount },
     deps,
   );
+  return { user, actualUsdcAmount };
 }
 
 /** Approves the diamond (see `approvalAmount`) only when the current allowance cannot cover `usdcAmount`. */

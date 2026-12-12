@@ -18,6 +18,12 @@ import { useRate } from "@/lib/money/rates";
 import { convert } from "@/lib/money/money";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
 import { useResidency } from "@/lib/settings/residency-context";
+import { payQrAvailable } from "@/lib/flags";
+import { useP2pFees } from "@/lib/fees/use-p2p-fees";
+import { usePrivy } from "@privy-io/react-auth";
+import { useUsdcBalance } from "@/hooks/use-usdc-balance";
+import { balanceToMoney, fitsBalance, maxSend, sendCosts } from "@/lib/withdraw/amount";
+import { CostBreakdown } from "@/components/ui/cost-breakdown";
 
 export default function PayAmountStep() {
   const router = useRouter();
@@ -27,11 +33,25 @@ export default function PayAmountStep() {
   const { country, loaded } = useResidency();
 
   const [draft, setDraft] = useState("");
+  const { user } = usePrivy();
+  const { balance, error: balanceError } = useUsdcBalance(user?.wallet?.address);
 
   const currency = country ? localCurrencyForCountry(country) : "USD";
+  // When p2p.me bills its small-order fee, Ruma drops its minimum.
+  const p2pFees = useP2pFees(country);
   const { rate, loading, error } = useRate("USD", currency, country ?? undefined);
 
   if (!loaded) return null;
+
+  if (!payQrAvailable(country)) {
+    return (
+      <Screen title={t("payFlow.amount.title")} backLabel={t("common.back")}>
+        <p style={typography.body3} className="text-text-secondary">
+          {t("payFlow.unavailable")}
+        </p>
+      </Screen>
+    );
+  }
 
   if (!country) {
     return (
@@ -53,7 +73,12 @@ export default function PayAmountStep() {
 
   const local = toMoney(draft, currency);
   const usdc = local.amount > 0n && rate !== null ? convert(local, 1 / rate, "USD") : null;
-  const ready = local.amount > 0n && rate !== null;
+  const available = balance !== null ? balanceToMoney(balance) : null;
+  // Ruma's fee, p2p.me's small-order fee and the gas leave the balance too.
+  const max = available !== null ? maxSend(available, null, p2pFees, "pay") : null;
+  const overBalance = usdc !== null && available !== null && !fitsBalance(usdc, available, p2pFees, "pay");
+  const costs = usdc ? sendCosts(usdc, p2pFees, "pay") : null;
+  const ready = local.amount > 0n && rate !== null && !overBalance;
 
   const separator =
     new Intl.NumberFormat(LOCALES[language]).formatToParts(1.1).find((p) => p.type === "decimal")?.value ??
@@ -61,7 +86,7 @@ export default function PayAmountStep() {
 
   const handleContinue = () => {
     if (rate === null) return;
-    setQuote(buildPayQuote(local, rate, country));
+    setQuote(buildPayQuote(local, rate, country, p2pFees));
     router.push("/pay/review");
   };
 
@@ -102,6 +127,16 @@ export default function PayAmountStep() {
           {loading ? t("sendFlow.step2.rateLoading") : error ? t("sendFlow.step2.rateError") : usdc ? format(usdc) : "—"}
         </p>
       </Card>
+
+      <p style={typography.body4} className="mt-2 px-1 text-text-secondary">
+        {t("payFlow.amount.available", { amount: max ? format(max) : balanceError ? "—" : "…" })}
+      </p>
+      {costs && <CostBreakdown costs={costs} className="mt-2 px-1" />}
+      {overBalance && (
+        <p style={typography.body4} className="mt-2 px-1 text-danger">
+          {t("payFlow.amount.overBalance")}
+        </p>
+      )}
 
       <div className="mt-3">
         <Keypad

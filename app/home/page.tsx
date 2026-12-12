@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
-import { ArrowDownLeft, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, Copy, Plus, Settings, Store } from "lucide-react";
+import { ArrowDownLeft, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, Copy, Plus, QrCode, Settings, Store } from "lucide-react";
 import clsx from "clsx";
 
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,8 @@ import { useSend } from "@/lib/send/send-context";
 import { useActivity, type ActivityEntry } from "@/lib/activity/activity";
 import { useLimits } from "@/lib/limits/limits-context";
 import { MAX_LEVEL } from "@/lib/limits/limits";
-import { FLAGS } from "@/lib/flags";
+import { FLAGS, payQrAvailable } from "@/lib/flags";
+import { useResidency } from "@/lib/settings/residency-context";
 import { formatDayAndTime } from "@/lib/datetime";
 import { truncateAddress } from "@/lib/format";
 import { useUsername } from "@/lib/settings/use-username";
@@ -41,6 +42,7 @@ import { useBalanceHidden, useCardBackground } from "@/lib/settings/home-card-se
 
 export default function HomePage() {
   const router = useRouter();
+  const { country: residency } = useResidency();
   const { t } = useI18n();
   const { ready, authenticated, user } = usePrivy();
   const address = user?.wallet?.address;
@@ -143,6 +145,13 @@ export default function HomePage() {
 
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <button
+            onClick={() => router.push("/qr")}
+            aria-label={t("home.qr")}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-light bg-white text-text-secondary active:opacity-70"
+          >
+            <QrCode size={16} />
+          </button>
+          <button
             onClick={() => router.push("/help")}
             aria-label={t("tabs.help")}
             style={typography.label2}
@@ -183,7 +192,7 @@ export default function HomePage() {
             actions={{
               add: { label: t("home.card.add"), onClick: () => router.push("/add-money"), highlighted: isNew },
               withdraw: { label: t("home.card.withdraw"), onClick: () => router.push("/withdraw") },
-              pay: { label: t("home.scanQr"), onClick: () => router.push("/pay") },
+              pay: payQrAvailable(residency) ? { label: t("home.scanQr"), onClick: () => router.push("/pay") } : undefined,
             }}
           />,
           // The debit card joins the carousel once an issuer is connected.

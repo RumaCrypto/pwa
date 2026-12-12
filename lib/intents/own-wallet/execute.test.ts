@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { NotEnoughUsdcForGas } from "@/lib/gas/pimlico/sender";
 import { executeConversion, type ConversionDeps } from "./execute";
 import { activeConversionFor, getConversion, saveConversion } from "./conversions";
 import { OWN_WALLET_TOKENS } from "./config";
@@ -165,6 +166,16 @@ describe("executeConversion", () => {
     await expect(executeConversion(input(), unknown)).rejects.toMatchObject({ code: "unconfirmed" });
     expect(getConversion(unknown.storage, DEPOSIT)?.phase).toBe("signing");
     err.mockRestore();
+  });
+
+  it("leaves a gas shortfall to runConversion to log, which retries it", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const short = new Error("wrapped", { cause: new NotEnoughUsdcForGas(833n) });
+    const deps = setup({ transfer: vi.fn(async () => { throw short; }) });
+    await expect(executeConversion(input(), deps)).rejects.toMatchObject({ code: "reverted", cause: short });
+    expect(getConversion(deps.storage, DEPOSIT)?.phase).toBe("transfer_failed");
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 
   it("marks a reverted transfer as failed with its hash", async () => {

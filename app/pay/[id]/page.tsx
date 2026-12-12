@@ -187,9 +187,10 @@ function ScanStep({ order, onScanned }: { order: Order; onScanned: (order: Order
 
     try {
       setStage("sending");
-      const { walletClient, gasCharges } = await getWalletClient();
+      const { walletClient, gasCharges, sendBatch } = await getWalletClient();
       const updated = await submitScannedAddress({
         gasCharges,
+        sendBatch,
         orderId: order.id,
         paymentAddress: result.value.paymentAddress,
         walletClient,
@@ -268,7 +269,7 @@ function PaymentReceipt({ order }: { order: Order }) {
       </Card>
 
       <OperatingCosts
-        serviceFee={order.quote.fee}
+        serviceFee={order.rumaFeeCharged ? order.quote.fee : null}
         network={parseNetworkCost(order.networkCost)}
         display={{ kind: "local", currency: order.quote.local.currency, rate: order.quote.rate }}
       />

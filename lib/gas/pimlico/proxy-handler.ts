@@ -1,7 +1,7 @@
 import { isAddress, isHex, type Address, type Hex } from "viem";
 import { gasModeFor, type FreeOpsStore } from "./gas-mode";
 import { maxCostWei, ownWalletOperation, sponsoredMinimum, type OwnWalletGas } from "./own-wallet";
-import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isPayoutDetailsOnly, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
+import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isPayoutDetailsCall, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
 
@@ -31,8 +31,10 @@ export interface AaProxyDeps extends AaProxyCommonDeps {
   policyId: string;
   /** Contracts a sponsored call may target. */
   targets: Address[];
-  /** p2p.me's diamond: its payout-details call is always sponsored (see isPayoutDetailsOnly). */
+  /** p2p.me's diamond: its payout-details call is always sponsored (see isPayoutDetailsCall). */
   diamond: Address | null;
+  /** Ruma's treasury: a fee to it may ride along with the payout details. */
+  treasury: Address | null;
   /** How many sponsored operations each user has had. */
   freeOps: FreeOpsStore;
   /** Operations sponsored per user before gas is paid in USDC (PIMLICO_FREE_OPS). */
@@ -136,7 +138,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     if (nonce !== undefined && nonceOf(nonce) === null) return rpcError(request.id, -32602, "Invalid nonce");
     if (!(await deps.ownsWallet(userId, sender))) return refused(request.id, "not your wallet");
     const mode =
-      callData !== undefined && isPayoutDetailsOnly(callData, deps.diamond) ? "sponsored" : await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit, nonceOf(nonce));
+      callData !== undefined && isPayoutDetailsCall(callData, deps.diamond, deps.treasury) ? "sponsored" : await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit, nonceOf(nonce));
     return { jsonrpc: "2.0" as const, id: request.id, result: { mode } };
   }
 
@@ -169,7 +171,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
 
     // Decided here, never by the client: free operations are sponsored, later ones paid in USDC.
     // Payout details are always sponsored and never count as a free operation.
-    exempt = isPayoutDetailsOnly(op.callData, deps.diamond);
+    exempt = isPayoutDetailsCall(op.callData, deps.diamond, deps.treasury);
     nonce = nonceOf(op.nonce);
     if (!exempt && nonce === null) return rpcError(request.id, -32602, "Invalid nonce");
     sponsored = exempt || (await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit, nonce)) === "sponsored";

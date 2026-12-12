@@ -6,8 +6,9 @@ import { createWalletClient, custom, isAddress, type Address, type Transport, ty
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
 import { serializableOwner } from "@/lib/gas/pimlico/owner";
-import { createPimlicoSender, type GasCharge, type PimlicoOwner } from "@/lib/gas/pimlico/sender";
+import { createPimlicoSender, type GasCharge, type PimlicoOwner, type SendBatch } from "@/lib/gas/pimlico/sender";
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
+import type { SignBuyFee } from "@/lib/fees/buy-fee-client";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import { baseClient } from "@/lib/viem";
 import { providerOnChain } from "@/lib/wallet/chain";
@@ -19,13 +20,16 @@ const DIAMOND_ADDRESS: Address | null = DIAMOND && isAddress(DIAMOND) ? DIAMOND 
  * Resolves a signer for the user's Privy wallet, for signing p2p.me orders and
  * transfers. `gasCharges()` lists how the gas of this client's transactions
  * was covered, so the caller can store the order's network cost.
+ * `sendBatch` always goes through Pimlico, even for a wallet with ETH, so
+ * several calls land atomically; null without Pimlico. `signTypedData` signs
+ * as the wallet's owner key, which USDC checks for the buy fee.
  */
 export function useP2pWalletClient() {
   const { user, getAccessToken } = usePrivy();
   const { wallets } = useWallets();
   const { signAuthorization } = useSign7702Authorization();
 
-  return useCallback(async (): Promise<{ walletClient: WalletClient; address: Address; gasCharges: () => GasCharge[] }> => {
+  return useCallback(async (): Promise<{ walletClient: WalletClient; address: Address; gasCharges: () => GasCharge[]; sendBatch: SendBatch | null; signTypedData: SignBuyFee }> => {
     const address = user?.wallet?.address as Address | undefined;
     if (!address) throw new Error("No wallet connected");
 
@@ -38,26 +42,34 @@ export function useP2pWalletClient() {
     const charges: GasCharge[] = [];
     const onCharge = (charge: GasCharge) => charges.push(charge);
 
-    const transport: Transport = FLAGS.gasPimlico
-      ? pimlicoTransport({
-          provider,
-          address,
-          send: createPimlicoSender({
-            // Privy bundles its own viem: same account shape, nominally distinct to TypeScript.
-            owner: serializableOwner((await toViemAccount({ wallet })) as unknown as PimlicoOwner),
-            client: baseClient,
-            chain: DEFAULT_SETTLEMENT_NETWORK,
-            gasToken: USDC_ADDRESS_BASE,
-            rpcUrl: `${window.location.origin}/api/aa/rpc`,
-            getToken: getAccessToken,
-            signAuthorization: (input) => signAuthorization(input, { address }),
-            diamond: DIAMOND_ADDRESS,
-          }),
-          onCharge,
+    // Privy bundles its own viem: same account shape, nominally distinct to TypeScript.
+    const makeOwner = async () => serializableOwner((await toViemAccount({ wallet })) as unknown as PimlicoOwner);
+    // Only Pimlico needs it up front; the buy fee signer builds it on first use.
+    let ownerPromise = FLAGS.gasPimlico ? makeOwner() : undefined;
+    const owner = FLAGS.gasPimlico ? await ownerPromise : undefined;
+    const send = FLAGS.gasPimlico && owner
+      ? createPimlicoSender({
+          owner,
+          client: baseClient,
+          chain: DEFAULT_SETTLEMENT_NETWORK,
+          gasToken: USDC_ADDRESS_BASE,
+          rpcUrl: `${window.location.origin}/api/aa/rpc`,
+          getToken: getAccessToken,
+          signAuthorization: (input) => signAuthorization(input, { address }),
+          diamond: DIAMOND_ADDRESS,
         })
-      : custom(provider);
+      : null;
+    const transport: Transport = send ? pimlicoTransport({ provider, address, send, onCharge }) : custom(provider);
+    const sendBatch: SendBatch | null = send
+      ? async (calls) => {
+          const { hash, charge } = await send(calls);
+          if (charge) onCharge(charge);
+          return hash;
+        }
+      : null;
 
     const walletClient = createWalletClient({ account: address, chain: DEFAULT_SETTLEMENT_NETWORK, transport });
-    return { walletClient, address, gasCharges: () => [...charges] };
+    const signTypedData: SignBuyFee = async (typedData) => (await (ownerPromise ??= makeOwner())).signTypedData(typedData as never);
+    return { walletClient, address, gasCharges: () => [...charges], sendBatch, signTypedData };
   }, [user?.wallet?.address, wallets, getAccessToken, signAuthorization]);
 }

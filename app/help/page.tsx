@@ -14,12 +14,12 @@ import { typography } from "@/constants/typography";
 import { openSupport } from "@/constants/support";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
-import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
 import { fromNumber } from "@/lib/money/money";
 import { STAGES } from "@/lib/send/orders";
-import { FEE_RATE } from "@/lib/send/quote";
-import { WITHDRAW_FEE } from "@/lib/cashflow/methods";
+import { useFeeLabels } from "@/lib/fees/use-fee-labels";
+import { payQrAvailable } from "@/lib/flags";
+import { useResidency } from "@/lib/settings/residency-context";
 
 const TOPICS = [
   { key: "send", Icon: ArrowUpRight },
@@ -33,6 +33,8 @@ const FAQS = [1, 2, 3, 4, 5, 6] as const;
 
 export default function HelpScreen() {
   const { t } = useI18n();
+  const { country } = useResidency();
+  const topics = TOPICS.filter(({ key }) => key !== "qr" || payQrAvailable(country));
 
   return (
     <Screen title={t("help.title")} backLabel={t("common.back")}>
@@ -45,7 +47,7 @@ export default function HelpScreen() {
 
       <Section title={t("help.topics.title")}>
         <Card divided>
-          {TOPICS.map(({ key, Icon }) => (
+          {topics.map(({ key, Icon }) => (
             <AccordionItem
               key={key}
               title={t(`help.topic.${key}` as "help.topic.send")}
@@ -62,6 +64,10 @@ export default function HelpScreen() {
       </Section>
 
       <Costs />
+
+      <p style={typography.body4} className="mt-6 text-text-tertiary">
+        {t("legal.disclaimer")}
+      </p>
 
       <Section title={t("help.faq.title")}>
         <Card divided>
@@ -143,19 +149,27 @@ function stageHint(
 
 /** Reads the live fee constants, so the help cannot quote a price that changed. */
 function Costs() {
-  const { t, language } = useI18n();
-  const { format } = useMoney();
-  const percent = (rate: number) =>
-    `${new Intl.NumberFormat(LOCALES[language], { maximumFractionDigits: 2 }).format(rate * 100)}% ${t("help.costs.ofAmount")}`;
+  const { t } = useI18n();
+  const fees = useFeeLabels();
+  const free = t("help.costs.free");
+  const { country } = useResidency();
 
+  // Grouped by price, so each fee is read once.
   return (
     <Section title={t("help.costs.title")}>
       <Card className="px-5 py-3">
-        <DetailRow label={t("help.costs.send")} value={percent(FEE_RATE)} />
-        <DetailRow label={t("help.costs.pay")} value={percent(FEE_RATE)} />
-        <DetailRow label={t("help.costs.withdraw")} value={format(WITHDRAW_FEE)} />
-        <DetailRow label={t("help.costs.receive")} value={t("help.costs.free")} />
+        <DetailRow label={t("help.costs.sendRuma")} value={free} />
+        <DetailRow label={t("help.costs.receiveCrypto")} value={free} />
+        <DetailRow label={t("help.costs.sendBank")} value={fees.ramp} />
+        {payQrAvailable(country) && <DetailRow label={t("help.costs.pay")} value={fees.ramp} />}
+        <DetailRow label={t("help.costs.addBank")} value={fees.ramp} />
+        <DetailRow label={t("help.costs.withdrawBank")} value={fees.ramp} />
+        <DetailRow label={t("help.costs.withdrawWallet")} value={fees.wallet} />
       </Card>
+      <div style={typography.body5} className="mt-3 space-y-1 px-1 text-text-secondary">
+        {fees.rampMin && <p>{t("help.costs.rampNote", { percent: fees.ramp, min: fees.rampMin })}</p>}
+        <p>{t("help.costs.networkNote")}</p>
+      </div>
     </Section>
   );
 }

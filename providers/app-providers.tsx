@@ -9,6 +9,7 @@ import { ContactsProvider } from "@/lib/contacts/contacts-context";
 import { LimitsProvider } from "@/lib/limits/limits-context";
 import { CardProviderContext } from "@/lib/card/card-context";
 import { SendProvider } from "@/lib/send/send-context";
+import { LegalGate } from "@/components/legal/legal-gate";
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
@@ -21,7 +22,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
               <LimitsProvider>
                 <CardProviderContext>
                   {/* Home needs this too, to prefill /send/amount from a contact tap. */}
-                  <SendProvider>{children}</SendProvider>
+                  <SendProvider>
+                    {children}
+                    <LegalGate />
+                  </SendProvider>
                 </CardProviderContext>
               </LimitsProvider>
             </ContactsProvider>

@@ -11,6 +11,10 @@ import {
   payoutKindsFor,
   payoutReferenceDisplay,
   validateLocalPayoutFields,
+  scannedContact,
+  contactFromScanId,
+  findRumaContact,
+  isScannedContact,
   type Contact,
 } from "./contacts";
 
@@ -200,5 +204,27 @@ describe("formatLocalPayoutReference and payoutReferenceDisplay", () => {
 
     const ruma: Contact = { id: "2", name: "Rosa", country: "EC", payout: { kind: "ruma", reference: "rosa123" } };
     expect(payoutReferenceDisplay(ruma, "en")).toBe("rosa123");
+  });
+});
+
+describe("scanned contacts", () => {
+  const ADDR = "0x8F3A00000000000000000000000000000000c21D" as const;
+
+  it("rebuilds a scanned contact from its id", () => {
+    const c = scannedContact(ADDR);
+    expect(c).toMatchObject({ id: `scan:${ADDR}`, country: "", payout: { kind: "ruma", reference: ADDR } });
+    expect(c.name).toBe("0x8F3A…c21D");
+    expect(isScannedContact(c)).toBe(true);
+    expect(contactFromScanId(c.id)).toEqual(c);
+    expect(contactFromScanId("scan:nope")).toBeUndefined();
+    expect(contactFromScanId("abc")).toBeUndefined();
+  });
+
+  it("matches a saved Ruma contact in any case", () => {
+    const saved: Contact = { id: "1", name: "Rosa", country: "PE", payout: { kind: "ruma", reference: ADDR.toLowerCase() } };
+    const pix: Contact = { id: "2", name: "Ana", country: "BR", payout: { kind: "local", reference: ADDR } };
+    expect(findRumaContact([pix, saved], ADDR)).toBe(saved);
+    expect(findRumaContact([pix], ADDR)).toBeUndefined();
+    expect(isScannedContact(saved)).toBe(false);
   });
 });

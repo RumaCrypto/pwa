@@ -1,4 +1,5 @@
 import type { TimelineStepState } from "@/components/ui/timeline";
+import type { StoredBuyFee } from "@/lib/fees/buy-fee-client";
 import type { DepositQuote } from "./quote";
 
 export const STAGES = ["placed", "matched", "paying", "received"] as const;
@@ -33,6 +34,10 @@ export interface Order {
   /** This order's network cost, as `serializeNetworkCost` writes it; absent on older orders (shown as "included"). */
   networkCost?: string;
   phase: OrderPhase;
+  /** Ruma's fee authorization, signed before placing; absent when there was no fee. */
+  buyFee?: StoredBuyFee;
+  /** Set once Ruma's fee was collected from the received USDC. */
+  rumaFeeCharged?: boolean;
   failureReason?: OrderFailureReason;
   errorMessage?: string;
 

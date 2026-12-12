@@ -22,7 +22,7 @@ interface BalanceCardProps {
   hideLabel: string;
   showLabel: string;
   background: CardBackground;
-  actions: { add: BalanceAction; withdraw: BalanceAction; pay: BalanceAction };
+  actions: { add: BalanceAction; withdraw: BalanceAction; pay?: BalanceAction };
 }
 
 /** The home balance with the money actions inside it, over a user-chosen background. */
@@ -72,10 +72,10 @@ export function BalanceCard({
         )}
       </p>
 
-      <nav className="mt-6 grid grid-cols-3 gap-2">
+      <nav className={clsx("mt-6 grid gap-2", actions.pay ? "grid-cols-3" : "grid-cols-2")}>
         <Action {...actions.add} icon={<ArrowDownToLine size={22} aria-hidden />} />
         <Action {...actions.withdraw} icon={<ArrowUpFromLine size={22} aria-hidden />} />
-        <Action {...actions.pay} icon={<ScanLine size={22} aria-hidden />} />
+        {actions.pay && <Action {...actions.pay} icon={<ScanLine size={22} aria-hidden />} />}
       </nav>
     </section>
   );

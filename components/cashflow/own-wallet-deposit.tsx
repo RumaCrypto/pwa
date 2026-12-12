@@ -32,6 +32,7 @@ import {
 import { OWN_WALLET_TOKENS, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
 import { arrivals, claimAutoAttempt } from "@/lib/intents/own-wallet/run-conversion";
+import { gasShortfall } from "@/lib/intents/own-wallet/gas-hold-back";
 import { isLeftover } from "@/lib/intents/own-wallet/conversions";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
 import {
@@ -161,7 +162,10 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
             {error && (
               <>
                 <p style={typography.body5} className="mt-3 text-center text-danger">
-                  {errorText(error.err, network.id, error.balance.token)}
+                  {/* "Leave at least X" can't be acted on here: the arrival converted itself. */}
+                  {gasShortfall(error.err) !== null
+                    ? t("intents.own.errors.autoNoGas", { network: network.name, action: t("intents.own.convert.confirm") })
+                    : errorText(error.err, network.id, error.balance.token)}
                 </p>
                 {/* A failed automatic conversion can still be done by hand. */}
                 <button
