@@ -21,7 +21,7 @@ import { countryName, formatLocalPayoutReference, localPayoutLabel } from "@/lib
 import { useMoney } from "@/lib/money/money-context";
 import { useDeposit } from "@/lib/deposit/deposit-context";
 import { useOrderTracking } from "@/lib/deposit/use-order-tracking";
-import { useBuyFeeCollection } from "@/lib/fees/use-buy-fee-collection";
+import { useBuyFeeCollection } from "@/lib/deposit/use-buy-fee-collection";
 import { STAGES, progressFor, stageState, type Order } from "@/lib/deposit/orders";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 import { formatDayAndTime } from "@/lib/datetime";

@@ -18,7 +18,6 @@ import { LOCALES } from "@/lib/i18n/languages";
 import { countryName, formatLocalPayoutReference, localPayoutLabel } from "@/lib/contacts/contacts";
 import { useWithdraw, type WithdrawOrder } from "@/lib/withdraw/withdraw-context";
 import { useMoney } from "@/lib/money/money-context";
-import { useBuyFeeCollection } from "@/lib/fees/use-buy-fee-collection";
 import { useOrderTracking } from "@/lib/send/use-order-tracking";
 import { STAGES, progressFor, stageState } from "@/lib/send/orders";
 import type { OrderPatch } from "@/lib/send/send-context";
@@ -49,7 +48,6 @@ export default function WithdrawTrackingScreen() {
   );
 
   useOrderTracking(order, order?.payoutReference, handleOrderUpdate);
-  useBuyFeeCollection(order, handleOrderUpdate);
 
   if (order === undefined) return null;
 

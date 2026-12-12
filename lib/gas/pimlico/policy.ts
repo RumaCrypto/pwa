@@ -125,8 +125,7 @@ export const SET_SELL_ORDER_UPI_SELECTOR: Hex = toFunctionSelector(SET_SELL_ORDE
 /**
  * Whether a user operation sends a sell order's payout details: one
  * `setSellOrderUpiWithFiat` call to the diamond, optionally preceded by a
- * USDC transfer of Ruma's fee to the treasury, which only app versions from
- * before the fee moved to completion still send. Ruma always sponsors it, since
+ * USDC transfer of Ruma's fee to the treasury. Ruma always sponsors it, since
  * a merchant has already accepted the order and charging USDC the user may
  * not have would strand it.
  */

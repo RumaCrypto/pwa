@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fromMinor } from "@/lib/money/money";
-import { feeCharge, rampFeeOn, readRampFee, toUsdcUnits, waivesMinimum } from "./ramp-fee";
+import { feeCharge, payoutFee, rampFeeOn, readRampFee, toUsdcUnits, waivesMinimum } from "./ramp-fee";
 
 const T = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const usd = (cents: bigint) => fromMinor(cents, "USD");
@@ -66,6 +66,18 @@ describe("feeCharge", () => {
   it("is null with no fee, or when off", () => {
     expect(feeCharge(usd(0n), on)).toBeNull();
     expect(feeCharge(usd(50n), readRampFee({}))).toBeNull();
+  });
+});
+
+describe("payoutFee", () => {
+  const on = { enabled: true, bps: 50, minCents: 10n, treasury: "0x2222222222222222222222222222222222222222" as const };
+
+  it("charges orders quoted with the on-chain fee", () => {
+    expect(payoutFee({ fee: fromMinor(25n, "USD"), feeOnChain: true }, on)).toEqual({ amount: 250_000n, treasury: on.treasury });
+  });
+
+  it("charges nothing on orders stored before the fee went on chain", () => {
+    expect(payoutFee({ fee: fromMinor(60n, "USD") }, on)).toBeNull();
   });
 });
 

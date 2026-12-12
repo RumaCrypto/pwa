@@ -70,8 +70,9 @@ describe("registerBuyFee", () => {
     expect((await registerBuyFee(body(), "u1", setup({}, { ownsWallet: vi.fn(async () => false) }))).status).toBe(403);
   });
 
-  it("refuses an order that is not this wallet's, or is cancelled", async () => {
-    expect((await registerBuyFee(body(), "u1", setup({ user: OTHER }))).body.error).toBe("not this wallet's order");
+  it("refuses an order that is not this wallet's buy, or is cancelled", async () => {
+    expect((await registerBuyFee(body(), "u1", setup({ type: "sell" }))).body.error).toBe("not this wallet's buy or pay order");
+    expect((await registerBuyFee(body(), "u1", setup({ user: OTHER }))).body.error).toBe("not this wallet's buy or pay order");
     expect((await registerBuyFee(body(), "u1", setup({ status: "cancelled" }))).body.error).toBe("order cancelled");
   });
 
@@ -219,28 +220,28 @@ describe("sweepBuyFees", () => {
   });
 });
 
-describe.each(["pay", "sell"] as const)("a %s order's fee", (type) => {
+describe("a QR pay order's fee", () => {
   it("registers, and is collected only once the order completes", async () => {
-    const deps = setup({ type });
+    const deps = setup({ type: "pay" });
     expect((await registerBuyFee(body(), "u1", deps)).status).toBe(200);
-    vi.mocked(deps.getOrder).mockResolvedValue({ type, status: "paid", user: USER, usdcAmount: 100_000_000n, currency: "BRL" });
+    vi.mocked(deps.getOrder).mockResolvedValue({ type: "pay", status: "paid", user: USER, usdcAmount: 100_000_000n, currency: "BRL" });
     expect(await collectBuyFee("42", deps)).toBe("pending");
-    vi.mocked(deps.getOrder).mockResolvedValue({ type, status: "completed", user: USER, usdcAmount: 100_000_000n, currency: "BRL" });
+    vi.mocked(deps.getOrder).mockResolvedValue({ type: "pay", status: "completed", user: USER, usdcAmount: 100_000_000n, currency: "BRL" });
     expect(await collectBuyFee("42", deps)).toBe("collected");
   });
 
   it("is never charged when the order is cancelled", async () => {
-    const deps = setup({ type });
+    const deps = setup({ type: "pay" });
     await registerBuyFee(body(), "u1", deps);
-    vi.mocked(deps.getOrder).mockResolvedValue({ type, status: "cancelled", user: USER, usdcAmount: 100_000_000n, currency: "BRL" });
+    vi.mocked(deps.getOrder).mockResolvedValue({ type: "pay", status: "cancelled", user: USER, usdcAmount: 100_000_000n, currency: "BRL" });
     expect(await collectBuyFee("42", deps)).toBe("dropped");
     expect(await sweepBuyFees(deps)).toBe(0);
     expect(deps.submit).not.toHaveBeenCalled();
   });
 
-  it("waives the minimum by p2p.me's fee on that kind of order", async () => {
-    const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 0n, smallOrderFixedFeePay: 0n, [type === "pay" ? "smallOrderFixedFeePay" : "smallOrderFixedFeeSell"]: 50_000n };
-    const deps = setup({ type, usdcAmount: 5_000_000n }, { getFeeConfig: vi.fn(async () => fees) });
+  it("waives the minimum by p2p.me's pay fee, not its buy fee", async () => {
+    const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 0n, smallOrderFixedFeePay: 50_000n };
+    const deps = setup({ type: "pay", usdcAmount: 5_000_000n }, { getFeeConfig: vi.fn(async () => fees) });
     expect((await registerBuyFee(body(signed({ value: 30_000n })), "u1", deps)).status).toBe(200);
   });
 });

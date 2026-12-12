@@ -19,7 +19,6 @@ import { countryName, formatLocalPayoutReference, localPayoutLabel, packLocalPay
 import { useWithdraw } from "@/lib/withdraw/withdraw-context";
 import { useMoney } from "@/lib/money/money-context";
 import { isExpired } from "@/lib/send/quote";
-import { usePrivy } from "@privy-io/react-auth";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 
 export default function WithdrawReviewStep() {
@@ -29,7 +28,6 @@ export default function WithdrawReviewStep() {
   const { details, quote, placeOrder, reset } = useWithdraw();
   const { format } = useMoney();
   const getWalletClient = useP2pWalletClient();
-  const { getAccessToken } = usePrivy();
 
   const [expired, setExpired] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -60,8 +58,8 @@ export default function WithdrawReviewStep() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address, gasCharges, signTypedData } = await getWalletClient();
-      const order = await placeOrder({ quote, country, payoutReference, walletClient, userAddress: address, gasCharges, signTypedData, getToken: getAccessToken });
+      const { walletClient, address, gasCharges } = await getWalletClient();
+      const order = await placeOrder({ quote, country, payoutReference, walletClient, userAddress: address, gasCharges });
       reset();
       router.replace(`/withdraw/bank/${order.id}`);
     } catch (err) {

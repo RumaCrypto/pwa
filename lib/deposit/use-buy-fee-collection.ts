@@ -3,28 +3,21 @@
 import { useEffect } from "react";
 import { usePrivy } from "@privy-io/react-auth";
 
-import { collectBuyFeeNow, registerBuyFeeAuth, type StoredBuyFee } from "./buy-fee-client";
+import { collectBuyFeeNow, registerBuyFeeAuth } from "@/lib/fees/buy-fee-client";
+import type { Order as PayOrder } from "@/lib/pay/orders";
+import type { Order } from "./orders";
 
 const RETRY_MS = 15_000;
 const MAX_TRIES = 8;
 
-/** The slice of a buy, sell or QR pay order the hook reads. */
-interface FeeOrder {
-  id: string;
-  p2pOrderId: bigint;
-  phase: string;
-  buyFee?: StoredBuyFee;
-  rumaFeeCharged?: boolean;
-}
-
 /**
- * Hands a p2p.me order's fee authorization to the server if placing could not,
+ * Hands a buy or QR pay order's fee authorization to the server if placing could not,
  * and asks it to collect once the order completes. The server's sweep
  * collects whatever this misses, e.g. when the screen is closed.
  */
-export function useBuyFeeCollection(
-  order: FeeOrder | null | undefined,
-  updateOrder: (id: string, patch: Pick<FeeOrder, "buyFee" | "rumaFeeCharged">) => unknown
+export function useBuyFeeCollection<T extends Order | PayOrder>(
+  order: T | null | undefined,
+  updateOrder: (id: string, patch: Partial<Pick<T, "buyFee" | "rumaFeeCharged">>) => T | undefined
 ): void {
   const { getAccessToken } = usePrivy();
 

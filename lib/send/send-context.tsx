@@ -1,6 +1,5 @@
 "use client";
 
-import { placeWithBuyFee, registerBuyFeeAuth, type GetToken, type SignBuyFee } from "@/lib/fees/buy-fee-client";
 import { feeCharge } from "@/lib/fees/ramp-fee";
 import type { GasCharge } from "@/lib/gas/pimlico/sender";
 import { networkCostField } from "@/lib/gas/operating-costs";
@@ -29,10 +28,6 @@ export interface PlaceOrderParams {
   /** The wallet client's `gasCharges`, to store this action's network cost on the order. */
   gasCharges?: () => GasCharge[];
   userAddress: Address;
-  /** Signs Ruma's fee authorization; asked before the order is placed. */
-  signTypedData: SignBuyFee | null;
-  /** The Privy session token, to hand the fee authorization to the server. */
-  getToken: GetToken;
 }
 
 interface SendContextType {
@@ -113,8 +108,6 @@ function readOrders(): Order[] {
         phase: order.phase,
         failureReason: order.failureReason,
         errorMessage: order.errorMessage,
-        buyFee: order.buyFee,
-        rumaFeeCharged: order.rumaFeeCharged,
         acceptedMerchant: order.acceptedMerchant,
         actualUsdcAmount: order.actualUsdcAmount !== undefined ? BigInt(order.actualUsdcAmount) : undefined,
         actualFiatAmount: order.actualFiatAmount !== undefined ? BigInt(order.actualFiatAmount) : undefined,
@@ -156,11 +149,11 @@ export function SendProvider({ children }: { children: ReactNode }) {
   const [draft, setDraft] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
 
-  const placeOrder = useCallback(async ({ quote: placed, contact, walletClient, userAddress, gasCharges, signTypedData, getToken }: PlaceOrderParams) => {
+  const placeOrder = useCallback(async ({ quote: placed, contact, walletClient, userAddress, gasCharges }: PlaceOrderParams) => {
     // Consistent by construction: `receive` was derived from `send` via the
     // same locked rate, so the pair won't trip the contract's slippage check.
-    // Only `send` is sold here; Ruma's fee is signed here and charged
-    // once the order completes. A transfer to a Ruma contact has none.
+    // Only `send` is sold here; Ruma's fee goes out with the payout details
+    // (useOrderTracking). A transfer to a Ruma contact has none.
     const usdcAmount = placed.send.amount * TO_SDK_SCALE;
 
     // A "Has Ruma" contact is paid with a plain USDC transfer to their own
@@ -192,24 +185,14 @@ export function SendProvider({ children }: { children: ReactNode }) {
 
     const fiatAmount = placed.receive.amount * TO_SDK_SCALE;
 
-    const {
-      placed: { orderId: p2pOrderId, txHash },
-      buyFee,
-    } = await placeWithBuyFee({
-      fee: placed.fee,
-      from: userAddress,
-      sign: signTypedData,
-      place: () =>
-        placeSellOrder({
-          orders: getP2pOrders(),
-          walletClient,
-          userAddress,
-          currency: sdkCurrencyForCountry(contact.country),
-          usdcAmount,
-          fiatAmount,
-          rumaFee: feeCharge(placed.fee)?.amount,
-        }),
-      register: (orderId, auth) => registerBuyFeeAuth(orderId, auth, getToken),
+    const { orderId: p2pOrderId, txHash } = await placeSellOrder({
+      orders: getP2pOrders(),
+      walletClient,
+      userAddress,
+      currency: sdkCurrencyForCountry(contact.country),
+      usdcAmount,
+      fiatAmount,
+      rumaFee: feeCharge(placed.fee)?.amount,
     });
 
     const order: Order = {
@@ -225,7 +208,6 @@ export function SendProvider({ children }: { children: ReactNode }) {
       placeTxHash: txHash,
       networkCost: networkCostField(gasCharges),
       phase: "awaiting_merchant",
-      buyFee,
     };
     writeOrders([order, ...readOrders()]);
     return order;

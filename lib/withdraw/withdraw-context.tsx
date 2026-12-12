@@ -1,6 +1,5 @@
 "use client";
 
-import { placeWithBuyFee, registerBuyFeeAuth, type GetToken, type SignBuyFee } from "@/lib/fees/buy-fee-client";
 import { feeCharge } from "@/lib/fees/ramp-fee";
 import type { GasCharge } from "@/lib/gas/pimlico/sender";
 import { networkCostField } from "@/lib/gas/operating-costs";
@@ -35,10 +34,6 @@ export interface PlaceWithdrawParams {
   /** The wallet client's `gasCharges`, to store this action's network cost on the order. */
   gasCharges?: () => GasCharge[];
   userAddress: Address;
-  /** Signs Ruma's fee authorization; asked before the order is placed. */
-  signTypedData: SignBuyFee | null;
-  /** The Privy session token, to hand the fee authorization to the server. */
-  getToken: GetToken;
 }
 
 interface WithdrawContextType {
@@ -66,26 +61,16 @@ export function WithdrawProvider({ children }: { children: ReactNode }) {
   const [quote, setQuote] = useState<Quote | null>(null);
 
   const placeOrder = useCallback(
-    async ({ quote: placed, country, payoutReference, walletClient, userAddress, gasCharges, signTypedData, getToken }: PlaceWithdrawParams) => {
-      // Only `send` is sold here; Ruma's fee is signed here and charged once the order completes.
-      const {
-        placed: { orderId: p2pOrderId, txHash },
-        buyFee,
-      } = await placeWithBuyFee({
-        fee: placed.fee,
-        from: userAddress,
-        sign: signTypedData,
-        place: () =>
-          placeSellOrder({
-            orders: getP2pOrders(),
-            walletClient,
-            userAddress,
-            currency: sdkCurrencyForCountry(country),
-            usdcAmount: placed.send.amount * TO_SDK_SCALE,
-            fiatAmount: placed.receive.amount * TO_SDK_SCALE,
-            rumaFee: feeCharge(placed.fee)?.amount,
-          }),
-        register: (orderId, auth) => registerBuyFeeAuth(orderId, auth, getToken),
+    async ({ quote: placed, country, payoutReference, walletClient, userAddress, gasCharges }: PlaceWithdrawParams) => {
+      // Only `send` is sold here; Ruma's fee goes out with the payout details (useOrderTracking).
+      const { orderId: p2pOrderId, txHash } = await placeSellOrder({
+        orders: getP2pOrders(),
+        walletClient,
+        userAddress,
+        currency: sdkCurrencyForCountry(country),
+        usdcAmount: placed.send.amount * TO_SDK_SCALE,
+        fiatAmount: placed.receive.amount * TO_SDK_SCALE,
+        rumaFee: feeCharge(placed.fee)?.amount,
       });
 
       const order: WithdrawOrder = {
@@ -99,7 +84,6 @@ export function WithdrawProvider({ children }: { children: ReactNode }) {
         placeTxHash: txHash,
         networkCost: networkCostField(gasCharges),
         phase: "awaiting_merchant",
-        buyFee,
       };
       writeOrders(ORDERS_KEY, [order, ...readWithdrawals()]);
       return order;

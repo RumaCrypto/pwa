@@ -3,7 +3,7 @@ import { fromMinor } from "@/lib/money/money";
 import { buyFeeProblem, parseSignedAuthorization, transferWithAuthorizationData, type SignedAuthorization } from "./buy-fee-authorization";
 import type { BuyFeeStore } from "./buy-fee-store";
 import type { FeeConfig } from "@p2pdotme/sdk/orders";
-import { rampFeeOn, toUsdcUnits, waivesMinimum, type OrderKind, type RampFee } from "./ramp-fee";
+import { rampFeeOn, toUsdcUnits, waivesMinimum, type RampFee } from "./ramp-fee";
 
 /** The slice of a p2p.me order the handler reads (6-decimal amounts). */
 export interface BuyFeeOrder {
@@ -46,13 +46,13 @@ const MAX_REVERTS = 3;
 
 const orderIdOf = (raw: unknown): bigint | null => (typeof raw === "string" && /^\d{1,30}$/.test(raw) ? BigInt(raw) : null);
 
-/** The fee a p2p.me order of `usdcAmount` (6 decimals) owes, in USDC units; same rule as the client's quote. */
-export function expectedBuyFee(usdcAmount: bigint, fee: RampFee, fees: FeeConfig | null = null, kind: OrderKind = "buy"): bigint {
+/** The fee a buy or QR pay order of `usdcAmount` (6 decimals) owes, in USDC units; same rule as the client's quote. */
+export function expectedBuyFee(usdcAmount: bigint, fee: RampFee, fees: FeeConfig | null = null, kind: "buy" | "pay" = "buy"): bigint {
   const usdc = fromMinor(usdcAmount / 10_000n, "USD");
   return toUsdcUnits(rampFeeOn(usdc, fee, { waiveMinimum: waivesMinimum(usdc, kind, fees) }));
 }
 
-/** Checks a p2p.me order's signed fee authorization against the order on chain and saves it. */
+/** Checks a buy or QR pay order's signed fee authorization against the order on chain and saves it. */
 export async function registerBuyFee(body: unknown, userId: string, deps: BuyFeeDeps): Promise<HandlerResult> {
   const b = (body ?? {}) as Record<string, unknown>;
   const orderId = orderIdOf(b.orderId);
@@ -63,7 +63,7 @@ export async function registerBuyFee(body: unknown, userId: string, deps: BuyFee
 
   const order = await deps.getOrder(orderId);
   if (!order) return fail(404, "order not found");
-  if (order.user.toLowerCase() !== auth.from.toLowerCase()) return fail(400, "not this wallet's order");
+  if ((order.type !== "buy" && order.type !== "pay") || order.user.toLowerCase() !== auth.from.toLowerCase()) return fail(400, "not this wallet's buy or pay order");
   if (order.status === "cancelled") return fail(400, "order cancelled");
 
   const problem = buyFeeProblem(auth, {
@@ -82,7 +82,7 @@ export async function registerBuyFee(body: unknown, userId: string, deps: BuyFee
 export type CollectOutcome = "collected" | "pending" | "dropped" | "already" | "missing" | "busy";
 
 /**
- * Charges a completed order's fee from Ruma's fee wallet. Never sends
+ * Charges a completed buy or QR pay order's fee from Ruma's fee wallet. Never sends
  * while the order is open, when the authorization is already spent, or when
  * the user's balance cannot cover it: that last one stays pending for the
  * sweep, so no gas is wasted on a send that would revert.
