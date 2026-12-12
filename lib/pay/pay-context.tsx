@@ -1,7 +1,8 @@
 "use client";
 
-import { feeCharge, payoutFee } from "@/lib/fees/ramp-fee";
-import type { GasCharge, SendBatch } from "@/lib/gas/pimlico/sender";
+import { placeWithBuyFee, registerBuyFeeAuth, type GetToken, type SignBuyFee } from "@/lib/fees/buy-fee-client";
+import { feeCharge } from "@/lib/fees/ramp-fee";
+import type { GasCharge } from "@/lib/gas/pimlico/sender";
 import { mergeNetworkCostField, networkCostField } from "@/lib/gas/operating-costs";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Address, WalletClient } from "viem";
@@ -24,6 +25,10 @@ export interface PlacePayOrderParams {
   /** The wallet client's `gasCharges`, to store this action's network cost on the order. */
   gasCharges?: () => GasCharge[];
   userAddress: Address;
+  /** Signs Ruma's fee authorization; asked before the order is placed. */
+  signTypedData: SignBuyFee | null;
+  /** The Privy session token, to hand the fee authorization to the server. */
+  getToken: GetToken;
 }
 
 export interface SubmitScannedAddressParams {
@@ -33,8 +38,6 @@ export interface SubmitScannedAddressParams {
   walletClient: WalletClient;
   /** The wallet client's `gasCharges`, to store this action's network cost on the order. */
   gasCharges?: () => GasCharge[];
-  /** The wallet client's `sendBatch`, to send Ruma's fee with the payout details. */
-  sendBatch?: SendBatch | null;
 }
 
 interface PayContextType {
@@ -120,21 +123,31 @@ function writeOrders(orders: Order[]): void {
 export function PayProvider({ children }: { children: ReactNode }) {
   const [quote, setQuote] = useState<PayQuote | null>(null);
 
-  const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, gasCharges }: PlacePayOrderParams) => {
+  const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, gasCharges, signTypedData, getToken }: PlacePayOrderParams) => {
     // Consistent by construction: `usdc` was derived from `local` via the
     // same locked rate, so the pair won't trip the contract's slippage check.
-    // Only `usdc` is sold here; Ruma's fee goes out with the payout details (submitScannedAddress).
+    // Only `usdc` is sold here; Ruma's fee is signed here and charged once the order completes.
     const usdcAmount = placed.usdc.amount * TO_SDK_SCALE;
     const fiatAmount = placed.local.amount * TO_SDK_SCALE;
 
-    const { orderId: p2pOrderId, txHash } = await placePayOrder({
-      orders: getP2pOrders(),
-      walletClient,
-      userAddress,
-      currency: payCurrencyForCountry(placed.country),
-      usdcAmount,
-      fiatAmount,
-      rumaFee: feeCharge(placed.fee)?.amount,
+    const {
+      placed: { orderId: p2pOrderId, txHash },
+      buyFee,
+    } = await placeWithBuyFee({
+      fee: placed.fee,
+      from: userAddress,
+      sign: signTypedData,
+      place: () =>
+        placePayOrder({
+          orders: getP2pOrders(),
+          walletClient,
+          userAddress,
+          currency: payCurrencyForCountry(placed.country),
+          usdcAmount,
+          fiatAmount,
+          rumaFee: feeCharge(placed.fee)?.amount,
+        }),
+      register: (orderId, auth) => registerBuyFeeAuth(orderId, auth, getToken),
     });
 
     const order: Order = {
@@ -148,6 +161,7 @@ export function PayProvider({ children }: { children: ReactNode }) {
       placeTxHash: txHash,
       networkCost: networkCostField(gasCharges),
       phase: "awaiting_merchant",
+      buyFee,
     };
     writeOrders([order, ...readOrders()]);
     return order;
@@ -166,28 +180,25 @@ export function PayProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const submitScannedAddress = useCallback(
-    async ({ orderId, paymentAddress, walletClient, gasCharges, sendBatch }: SubmitScannedAddressParams) => {
+    async ({ orderId, paymentAddress, walletClient, gasCharges }: SubmitScannedAddressParams) => {
       const orders = readOrders();
       const index = orders.findIndex((order) => order.id === orderId);
       const order = orders[index];
       if (!order) throw new Error(`Order ${orderId} not found`);
       if (!order.merchantPubkey) throw new Error("No merchant has accepted this order yet");
 
-      const fee = payoutFee(order.quote);
+      // No fee here: the order can still be cancelled after this.
       await submitPayoutAddress({
         orders: getP2pOrders(),
         walletClient,
         orderId: order.p2pOrderId,
         merchantPublicKey: order.merchantPubkey,
         paymentAddress,
-        fee,
-        sendBatch,
       });
 
       orders[index] = {
         ...order,
         phase: "awaiting_completion",
-        rumaFeeCharged: fee !== null,
         paymentAddress,
         networkCost: mergeNetworkCostField(order.networkCost, gasCharges),
       };

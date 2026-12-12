@@ -91,7 +91,7 @@ export function feeCharge(fee: Money, config: RampFee = RAMP_FEE): { amount: big
   return { amount: toUsdcUnits(fee), treasury: config.treasury };
 }
 
-/** A stored sell or pay order's fee at payout; none for orders quoted before the fee went on chain. */
+/** A stored sell order's fee at payout; none for orders quoted before the fee went on chain. */
 export function payoutFee(quote: { fee: Money; feeOnChain?: boolean }, config: RampFee = RAMP_FEE) {
   return quote.feeOnChain ? feeCharge(quote.fee, config) : null;
 }
