@@ -2,17 +2,20 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mail, Fingerprint } from "lucide-react";
+import { ArrowLeft, Mail, Fingerprint } from "lucide-react";
 import { OTPInput, SlotProps } from "input-otp";
 import clsx from "clsx";
 import { usePrivy, useLoginWithEmail, useLoginWithPasskey, useSignupWithPasskey } from "@privy-io/react-auth";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useResidency } from "@/lib/settings/residency-context";
 import { Button } from "@/components/ui/button";
+import { RumiSticker } from "@/components/onboarding/stickers";
 import { Input } from "@/components/ui/input";
 import { typography } from "@/constants/typography";
 
 type Step = "method" | "email" | "code";
+
+const RESEND_SECONDS = 30;
 
 export default function LoginMethodStep() {
   const { t } = useI18n();
@@ -27,6 +30,13 @@ export default function LoginMethodStep() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [resendIn, setResendIn] = useState(0);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = window.setTimeout(() => setResendIn(resendIn - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendIn]);
 
   useEffect(() => {
     // Wait on `residencyLoaded` so a returning user with a country already
@@ -61,6 +71,8 @@ export default function LoginMethodStep() {
     setError(null);
     try {
       await sendCode({ email });
+      setCode("");
+      setResendIn(RESEND_SECONDS);
       setStep("code");
     } catch {
       setError(t("onboarding.liveness.error"));
@@ -76,6 +88,13 @@ export default function LoginMethodStep() {
     }
   };
 
+  const goBack = () => {
+    setError(null);
+    setCode("");
+    if (step === "method") router.push("/onboarding");
+    else setStep(step === "code" ? "email" : "method");
+  };
+
   const emailBusy = emailState.status === "sending-code" || emailState.status === "submitting-code";
   const passkeyBusy =
     passkeyState.status === "generating-challenge" ||
@@ -88,15 +107,24 @@ export default function LoginMethodStep() {
     signupPasskeyState.status === "submitting-response";
 
   return (
-    <div className="flex flex-1 flex-col justify-between px-6 pb-8 pt-16">
+    <div className="flex flex-1 flex-col justify-between px-6 pb-8 pt-6">
+      <button
+        type="button"
+        onClick={goBack}
+        aria-label={t("common.back")}
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border-light bg-white active:opacity-70"
+      >
+        <ArrowLeft size={18} />
+      </button>
       <div className="flex flex-1 flex-col justify-center gap-6">
         {step === "method" && (
           <>
-            <div>
+            <RumiSticker className="h-44 w-auto self-center" />
+            <div className="text-balance text-center">
               <h1 style={typography.display3} className="mb-2">
                 {t("onboarding.loginMethod.title")}
               </h1>
-              <p style={typography.body1} className="text-text-secondary">
+              <p style={typography.body1} className="text-text-tertiary">
                 {t("onboarding.loginMethod.subtitle")}
               </p>
             </div>
@@ -109,7 +137,7 @@ export default function LoginMethodStep() {
               <h1 style={typography.display3} className="mb-2">
                 {t("onboarding.email.title")}
               </h1>
-              <p style={typography.body1} className="text-text-secondary">
+              <p style={typography.body1} className="text-text-tertiary">
                 {t("onboarding.email.description")}
               </p>
             </div>
@@ -130,8 +158,11 @@ export default function LoginMethodStep() {
               <h1 style={typography.display3} className="mb-2">
                 {t("onboarding.verify.title")}
               </h1>
-              <p style={typography.body1} className="text-text-secondary">
+              <p style={typography.body1} className="text-text-tertiary">
                 {t("onboarding.verify.description")}
+              </p>
+              <p style={typography.label1} className="mt-1 break-all">
+                {email}
               </p>
             </div>
             <OTPInput
@@ -190,9 +221,21 @@ export default function LoginMethodStep() {
           </Button>
         )}
         {step === "code" && (
-          <Button onClick={handleVerifyCode} disabled={code.length < 6 || emailBusy}>
-            {t("onboarding.verify.button")}
-          </Button>
+          <>
+            <Button onClick={handleVerifyCode} disabled={code.length < 6 || emailBusy}>
+              {t("onboarding.verify.button")}
+            </Button>
+            <button
+              type="button"
+              onClick={handleSendCode}
+              disabled={resendIn > 0 || emailBusy}
+              style={typography.body2}
+              className="py-2 text-primary disabled:opacity-50"
+            >
+              {t("onboarding.verify.resend")}
+              {resendIn > 0 && ` (${resendIn})`}
+            </button>
+          </>
         )}
       </div>
     </div>
