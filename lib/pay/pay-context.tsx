@@ -2,14 +2,13 @@
 
 import { placeWithBuyFee, registerBuyFeeAuth, type GetToken, type SignBuyFee } from "@/lib/fees/buy-fee-client";
 import { feeCharge } from "@/lib/fees/ramp-fee";
-import type { GasCharge } from "@/lib/gas/pimlico/sender";
+import type { GasCharge, SendBatch } from "@/lib/gas/pimlico/sender";
 import { mergeNetworkCostField, networkCostField } from "@/lib/gas/operating-costs";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Address, WalletClient } from "viem";
 
 import { getP2pOrders } from "@/lib/send/p2p-orders";
-import { submitPayoutAddress } from "@/lib/send/order-execution";
-import { placePayOrder } from "./order-execution";
+import { placePayOrder, submitScannedPayout } from "./order-execution";
 import { payCurrencyForCountry } from "./quote";
 import type { Order } from "./orders";
 import type { PayQuote } from "./quote";
@@ -38,6 +37,8 @@ export interface SubmitScannedAddressParams {
   walletClient: WalletClient;
   /** The wallet client's `gasCharges`, to store this action's network cost on the order. */
   gasCharges?: () => GasCharge[];
+  /** The wallet client's `sendBatch`, to send the payout details sponsored. */
+  sendBatch?: SendBatch | null;
 }
 
 interface PayContextType {
@@ -180,7 +181,7 @@ export function PayProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const submitScannedAddress = useCallback(
-    async ({ orderId, paymentAddress, walletClient, gasCharges }: SubmitScannedAddressParams) => {
+    async ({ orderId, paymentAddress, walletClient, gasCharges, sendBatch }: SubmitScannedAddressParams) => {
       const orders = readOrders();
       const index = orders.findIndex((order) => order.id === orderId);
       const order = orders[index];
@@ -188,12 +189,14 @@ export function PayProvider({ children }: { children: ReactNode }) {
       if (!order.merchantPubkey) throw new Error("No merchant has accepted this order yet");
 
       // No fee here: the order can still be cancelled after this.
-      await submitPayoutAddress({
+      await submitScannedPayout({
         orders: getP2pOrders(),
         walletClient,
         orderId: order.p2pOrderId,
         merchantPublicKey: order.merchantPubkey,
         paymentAddress,
+        rumaFee: feeCharge(order.quote.fee)?.amount,
+        sendBatch,
       });
 
       orders[index] = {

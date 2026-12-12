@@ -1,8 +1,11 @@
 import type { ExecuteBase, OrdersClient } from "@p2pdotme/sdk/orders";
 import type { CurrencyCode as SdkCurrencyCode } from "@p2pdotme/sdk/country";
-import type { Address, WalletClient } from "viem";
+import { erc20Abi, type Address, type WalletClient } from "viem";
 
-import { ensureAllowanceBeforePlacing } from "@/lib/send/approval";
+import type { SendBatch } from "@/lib/gas/pimlico/sender";
+import { ensureAllowanceBeforePlacing, ensureAllowanceForPlacedOrder, NotEnoughUsdcForFee } from "@/lib/send/approval";
+import { USDC_ADDRESS_BASE } from "@/lib/usdc";
+import { baseClient } from "@/lib/viem";
 
 /** Numeric order-type code the diamond contract expects for a QR-pay order. */
 const PAY_ORDER_TYPE = 2 as const;
@@ -71,4 +74,55 @@ export async function placePayOrder({
     throw new Error("Order was placed but its id could not be read from the transaction receipt");
   }
   return { orderId, txHash: placeResult.value.hash };
+}
+
+export interface SubmitScannedPayoutParams {
+  orders: OrdersClient;
+  walletClient: WalletClient;
+  orderId: bigint;
+  /** The accepted merchant's public key, from `Order.pubkey`. */
+  merchantPublicKey: string;
+  /** Parsed from the business' QR. */
+  paymentAddress: string;
+  /** Ruma's fee in USDC units: only checked against the balance here, charged on completion. */
+  rumaFee?: bigint;
+  /** The wallet client's `sendBatch`, which Ruma sponsors; without it the wallet sends. */
+  sendBatch?: SendBatch | null;
+}
+
+export interface SubmitScannedPayoutDeps {
+  ensureAllowance: typeof ensureAllowanceForPlacedOrder;
+  balanceOf(owner: Address): Promise<bigint>;
+}
+
+const defaultDeps: SubmitScannedPayoutDeps = {
+  ensureAllowance: ensureAllowanceForPlacedOrder,
+  balanceOf: (owner) => baseClient.readContract({ address: USDC_ADDRESS_BASE, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
+};
+
+/**
+ * Sends the scanned QR's payment address to the accepted merchant, which
+ * pulls the order's USDC. Never charges Ruma's fee: the order can still be
+ * cancelled after this.
+ */
+export async function submitScannedPayout(
+  { orders, walletClient, orderId, merchantPublicKey, paymentAddress, rumaFee = 0n, sendBatch }: SubmitScannedPayoutParams,
+  deps: SubmitScannedPayoutDeps = defaultDeps,
+): Promise<void> {
+  const { user, actualUsdcAmount } = await deps.ensureAllowance({ orders, walletClient, orderId });
+  if (rumaFee > 0n) {
+    const needed = actualUsdcAmount + rumaFee;
+    if ((await deps.balanceOf(user)) < needed) throw new NotEnoughUsdcForFee(needed);
+  }
+
+  const payout = { orderId, paymentAddress, merchantPublicKey, updatedFiatAmount: 0n };
+  if (!sendBatch) {
+    const sent = await orders.setSellOrderUpiWithFiat.execute({ ...payout, walletClient: toSdkWalletClient(walletClient), waitForReceipt: true });
+    if (sent.isErr()) throw sent.error;
+    return;
+  }
+  const prepared = await orders.setSellOrderUpiWithFiat.prepare(payout);
+  if (prepared.isErr()) throw prepared.error;
+  const { to, value, data } = prepared.value;
+  await sendBatch([{ to, value, data }]);
 }

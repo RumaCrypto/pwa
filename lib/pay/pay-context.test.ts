@@ -20,8 +20,7 @@ vi.mock("@/lib/fees/ramp-fee", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/send/p2p-orders", () => ({ getP2pOrders: () => ({}) }));
-vi.mock("./order-execution", () => ({ placePayOrder: mocks.place }));
-vi.mock("@/lib/send/order-execution", () => ({ submitPayoutAddress: mocks.submit }));
+vi.mock("./order-execution", () => ({ placePayOrder: mocks.place, submitScannedPayout: mocks.submit }));
 
 import { PayProvider, usePay } from "./pay-context";
 import { buildPayQuote } from "./quote";
@@ -59,13 +58,12 @@ const place = (signTypedData = vi.fn(async () => SIG)) =>
   });
 
 describe("a QR payment's fee", () => {
-  it("is never sent with the payout details, so a later cancellation costs nothing", async () => {
+  it("is not marked charged when the payout details go out", async () => {
     await place();
     pay().updateOrder("42", { phase: "awaiting_scan", merchantPubkey: "pub" });
     const order = await pay().submitScannedAddress({ orderId: "42", paymentAddress: "pix", walletClient });
 
     expect(mocks.submit).toHaveBeenCalledTimes(1);
-    expect(mocks.submit.mock.calls[0][0].fee ?? null).toBeNull();
     expect(order.phase).toBe("awaiting_completion");
     expect(order.rumaFeeCharged).toBeFalsy();
   });
