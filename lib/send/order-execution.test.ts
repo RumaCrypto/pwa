@@ -81,6 +81,21 @@ describe("submitPayoutAddress", () => {
     );
   });
 
+  it("goes through Pimlico as a single call when it can, so it stays sponsored and needs no prompt", async () => {
+    const prepared = { to: TO, data: "0x1234" as const, value: 0n };
+    const prepare = vi.fn(async () => ({ isErr: () => false, value: prepared }));
+    const execute = vi.fn();
+    const orders = { setSellOrderUpiWithFiat: { prepare, execute } } as unknown as OrdersClient;
+    const sendBatch = vi.fn(async () => "0xbatch" as const);
+    const ensureAllowance = vi.fn(async () => ({ user: FROM, actualUsdcAmount: 1n }));
+    await submitPayoutAddress({ ...params, orders, sendBatch }, { ensureAllowance });
+
+    expect(prepare).toHaveBeenCalledWith({ orderId: 42n, paymentAddress: "pix", merchantPublicKey: "pub", updatedFiatAmount: 0n });
+    // Only the payout details: no USDC transfer.
+    expect(sendBatch).toHaveBeenCalledWith([prepared]);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("passes a failed send on", async () => {
     const orders = ordersWith(async () => ({ isErr: () => true, error: new Error("rejected") }));
     const ensureAllowance = vi.fn(async () => ({ user: FROM, actualUsdcAmount: 1n }));

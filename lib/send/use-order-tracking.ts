@@ -110,13 +110,14 @@ export function useOrderTracking(
         updateOrder(currentOrder.id, { acceptedMerchant: fetched.acceptedMerchant });
 
         try {
-          const { walletClient, gasCharges } = await getWalletClient();
+          const { walletClient, gasCharges, sendBatch } = await getWalletClient();
           await submitPayoutAddress({
             orders: getP2pOrders(),
             walletClient,
             orderId: currentOrder.p2pOrderId,
             merchantPublicKey: fetched.pubkey,
             paymentAddress: currentPayoutReference,
+            sendBatch,
           });
           // Adds this transaction's gas to what placing the order cost.
           updateOrder(currentOrder.id, {

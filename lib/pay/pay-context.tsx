@@ -2,7 +2,7 @@
 
 import { placeWithBuyFee, registerBuyFeeAuth, type GetToken, type SignBuyFee } from "@/lib/fees/buy-fee-client";
 import { feeCharge } from "@/lib/fees/ramp-fee";
-import type { GasCharge } from "@/lib/gas/pimlico/sender";
+import type { GasCharge, SendBatch } from "@/lib/gas/pimlico/sender";
 import { mergeNetworkCostField, networkCostField } from "@/lib/gas/operating-costs";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Address, WalletClient } from "viem";
@@ -38,6 +38,8 @@ export interface SubmitScannedAddressParams {
   walletClient: WalletClient;
   /** The wallet client's `gasCharges`, to store this action's network cost on the order. */
   gasCharges?: () => GasCharge[];
+  /** The wallet client's `sendBatch`, to send the payout details sponsored. */
+  sendBatch?: SendBatch | null;
 }
 
 interface PayContextType {
@@ -180,7 +182,7 @@ export function PayProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const submitScannedAddress = useCallback(
-    async ({ orderId, paymentAddress, walletClient, gasCharges }: SubmitScannedAddressParams) => {
+    async ({ orderId, paymentAddress, walletClient, gasCharges, sendBatch }: SubmitScannedAddressParams) => {
       const orders = readOrders();
       const index = orders.findIndex((order) => order.id === orderId);
       const order = orders[index];
@@ -194,6 +196,7 @@ export function PayProvider({ children }: { children: ReactNode }) {
         orderId: order.p2pOrderId,
         merchantPublicKey: order.merchantPubkey,
         paymentAddress,
+        sendBatch,
       });
 
       orders[index] = {

@@ -3,6 +3,7 @@ import type { CurrencyCode as SdkCurrencyCode } from "@p2pdotme/sdk/country";
 import { isAddress, type Address, type WalletClient } from "viem";
 import { base } from "viem/chains";
 
+import type { SendBatch } from "@/lib/gas/pimlico/sender";
 import { USDC_ADDRESS_BASE, erc20TransferAbi } from "@/lib/usdc";
 import { ensureAllowanceBeforePlacing, ensureAllowanceForPlacedOrder, NotEnoughUsdcForFee } from "./approval";
 
@@ -83,6 +84,8 @@ export interface SubmitPayoutAddressParams {
   merchantPublicKey: string;
   /** The contact's payout reference (Pix key, Nequi phone, bank account, ...). */
   paymentAddress: string;
+  /** The wallet client's `sendBatch`: Ruma sponsors this call and no prompt interrupts the order. */
+  sendBatch?: SendBatch | null;
 }
 
 /** The wallet cannot cover the order plus Ruma's fee; nothing was placed. */
@@ -112,18 +115,21 @@ const defaultDeps: SubmitPayoutAddressDeps = {
  * the server collects it on completion (see useBuyFeeCollection).
  */
 export async function submitPayoutAddress(
-  { orders, walletClient, orderId, merchantPublicKey, paymentAddress }: SubmitPayoutAddressParams,
+  { orders, walletClient, orderId, merchantPublicKey, paymentAddress, sendBatch }: SubmitPayoutAddressParams,
   deps: SubmitPayoutAddressDeps = defaultDeps,
 ): Promise<void> {
   await deps.ensureAllowance({ orders, walletClient, orderId });
-  const setUpiResult = await orders.setSellOrderUpiWithFiat.execute({
-    orderId,
-    paymentAddress,
-    merchantPublicKey,
-    updatedFiatAmount: 0n,
-    walletClient: toSdkWalletClient(walletClient),
-    waitForReceipt: true,
-  });
+  const payout = { orderId, paymentAddress, merchantPublicKey, updatedFiatAmount: 0n };
+
+  if (sendBatch) {
+    const prepared = await orders.setSellOrderUpiWithFiat.prepare(payout);
+    if (prepared.isErr()) throw prepared.error;
+    const { to, value, data } = prepared.value;
+    await sendBatch([{ to, value, data }]);
+    return;
+  }
+
+  const setUpiResult = await orders.setSellOrderUpiWithFiat.execute({ ...payout, walletClient: toSdkWalletClient(walletClient), waitForReceipt: true });
   if (setUpiResult.isErr()) throw setUpiResult.error;
 }
 
