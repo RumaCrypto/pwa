@@ -21,7 +21,7 @@ import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { countryName } from "@/lib/contacts/contacts";
 import { useMoney } from "@/lib/money/money-context";
 import { usePay } from "@/lib/pay/pay-context";
-import { useBuyFeeCollection } from "@/lib/deposit/use-buy-fee-collection";
+import { useBuyFeeCollection } from "@/lib/fees/use-buy-fee-collection";
 import { useOrderTracking } from "@/lib/pay/use-order-tracking";
 import { payCurrencyForCountry } from "@/lib/pay/quote";
 import { pixProxyUrl } from "@/lib/pay/pix-proxy";

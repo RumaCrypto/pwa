@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { decodeFunctionData, type WalletClient } from "viem";
+import type { WalletClient } from "viem";
 import type { OrdersClient } from "@p2pdotme/sdk/orders";
 
 import { erc20TransferAbi, USDC_ADDRESS_BASE } from "@/lib/usdc";
-import { NotEnoughUsdcForFee, confirmUsdcTransfer, sendUsdcTransfer, submitPayoutAddress } from "./order-execution";
+import { confirmUsdcTransfer, sendUsdcTransfer, submitPayoutAddress } from "./order-execution";
 
 const FROM = "0x1111111111111111111111111111111111111111" as const;
 const TO = "0x5aeda56215b167893e80b4fe645ba6d5bab767de" as const;
@@ -66,80 +66,24 @@ describe("confirmUsdcTransfer", () => {
 });
 
 describe("submitPayoutAddress", () => {
-  const TREASURY = "0x7777777777777777777777777777777777777777" as const;
-  const DIAMOND = "0x4cad6eC90e65baBec9335cAd728DDC610c316368" as const;
-  const PREPARED = { to: DIAMOND, data: "0x1234" as const, value: 0n };
-  const ok = <T,>(value: T) => ({ isErr: () => false, value });
+  const params = { walletClient: {} as WalletClient, orderId: 42n, merchantPublicKey: "pub", paymentAddress: "pix" };
+  const ordersWith = (execute: () => Promise<unknown>) => ({ setSellOrderUpiWithFiat: { execute: vi.fn(execute) } }) as unknown as OrdersClient;
 
-  function setup(balance = 100_000_000n) {
-    const order: string[] = [];
-    const orders = {
-      setSellOrderUpiWithFiat: {
-        prepare: vi.fn(async () => ok(PREPARED)),
-        execute: vi.fn(async () => ok({ hash: "0xdirect" })),
-      },
-    } as unknown as OrdersClient;
-    const deps = {
-      ensureAllowance: vi.fn(async () => {
-        order.push("allowance");
-        return { user: FROM, actualUsdcAmount: 10_000_000n };
-      }),
-      balanceOf: vi.fn(async () => balance),
-    };
-    const sendBatch = vi.fn(async () => {
-      order.push("batch");
-      return "0xbatch" as const;
-    });
-    const params = {
-      orders,
-      walletClient: {} as WalletClient,
-      orderId: 42n,
-      merchantPublicKey: "pub",
-      paymentAddress: "pix",
-      sendBatch,
-    };
-    return { orders, deps, sendBatch, params, order };
-  }
+  it("sends only the payout details, after the allowance", async () => {
+    const steps: string[] = [];
+    const orders = ordersWith(async () => (steps.push("payout"), { isErr: () => false }));
+    const ensureAllowance = vi.fn(async () => (steps.push("allowance"), { user: FROM, actualUsdcAmount: 10_000_000n }));
+    await submitPayoutAddress({ ...params, orders }, { ensureAllowance });
 
-  it("sends Ruma's fee and the payout details as one operation, after the allowance", async () => {
-    const { orders, deps, sendBatch, params, order } = setup();
-    await submitPayoutAddress({ ...params, fee: { amount: 100_000n, treasury: TREASURY } }, deps);
-
-    expect(order).toEqual(["allowance", "batch"]);
-    expect(orders.setSellOrderUpiWithFiat.prepare).toHaveBeenCalledWith({ orderId: 42n, paymentAddress: "pix", merchantPublicKey: "pub", updatedFiatAmount: 0n });
-    expect(orders.setSellOrderUpiWithFiat.execute).not.toHaveBeenCalled();
-    const [[calls]] = sendBatch.mock.calls as unknown as [[{ to: string; data: `0x${string}`; value: bigint }[]]];
-    expect(calls).toHaveLength(2);
-    expect(calls[0].to).toBe(USDC_ADDRESS_BASE);
-    expect(decodeFunctionData({ abi: erc20TransferAbi, data: calls[0].data }).args).toEqual([TREASURY, 100_000n]);
-    expect(calls[1]).toEqual(PREPARED);
+    expect(steps).toEqual(["allowance", "payout"]);
+    expect(orders.setSellOrderUpiWithFiat.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ orderId: 42n, paymentAddress: "pix", merchantPublicKey: "pub", updatedFiatAmount: 0n }),
+    );
   });
 
-  it("sends the payout details alone without a fee", async () => {
-    const { orders, deps, sendBatch, params } = setup();
-    await submitPayoutAddress({ ...params, fee: null }, deps);
-    await submitPayoutAddress({ ...params, fee: { amount: 0n, treasury: TREASURY } }, deps);
-    expect(orders.setSellOrderUpiWithFiat.execute).toHaveBeenCalledTimes(2);
-    expect(sendBatch).not.toHaveBeenCalled();
-  });
-
-  it("signs nothing when the balance cannot cover the pull and the fee", async () => {
-    const { deps, sendBatch, params } = setup(10_099_999n);
-    const error = await submitPayoutAddress({ ...params, fee: { amount: 100_000n, treasury: TREASURY } }, deps).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(NotEnoughUsdcForFee);
-    expect((error as NotEnoughUsdcForFee).needed).toBe(10_100_000n);
-    expect(sendBatch).not.toHaveBeenCalled();
-  });
-
-  it("refuses a fee without a batch sender rather than charging it apart", async () => {
-    const { orders, deps, params } = setup();
-    await expect(submitPayoutAddress({ ...params, sendBatch: null, fee: { amount: 100_000n, treasury: TREASURY } }, deps)).rejects.toThrow(/Pimlico/);
-    expect(orders.setSellOrderUpiWithFiat.execute).not.toHaveBeenCalled();
-  });
-
-  it("passes a refused batch on", async () => {
-    const { deps, sendBatch, params } = setup();
-    sendBatch.mockRejectedValueOnce(new Error("rejected"));
-    await expect(submitPayoutAddress({ ...params, fee: { amount: 100_000n, treasury: TREASURY } }, deps)).rejects.toThrow("rejected");
+  it("passes a failed send on", async () => {
+    const orders = ordersWith(async () => ({ isErr: () => true, error: new Error("rejected") }));
+    const ensureAllowance = vi.fn(async () => ({ user: FROM, actualUsdcAmount: 1n }));
+    await expect(submitPayoutAddress({ ...params, orders }, { ensureAllowance })).rejects.toThrow("rejected");
   });
 });

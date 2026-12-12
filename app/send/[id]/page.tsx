@@ -24,6 +24,7 @@ import { countryName, displayName, findRumaContact, isScannedContact, localPayou
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
 import { useSend } from "@/lib/send/send-context";
 import { useMoney } from "@/lib/money/money-context";
+import { useBuyFeeCollection } from "@/lib/fees/use-buy-fee-collection";
 import { useOrderTracking } from "@/lib/send/use-order-tracking";
 import {
   RUMA_STAGES,
@@ -65,6 +66,7 @@ export default function SendTrackingScreen() {
   );
 
   useOrderTracking(order, contact?.payout.reference, handleOrderUpdate);
+  useBuyFeeCollection(order?.kind === "p2p" ? order : null, handleOrderUpdate);
 
   if (order === undefined) return null;
 

@@ -42,9 +42,6 @@ export type SendStage = "pricing" | "sending" | "submitted";
 /** What a sent operation cost the user: nothing (a free operation) or the gas token (USDC on Base) the paymaster kept. */
 export type GasCharge = { kind: "free" } | { kind: "paid"; usdc: bigint };
 
-/** Sends calls as one Pimlico user operation and resolves with the on-chain tx hash. */
-export type SendBatch = (calls: AaCall[]) => Promise<Hex>;
-
 /** The wallet's USDC, less what the transaction itself moves, cannot cover the gas. Nothing was signed or sent. */
 export class NotEnoughUsdcForGas extends Error {
   constructor(public readonly neededUsdc: bigint) {

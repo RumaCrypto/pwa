@@ -1,11 +1,9 @@
 import type { ExecuteBase, OrdersClient } from "@p2pdotme/sdk/orders";
 import type { CurrencyCode as SdkCurrencyCode } from "@p2pdotme/sdk/country";
-import { encodeFunctionData, erc20Abi, isAddress, type Address, type WalletClient } from "viem";
+import { isAddress, type Address, type WalletClient } from "viem";
 import { base } from "viem/chains";
 
-import type { SendBatch } from "@/lib/gas/pimlico/sender";
 import { USDC_ADDRESS_BASE, erc20TransferAbi } from "@/lib/usdc";
-import { baseClient } from "@/lib/viem";
 import { ensureAllowanceBeforePlacing, ensureAllowanceForPlacedOrder, NotEnoughUsdcForFee } from "./approval";
 
 /** Numeric order-type codes the diamond contract expects. Sell is the only one this app places. */
@@ -31,7 +29,7 @@ export interface PlaceSellOrderParams {
   usdcAmount: bigint;
   /** 6-decimal bigint — the fiat promised, mirroring `quote.receive`. */
   fiatAmount: bigint;
-  /** Ruma's fee in USDC units, charged at payout; checked against the balance before placing. */
+  /** Ruma's fee in USDC units, charged on completion; checked against the balance before placing. */
   rumaFee?: bigint;
 }
 
@@ -85,23 +83,17 @@ export interface SubmitPayoutAddressParams {
   merchantPublicKey: string;
   /** The contact's payout reference (Pix key, Nequi phone, bank account, ...). */
   paymentAddress: string;
-  /** Ruma's fee, in USDC units, and where it goes; null or 0 sends the payout details alone. */
-  fee?: { amount: bigint; treasury: Address } | null;
-  /** Needed with a fee: sends it and the payout details as one operation. */
-  sendBatch?: SendBatch | null;
 }
 
-/** The wallet cannot cover the order's pull plus Ruma's fee; nothing was signed. */
+/** The wallet cannot cover the order plus Ruma's fee; nothing was placed. */
 export { NotEnoughUsdcForFee };
 
 export interface SubmitPayoutAddressDeps {
   ensureAllowance: typeof ensureAllowanceForPlacedOrder;
-  balanceOf(owner: Address): Promise<bigint>;
 }
 
 const defaultDeps: SubmitPayoutAddressDeps = {
   ensureAllowance: ensureAllowanceForPlacedOrder,
-  balanceOf: (owner) => baseClient.readContract({ address: USDC_ADDRESS_BASE, abi: erc20Abi, functionName: "balanceOf", args: [owner] }),
 };
 
 /**
@@ -116,34 +108,23 @@ const defaultDeps: SubmitPayoutAddressDeps = {
  * created) internally from the `relayIdentityStore` the orders client was
  * configured with.
  *
- * With a fee, Ruma's USDC transfer to the treasury goes in the same
- * operation, so it is charged only if the payout details land. The balance
- * must cover the pull and the fee first: short of the pull, the diamond would
- * cancel the order after the fee was taken.
+ * Never charges Ruma's fee: the order can still be cancelled after this, so
+ * the server collects it on completion (see useBuyFeeCollection).
  */
 export async function submitPayoutAddress(
-  { orders, walletClient, orderId, merchantPublicKey, paymentAddress, fee, sendBatch }: SubmitPayoutAddressParams,
+  { orders, walletClient, orderId, merchantPublicKey, paymentAddress }: SubmitPayoutAddressParams,
   deps: SubmitPayoutAddressDeps = defaultDeps,
 ): Promise<void> {
-  const { user, actualUsdcAmount } = await deps.ensureAllowance({ orders, walletClient, orderId });
-  const payout = { orderId, paymentAddress, merchantPublicKey, updatedFiatAmount: 0n };
-
-  if (!fee || fee.amount <= 0n) {
-    const setUpiResult = await orders.setSellOrderUpiWithFiat.execute({ ...payout, walletClient: toSdkWalletClient(walletClient), waitForReceipt: true });
-    if (setUpiResult.isErr()) throw setUpiResult.error;
-    return;
-  }
-
-  if (!sendBatch) throw new Error("Ruma's fee can only be sent through Pimlico");
-  const needed = actualUsdcAmount + fee.amount;
-  if ((await deps.balanceOf(user)) < needed) throw new NotEnoughUsdcForFee(needed);
-
-  const prepared = await orders.setSellOrderUpiWithFiat.prepare(payout);
-  if (prepared.isErr()) throw prepared.error;
-  await sendBatch([
-    { to: USDC_ADDRESS_BASE, value: 0n, data: encodeFunctionData({ abi: erc20TransferAbi, functionName: "transfer", args: [fee.treasury, fee.amount] }) },
-    { to: prepared.value.to, value: prepared.value.value, data: prepared.value.data },
-  ]);
+  await deps.ensureAllowance({ orders, walletClient, orderId });
+  const setUpiResult = await orders.setSellOrderUpiWithFiat.execute({
+    orderId,
+    paymentAddress,
+    merchantPublicKey,
+    updatedFiatAmount: 0n,
+    walletClient: toSdkWalletClient(walletClient),
+    waitForReceipt: true,
+  });
+  if (setUpiResult.isErr()) throw setUpiResult.error;
 }
 
 export interface SendUsdcTransferParams {
