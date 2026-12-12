@@ -176,6 +176,11 @@ export function countryName(country: string, language: Language): string {
   return new Intl.DisplayNames(LOCALES[language], { type: "region" }).of(country) ?? country;
 }
 
+/** Flag emoji for an ISO 3166 alpha-2 code. */
+export function countryFlag(country: string): string {
+  return country.toUpperCase().replace(/[A-Z]/g, (letter) => String.fromCodePoint(0x1f1a5 + letter.charCodeAt(0)));
+}
+
 const SCAN_PREFIX = "scan:";
 
 /** An unsaved Ruma recipient read from a friend's QR; its id carries the address. */

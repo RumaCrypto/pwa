@@ -6,6 +6,8 @@ import { typography } from "@/constants/typography";
 
 export interface OnboardingSlide {
   illustration: ReactNode;
+  /** Short label above the title. */
+  eyebrow?: string;
   title: string;
   line: string;
 }
@@ -64,13 +66,21 @@ export function OnboardingCarousel({ slides, autoAdvanceMs = 5000, className }: 
             key={index}
             className="flex w-full shrink-0 snap-center flex-col items-center justify-center px-6 text-center"
           >
-            <div className="mb-8 h-60 w-60">{slide.illustration}</div>
-            <h2 style={typography.display4} className="mb-2 text-text">
-              {slide.title}
-            </h2>
-            <p style={typography.body1} className="max-w-xs text-text-secondary">
-              {slide.line}
-            </p>
+            <div className="mb-6 flex h-52 w-64 items-center justify-center">{slide.illustration}</div>
+            {/* Fits the tallest slide, so titles line up between slides. */}
+            <div className="flex min-h-42 flex-col items-center">
+              {slide.eyebrow && (
+                <p style={typography.label3} className="mb-1.5 text-primary">
+                  {slide.eyebrow}
+                </p>
+              )}
+              <h2 style={typography.display4} className="mb-2 text-balance text-text">
+                {slide.title}
+              </h2>
+              <p style={typography.body1} className="max-w-xs text-pretty text-text-tertiary">
+                {slide.line}
+              </p>
+            </div>
           </div>
         ))}
       </div>

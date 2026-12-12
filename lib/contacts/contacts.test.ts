@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Flags } from "@/lib/flags";
 import {
+  countryFlag,
   formatLocalPayoutReference,
   isValidRumaAddress,
   localPayoutFieldLabel,
@@ -226,5 +227,12 @@ describe("scanned contacts", () => {
     expect(findRumaContact([pix, saved], ADDR)).toBe(saved);
     expect(findRumaContact([pix], ADDR)).toBeUndefined();
     expect(isScannedContact(saved)).toBe(false);
+  });
+});
+
+describe("countryFlag", () => {
+  it("turns a country code into its flag emoji", () => {
+    expect(countryFlag("PE")).toBe("🇵🇪");
+    expect(countryFlag("br")).toBe("🇧🇷");
   });
 });

@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
 import { ListRow } from "@/components/ui/list-row";
+import { RumiSticker } from "@/components/onboarding/stickers";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
-import { COUNTRIES, countryName } from "@/lib/contacts/contacts";
+import { COUNTRIES, countryFlag, countryName } from "@/lib/contacts/contacts";
 import { useResidency } from "@/lib/settings/residency-context";
 
 export default function OnboardingCountryStep() {
@@ -23,13 +24,26 @@ export default function OnboardingCountryStep() {
 
   return (
     <Screen title={t("onboarding.country.title")}>
-      <p style={typography.body1} className="mb-6 text-text-secondary">
-        {t("onboarding.country.subtitle")}
-      </p>
+      <div className="mb-6 flex items-center gap-4">
+        <RumiSticker className="h-24 w-auto shrink-0" />
+        <p style={typography.body2} className="text-text-tertiary">
+          {t("onboarding.country.subtitle")}
+        </p>
+      </div>
 
       <Card divided>
         {COUNTRIES.map((code) => (
-          <ListRow key={code} title={countryName(code, language)} chevron onClick={() => choose(code)} />
+          <ListRow
+            key={code}
+            leading={
+              <span aria-hidden className="text-2xl leading-none">
+                {countryFlag(code)}
+              </span>
+            }
+            title={countryName(code, language)}
+            chevron
+            onClick={() => choose(code)}
+          />
         ))}
       </Card>
     </Screen>

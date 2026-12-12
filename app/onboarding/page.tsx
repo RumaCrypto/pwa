@@ -8,11 +8,7 @@ import { Button } from "@/components/ui/button";
 import { LanguagePicker } from "@/components/ui/language-picker";
 import { RumaLogo } from "@/components/ui/ruma-logo";
 import { OnboardingCarousel, type OnboardingSlide } from "@/components/onboarding/onboarding-carousel";
-import {
-  SendMoneyIllustration,
-  ControlIllustration,
-  WalletIllustration,
-} from "@/components/onboarding/illustrations";
+import { RumiDuoSticker, RumiSticker, RumiWalletSticker } from "@/components/onboarding/stickers";
 import { AcceptLegal } from "@/components/legal/accept-legal";
 import { typography } from "@/constants/typography";
 import { useLegalAcceptance } from "@/lib/legal/use-legal-acceptance";
@@ -39,17 +35,18 @@ export default function OnboardingWelcome() {
 
   const slides: OnboardingSlide[] = [
     {
-      illustration: <SendMoneyIllustration className="h-full w-full" />,
+      illustration: <RumiDuoSticker className="w-full" />,
+      eyebrow: t("onboarding.welcome.slide1.eyebrow"),
       title: t("onboarding.welcome.slide1.title"),
       line: t("onboarding.welcome.slide1.line"),
     },
     {
-      illustration: <ControlIllustration className="h-full w-full" />,
+      illustration: <RumiSticker className="h-full w-auto" />,
       title: t("onboarding.welcome.slide2.title"),
       line: t("onboarding.welcome.slide2.line"),
     },
     {
-      illustration: <WalletIllustration className="h-full w-full" />,
+      illustration: <RumiWalletSticker />,
       title: t("onboarding.welcome.slide3.title"),
       line: t("onboarding.welcome.slide3.line"),
     },
