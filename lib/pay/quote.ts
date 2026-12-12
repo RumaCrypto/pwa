@@ -21,8 +21,6 @@ export interface PayQuote {
   /** 1 USDC = `rate` units of `local.currency`, locked in at order placement. */
   rate: number;
   country: string;
-  /** The fee is charged on chain; orders stored before that only showed it. */
-  feeOnChain?: boolean;
 }
 
 export function localCurrencyForCountry(country: string): CurrencyCode {
@@ -53,6 +51,5 @@ export function buildPayQuote(local: Money, rate: number, country: string, p2pFe
     total: add(add(usdc, fee), orderFee),
     rate,
     country,
-    feeOnChain: true,
   };
 }
