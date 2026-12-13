@@ -1,5 +1,5 @@
+import type { Address } from "viem";
 import type { TimelineStepState } from "@/components/ui/timeline";
-import type { StoredBuyFee } from "@/lib/fees/buy-fee-client";
 import type { PayQuote } from "./quote";
 
 export const STAGES = ["funded", "matched", "paying", "settled"] as const;
@@ -28,6 +28,8 @@ export interface Order {
   id: string;
   quote: PayQuote;
   createdAt: Date;
+  /** The wallet that placed it, the only one its fee is charged to; absent on older orders. */
+  userAddress?: Address;
 
   p2pOrderId: bigint;
   placeTxHash: `0x${string}`;
@@ -37,8 +39,8 @@ export interface Order {
   failureReason?: OrderFailureReason;
   errorMessage?: string;
 
-  /** Ruma's fee authorization, signed before placing; absent when there was no fee. */
-  buyFee?: StoredBuyFee;
+  /** Set before sending Ruma's fee, so it is never sent twice; cleared only when nothing went out. */
+  rumaFeeAttempted?: boolean;
   /** Set once Ruma's fee was collected, after the order completed. */
   rumaFeeCharged?: boolean;
 

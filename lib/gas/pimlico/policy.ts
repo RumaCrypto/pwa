@@ -139,11 +139,24 @@ export function isPayoutDetailsCall(callData: Hex, diamond: Address | null, trea
   return calls.length === 1 || isFeeToTreasury(calls[0], treasury);
 }
 
-function isFeeToTreasury(call: AaCall, treasury: Address | null): boolean {
+/** 1 cent: the least Ruma charges, and above what the transfer's gas costs. */
+const MIN_SPONSORED_FEE = 10_000n;
+
+/**
+ * Whether a user operation only sends Ruma's fee to the treasury, as a QR
+ * payment does once it completes. Ruma sponsors it, so the fee costs the user
+ * no gas; the minimum keeps dust transfers from spending Ruma's.
+ */
+export function isFeePayment(callData: Hex, treasury: Address | null): boolean {
+  const calls = callsOfUserOperation(callData);
+  return calls?.length === 1 && isFeeToTreasury(calls[0], treasury, MIN_SPONSORED_FEE);
+}
+
+function isFeeToTreasury(call: AaCall, treasury: Address | null, minimum = 1n): boolean {
   if (!treasury || call.to.toLowerCase() !== USDC_ADDRESS_BASE.toLowerCase() || call.value !== 0n) return false;
   try {
     const { functionName, args } = decodeFunctionData({ abi: erc20TransferAbi, data: call.data });
-    return functionName === "transfer" && args[0].toLowerCase() === treasury.toLowerCase() && args[1] > 0n;
+    return functionName === "transfer" && args[0].toLowerCase() === treasury.toLowerCase() && args[1] >= minimum;
   } catch {
     return false;
   }

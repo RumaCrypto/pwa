@@ -1,12 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Address, Hex, WalletClient } from "viem";
+import type { Address, WalletClient } from "viem";
 import { fromNumber } from "@/lib/money/money";
 
-const TREASURY = "0x2222222222222222222222222222222222222222";
 const USER = "0x1111111111111111111111111111111111111111" as Address;
-const SIG = `0x${"ab".repeat(65)}` as Hex;
 
 const mocks = vi.hoisted(() => ({ place: vi.fn(), submit: vi.fn() }));
 
@@ -43,18 +41,15 @@ beforeEach(() => {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => void values.set(key, value),
   });
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ok: true })));
   mocks.place.mockReset().mockResolvedValue({ orderId: 42n, txHash: "0xabc" });
   mocks.submit.mockReset().mockResolvedValue(undefined);
 });
 
-const place = (signTypedData = vi.fn(async () => SIG)) =>
+const place = () =>
   pay().placeOrder({
     quote: buildPayQuote(fromNumber(108, "BRL"), 5.4, "BR"),
     walletClient,
     userAddress: USER,
-    signTypedData,
-    getToken: async () => "tok",
   });
 
 describe("a QR payment's fee", () => {
@@ -68,19 +63,9 @@ describe("a QR payment's fee", () => {
     expect(order.rumaFeeCharged).toBeFalsy();
   });
 
-  it("is signed when placing and handed to the server, which collects on completion", async () => {
+  it("is not charged when placing, and the order keeps the wallet that owes it", async () => {
     const order = await place();
-
-    expect(order.buyFee).toMatchObject({ registered: true, auth: { from: USER, to: TREASURY, value: "100000" } });
-    expect(fetch).toHaveBeenCalledWith("/api/fees/buy", expect.objectContaining({ method: "POST" }));
-    expect(pay().getOrder("42")?.buyFee).toEqual(order.buyFee);
-  });
-
-  it("places no order when the signature is rejected", async () => {
-    const reject = vi.fn(async () => {
-      throw new Error("User rejected");
-    });
-    await expect(place(reject)).rejects.toThrow("User rejected");
-    expect(mocks.place).not.toHaveBeenCalled();
+    expect(order.rumaFeeCharged).toBeFalsy();
+    expect(pay().getOrder("42")).toMatchObject({ userAddress: USER, phase: "awaiting_merchant" });
   });
 });

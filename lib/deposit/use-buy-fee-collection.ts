@@ -4,20 +4,19 @@ import { useEffect } from "react";
 import { usePrivy } from "@privy-io/react-auth";
 
 import { collectBuyFeeNow, registerBuyFeeAuth } from "@/lib/fees/buy-fee-client";
-import type { Order as PayOrder } from "@/lib/pay/orders";
 import type { Order } from "./orders";
 
 const RETRY_MS = 15_000;
 const MAX_TRIES = 8;
 
 /**
- * Hands a buy or QR pay order's fee authorization to the server if placing could not,
+ * Hands a buy order's fee authorization to the server if placing could not,
  * and asks it to collect once the order completes. The server's sweep
  * collects whatever this misses, e.g. when the screen is closed.
  */
-export function useBuyFeeCollection<T extends Order | PayOrder>(
-  order: T | null | undefined,
-  updateOrder: (id: string, patch: Partial<Pick<T, "buyFee" | "rumaFeeCharged">>) => T | undefined
+export function useBuyFeeCollection(
+  order: Order | null | undefined,
+  updateOrder: (id: string, patch: Partial<Order>) => Order | undefined
 ): void {
   const { getAccessToken } = usePrivy();
 

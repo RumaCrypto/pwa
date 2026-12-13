@@ -363,6 +363,21 @@ describe("handleAaRpc", () => {
         expect(await modeFor(noTreasury, setUpiWithFee())).toMatchObject({ result: { mode: "erc20" } });
       });
 
+      it("sponsors Ruma's fee sent on its own once an order completes, and never counts it", async () => {
+        const fee = (to: Address, amount: bigint) => encodeFunctionData({ abi: SIMPLE_7702, functionName: "execute", args: [USDC, 0n, feeTo(to, amount)] });
+        const d = deps();
+        await d.freeOps.exhaust("u1");
+        expect(await modeFor(d, fee(TREASURY, 10_000n))).toMatchObject({ result: { mode: "sponsored" } });
+        await handleAaRpc(pm([userOp(fee(TREASURY, 10_000n)), ENTRY_POINT, "0x2105", {}]), "u1", d);
+        expect(sentCtx(d)).toEqual({ sponsorshipPolicyId: "sp_real" });
+        const fresh = deps();
+        expect(await handleAaRpc({ jsonrpc: "2.0", id: 24, method: "eth_sendUserOperation", params: [payout(fee(TREASURY, 10_000n)), ENTRY_POINT] }, "u1", fresh)).toMatchObject({ result: "ok" });
+        expect(await fresh.freeOps.used("u1")).toBe(0);
+        // Dust to the treasury would let anyone spend Ruma's gas; elsewhere it is no fee.
+        expect(await modeFor(d, fee(TREASURY, 9_999n))).toMatchObject({ result: { mode: "erc20" } });
+        expect(await modeFor(d, fee(USER_WALLET, 10_000n))).toMatchObject({ result: { mode: "erc20" } });
+      });
+
       it("does not exempt setUpi sent to another contract", async () => {
         const d = deps();
         await d.freeOps.exhaust("u1");

@@ -25,7 +25,7 @@ export default function PayReviewScreen() {
   const { t, language } = useI18n();
   const { quote, placeOrder, reset } = usePay();
   const { format } = useMoney();
-  const { user, getAccessToken } = usePrivy();
+  const { user } = usePrivy();
   // The business is paid in its own corridor, so that is the limit that applies.
   const { limits } = useTxLimits(user?.wallet?.address, quote?.country);
   const getWalletClient = useP2pWalletClient();
@@ -49,8 +49,8 @@ export default function PayReviewScreen() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address, gasCharges, signTypedData } = await getWalletClient();
-      const order = await placeOrder({ quote, walletClient, userAddress: address, gasCharges, signTypedData, getToken: getAccessToken });
+      const { walletClient, address, gasCharges } = await getWalletClient();
+      const order = await placeOrder({ quote, walletClient, userAddress: address, gasCharges });
       reset();
       router.replace(`/pay/${order.id}`);
     } catch (err) {

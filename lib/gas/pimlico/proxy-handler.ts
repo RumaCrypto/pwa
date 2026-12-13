@@ -1,7 +1,7 @@
 import { isAddress, isHex, type Address, type Hex } from "viem";
 import { gasModeFor, type FreeOpsStore } from "./gas-mode";
 import { maxCostWei, ownWalletOperation, sponsoredMinimum, type OwnWalletGas } from "./own-wallet";
-import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isPayoutDetailsCall, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
+import { ALLOWED_AA_METHODS, ENTRY_POINT_08, SPONSORED_METHODS, isFeePayment, isPayoutDetailsCall, paymasterModeOf, delegationProblem, sponsorshipProblem, userOperationShapeProblem } from "./policy";
 
 export type JsonRpcRequest = { jsonrpc: "2.0"; id: number | string; method: string; params?: unknown[] };
 
@@ -33,7 +33,7 @@ export interface AaProxyDeps extends AaProxyCommonDeps {
   targets: Address[];
   /** p2p.me's diamond: its payout-details call is always sponsored (see isPayoutDetailsCall). */
   diamond: Address | null;
-  /** Ruma's treasury: a fee to it may ride along with the payout details. */
+  /** Ruma's treasury: a fee to it is sponsored, alone or with the payout details. */
   treasury: Address | null;
   /** How many sponsored operations each user has had. */
   freeOps: FreeOpsStore;
@@ -109,6 +109,9 @@ async function gasModeOf(userId: string, freeOps: FreeOpsStore, limit: number, n
   return gasModeFor(await freeOps.used(userId), limit);
 }
 
+const alwaysSponsored = (callData: Hex, deps: Pick<AaProxyDeps, "diamond" | "treasury">) =>
+  isPayoutDetailsCall(callData, deps.diamond, deps.treasury) || isFeePayment(callData, deps.treasury);
+
 /** A user operation nonce as a canonical decimal string, or null. */
 function nonceOf(value: unknown): string | null {
   return typeof value === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(value) ? BigInt(value).toString() : null;
@@ -138,7 +141,7 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     if (nonce !== undefined && nonceOf(nonce) === null) return rpcError(request.id, -32602, "Invalid nonce");
     if (!(await deps.ownsWallet(userId, sender))) return refused(request.id, "not your wallet");
     const mode =
-      callData !== undefined && isPayoutDetailsCall(callData, deps.diamond, deps.treasury) ? "sponsored" : await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit, nonceOf(nonce));
+      callData !== undefined && alwaysSponsored(callData, deps) ? "sponsored" : await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit, nonceOf(nonce));
     return { jsonrpc: "2.0" as const, id: request.id, result: { mode } };
   }
 
@@ -170,8 +173,8 @@ export async function handleAaRpc(body: unknown, userId: string, deps: AaProxyDe
     if (delegation) return refused(request.id, delegation);
 
     // Decided here, never by the client: free operations are sponsored, later ones paid in USDC.
-    // Payout details are always sponsored and never count as a free operation.
-    exempt = isPayoutDetailsCall(op.callData, deps.diamond, deps.treasury);
+    // Payout details and Ruma's fee are always sponsored and never count as a free operation.
+    exempt = alwaysSponsored(op.callData, deps);
     nonce = nonceOf(op.nonce);
     if (!exempt && nonce === null) return rpcError(request.id, -32602, "Invalid nonce");
     sponsored = exempt || (await gasModeOf(userId, deps.freeOps, deps.freeOpsLimit, nonce)) === "sponsored";

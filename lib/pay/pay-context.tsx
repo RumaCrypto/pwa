@@ -1,6 +1,5 @@
 "use client";
 
-import { placeWithBuyFee, registerBuyFeeAuth, type GetToken, type SignBuyFee } from "@/lib/fees/buy-fee-client";
 import { feeCharge } from "@/lib/fees/ramp-fee";
 import type { GasCharge, SendBatch } from "@/lib/gas/pimlico/sender";
 import { mergeNetworkCostField, networkCostField } from "@/lib/gas/operating-costs";
@@ -24,10 +23,6 @@ export interface PlacePayOrderParams {
   /** The wallet client's `gasCharges`, to store this action's network cost on the order. */
   gasCharges?: () => GasCharge[];
   userAddress: Address;
-  /** Signs Ruma's fee authorization; asked before the order is placed. */
-  signTypedData: SignBuyFee | null;
-  /** The Privy session token, to hand the fee authorization to the server. */
-  getToken: GetToken;
 }
 
 export interface SubmitScannedAddressParams {
@@ -124,31 +119,21 @@ function writeOrders(orders: Order[]): void {
 export function PayProvider({ children }: { children: ReactNode }) {
   const [quote, setQuote] = useState<PayQuote | null>(null);
 
-  const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, gasCharges, signTypedData, getToken }: PlacePayOrderParams) => {
+  const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, gasCharges }: PlacePayOrderParams) => {
     // Consistent by construction: `usdc` was derived from `local` via the
     // same locked rate, so the pair won't trip the contract's slippage check.
-    // Only `usdc` is sold here; Ruma's fee is signed here and charged once the order completes.
+    // Only `usdc` is sold here; Ruma's fee is charged once the order completes (useCompletionFee).
     const usdcAmount = placed.usdc.amount * TO_SDK_SCALE;
     const fiatAmount = placed.local.amount * TO_SDK_SCALE;
 
-    const {
-      placed: { orderId: p2pOrderId, txHash },
-      buyFee,
-    } = await placeWithBuyFee({
-      fee: placed.fee,
-      from: userAddress,
-      sign: signTypedData,
-      place: () =>
-        placePayOrder({
-          orders: getP2pOrders(),
-          walletClient,
-          userAddress,
-          currency: payCurrencyForCountry(placed.country),
-          usdcAmount,
-          fiatAmount,
-          rumaFee: feeCharge(placed.fee)?.amount,
-        }),
-      register: (orderId, auth) => registerBuyFeeAuth(orderId, auth, getToken),
+    const { orderId: p2pOrderId, txHash } = await placePayOrder({
+      orders: getP2pOrders(),
+      walletClient,
+      userAddress,
+      currency: payCurrencyForCountry(placed.country),
+      usdcAmount,
+      fiatAmount,
+      rumaFee: feeCharge(placed.fee)?.amount,
     });
 
     const order: Order = {
@@ -162,7 +147,7 @@ export function PayProvider({ children }: { children: ReactNode }) {
       placeTxHash: txHash,
       networkCost: networkCostField(gasCharges),
       phase: "awaiting_merchant",
-      buyFee,
+      userAddress,
     };
     writeOrders([order, ...readOrders()]);
     return order;
