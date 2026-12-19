@@ -53,7 +53,7 @@ export default function WithdrawScreen() {
         <DetailRow label={t("cashflow.available")} value={format(displayBalance ?? usdBalance)} />
         <DetailRow
           label={t("cashflow.costBank")}
-          value={fees.rampMin ? `${fees.ramp} · ${t("help.costs.min", { amount: fees.rampMin })}` : fees.ramp}
+          value={fees.rampMin ? `${fees.ramp} · ${t("help.costs.min", { amount: fees.rampMin, cap: fees.rampCap })}` : fees.ramp}
         />
         <DetailRow label={t("cashflow.costWallet")} value={fees.wallet} />
         <DetailRow label={t("cashflow.arrives")} value={t("cashflow.arrivesToday")} />
