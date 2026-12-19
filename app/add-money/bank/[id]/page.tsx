@@ -18,6 +18,7 @@ import { typography } from "@/constants/typography";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { countryName, formatLocalPayoutReference, localPayoutLabel } from "@/lib/contacts/contacts";
+import { settledOr } from "@/lib/money/live-quote";
 import { useMoney } from "@/lib/money/money-context";
 import { useDeposit } from "@/lib/deposit/deposit-context";
 import { useOrderTracking } from "@/lib/deposit/use-order-tracking";
@@ -256,6 +257,7 @@ function DepositReceipt({ order }: { order: Order }) {
   const { format } = useMoney();
   const { reset } = useDeposit();
   const settledAt = order.completedAt ?? order.createdAt;
+  const received = settledOr(order.actualUsdcAmount, order.quote.usdc);
 
   const handleDone = () => {
     reset();
@@ -269,7 +271,7 @@ function DepositReceipt({ order }: { order: Order }) {
           <Check size={36} strokeWidth={3} />
         </span>
         <p style={typography.display3} className="mt-6">
-          {format(order.quote.usdc)}
+          {format(received)}
         </p>
         <p style={typography.body3} className="mt-1 text-text-secondary">
           {countryName(order.quote.country, language)} · {formatDayAndTime(settledAt, language)}
@@ -278,7 +280,7 @@ function DepositReceipt({ order }: { order: Order }) {
 
       <Card className="mt-8 px-5 py-3">
         <DetailRow label={t("depositFlow.done.paid")} value={format(order.quote.local)} />
-        <DetailRow label={t("depositFlow.done.received")} value={format(order.quote.usdc)} emphasis />
+        <DetailRow label={t("depositFlow.done.received")} value={format(received)} emphasis />
         <DetailRow label={t("depositFlow.track.orderNumber")} value={order.id} />
         <DetailRow
           label={t("depositFlow.done.receipt")}

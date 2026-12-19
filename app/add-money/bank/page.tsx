@@ -17,7 +17,7 @@ import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
 import { useDeposit } from "@/lib/deposit/deposit-context";
 import { buildDepositQuote, localCurrencyForCountry } from "@/lib/deposit/quote";
-import { useRate } from "@/lib/money/rates";
+import { PRICE_REFRESH_MS, useRate } from "@/lib/money/rates";
 import { p2pBuyRateProvider, p2pBuyCountryOverrideRate } from "@/lib/money/p2p-prices";
 import { convert } from "@/lib/money/money";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
@@ -43,7 +43,8 @@ export default function AddMoneyBankAmountStep() {
     currency,
     country ?? undefined,
     p2pBuyRateProvider,
-    p2pBuyCountryOverrideRate
+    p2pBuyCountryOverrideRate,
+    PRICE_REFRESH_MS
   );
   const { limits: txLimits, loading: limitLoading } = useTxLimits(user?.wallet?.address, country);
   const limit = txLimits?.buy ?? null;

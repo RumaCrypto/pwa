@@ -44,8 +44,8 @@ export function sellPriceToRate(sellPrice: bigint): number {
   return Number(sellPrice) / 10 ** SELL_PRICE_DECIMALS;
 }
 
-/** Rates track the protocol's on-chain config, not by the second. */
-const TTL_MS = 60_000;
+/** Dedupes reads within a screen; p2p.me's price can move with every order. */
+const TTL_MS = 5_000;
 const cache = new Map<SdkCurrencyCode, { rate: number; fetchedAt: number }>();
 const buyCache = new Map<SdkCurrencyCode, { rate: number; fetchedAt: number }>();
 

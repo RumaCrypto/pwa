@@ -17,7 +17,7 @@ import { useResidency } from "@/lib/settings/residency-context";
 import { countryName, formatLocalPayoutReference, localPayoutLabel, packLocalPayoutReference } from "@/lib/contacts/contacts";
 import { currencyForCountry } from "@/lib/money/currencies";
 import { useWithdraw } from "@/lib/withdraw/withdraw-context";
-import { useRate } from "@/lib/money/rates";
+import { PRICE_REFRESH_MS, useRate } from "@/lib/money/rates";
 import { useMoney } from "@/lib/money/money-context";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
 import { convert } from "@/lib/money/money";
@@ -45,7 +45,7 @@ export default function WithdrawAmountStep() {
 
   const target = (country && currencyForCountry(country)) || "USD";
   // Sell-side rate, since this quotes what the user gets for selling USDC.
-  const { rate, loading, error } = useRate("USD", target, country ?? undefined);
+  const { rate, loading, error } = useRate("USD", target, country ?? undefined, undefined, undefined, PRICE_REFRESH_MS);
 
   const hasDetails = Object.keys(details).length > 0;
 
@@ -81,7 +81,7 @@ export default function WithdrawAmountStep() {
 
   const handleContinue = () => {
     if (rate === null) return;
-    setQuote(buildQuote(send, rate, target, new Date(), { p2pFees: fees }));
+    setQuote(buildQuote(send, rate, target, { p2pFees: fees }));
     router.push("/withdraw/bank/review");
   };
 

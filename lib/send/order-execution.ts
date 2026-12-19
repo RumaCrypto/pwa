@@ -31,6 +31,8 @@ export interface PlaceSellOrderParams {
   usdcAmount: bigint;
   /** 6-decimal bigint — the fiat promised, mirroring `quote.receive`. */
   fiatAmount: bigint;
+  /** 6-decimal bigint — the least fiat this may pay out (see `fiatLimit`); the contract rejects the order past it. */
+  fiatAmountLimit: bigint;
   /** Ruma's fee in USDC units, charged on completion; checked against the balance before placing. */
   rumaFee?: bigint;
 }
@@ -54,6 +56,7 @@ export async function placeSellOrder({
   currency,
   usdcAmount,
   fiatAmount,
+  fiatAmountLimit,
   rumaFee,
 }: PlaceSellOrderParams): Promise<PlaceSellOrderResult> {
   await ensureAllowanceBeforePlacing({ orders, walletClient, userAddress, currency, usdcAmount, orderType: SELL_ORDER_TYPE, rumaFee });
@@ -64,6 +67,7 @@ export async function placeSellOrder({
     user: userAddress,
     amount: usdcAmount,
     fiatAmount,
+    fiatAmountLimit,
     recipientAddr: userAddress,
     walletClient: toSdkWalletClient(walletClient),
     waitForReceipt: true,

@@ -23,6 +23,7 @@ import { useContacts } from "@/lib/contacts/contacts-context";
 import { countryName, displayName, findRumaContact, isScannedContact, localPayoutLabel, payoutReferenceDisplay } from "@/lib/contacts/contacts";
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
 import { useSend } from "@/lib/send/send-context";
+import { settledOr } from "@/lib/money/live-quote";
 import { useMoney } from "@/lib/money/money-context";
 import { feeOnReceipt, feeWaivedByCancel } from "@/lib/fees/order-fee";
 import { useBuyFeeCollection } from "@/lib/fees/use-buy-fee-collection";
@@ -135,7 +136,7 @@ export default function SendTrackingScreen() {
         className={failed ? "bg-text-tertiary" : undefined}
       >
         <p style={typography.display4}>
-          {format(order.quote.receive, { symbol: false })}
+          {format(settledOr(order.actualFiatAmount, order.quote.receive), { symbol: false })}
           <small className="ml-1.5 text-lg opacity-60">{order.quote.receive.currency}</small>
         </p>
       </StatusCard>

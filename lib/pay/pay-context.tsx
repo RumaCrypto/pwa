@@ -7,6 +7,7 @@ import { mergeNetworkCostField, networkCostField } from "@/lib/gas/operating-cos
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Address, WalletClient } from "viem";
 
+import { fiatLimit } from "@/lib/money/live-quote";
 import { getP2pOrders } from "@/lib/send/p2p-orders";
 import { placePayOrder, submitScannedPayout } from "./order-execution";
 import { payCurrencyForCountry } from "./quote";
@@ -125,8 +126,6 @@ export function PayProvider({ children }: { children: ReactNode }) {
   const [quote, setQuote] = useState<PayQuote | null>(null);
 
   const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, gasCharges, signTypedData, getToken }: PlacePayOrderParams) => {
-    // Consistent by construction: `usdc` was derived from `local` via the
-    // same locked rate, so the pair won't trip the contract's slippage check.
     // Only `usdc` is sold here; Ruma's fee is signed here and charged once the order completes.
     const usdcAmount = placed.usdc.amount * TO_SDK_SCALE;
     const fiatAmount = placed.local.amount * TO_SDK_SCALE;
@@ -146,6 +145,7 @@ export function PayProvider({ children }: { children: ReactNode }) {
           currency: payCurrencyForCountry(placed.country),
           usdcAmount,
           fiatAmount,
+          fiatAmountLimit: fiatLimit(usdcAmount, placed.rate, "min"),
           rumaFee: feeCharge(placed.fee)?.amount,
         }),
       register: (orderId, auth) => registerBuyFeeAuth(orderId, auth, getToken),

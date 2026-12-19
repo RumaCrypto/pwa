@@ -22,6 +22,8 @@ export interface PlaceBuyOrderParams {
   usdcAmount: bigint;
   /** 6-decimal bigint — the fiat the user promises to send, mirroring `quote.local`. */
   fiatAmount: bigint;
+  /** 6-decimal bigint — the most fiat this may cost (see `fiatLimit`); the contract rejects the order past it. */
+  fiatAmountLimit: bigint;
 }
 
 export interface PlaceBuyOrderResult {
@@ -43,6 +45,7 @@ export async function placeBuyOrder({
   currency,
   usdcAmount,
   fiatAmount,
+  fiatAmountLimit,
 }: PlaceBuyOrderParams): Promise<PlaceBuyOrderResult> {
   const placeResult = await orders.placeOrder.execute({
     orderType: BUY_ORDER_TYPE,
@@ -50,6 +53,7 @@ export async function placeBuyOrder({
     user: userAddress,
     amount: usdcAmount,
     fiatAmount,
+    fiatAmountLimit,
     recipientAddr: userAddress,
     walletClient: toSdkWalletClient(walletClient),
     waitForReceipt: true,

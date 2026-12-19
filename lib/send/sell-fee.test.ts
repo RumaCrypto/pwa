@@ -62,6 +62,11 @@ describe.each([
     expect(fetch).toHaveBeenCalledWith("/api/fees/buy", expect.objectContaining({ method: "POST" }));
   });
 
+  it("accepts no less than the price shown", async () => {
+    await place();
+    expect(mocks.place).toHaveBeenCalledWith(expect.objectContaining({ usdcAmount: 20_000_000n, fiatAmountLimit: 107_995_000n }));
+  });
+
   it("keeps the authorization and the charged mark once stored", async () => {
     const order = await place();
     context().updateOrder("42", { phase: "completed", rumaFeeCharged: true });
@@ -77,7 +82,7 @@ describe.each([
 
 it("a transfer to a Ruma contact signs no fee", async () => {
   const ruma = { ...contact, payout: { kind: "ruma", reference: USER } } as unknown as Contact;
-  const free = buildQuote(fromNumber(20, "USD"), 1, "USD", new Date(), { fee: "none" });
+  const free = buildQuote(fromNumber(20, "USD"), 1, "USD", { fee: "none" });
   const order = await send().placeOrder({ ...common, quote: free, contact: ruma });
   expect(order.buyFee).toBeUndefined();
   expect(sign).not.toHaveBeenCalled();

@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DetailRow } from "@/components/ui/detail-row";
 import { FeeNote } from "@/components/ui/fee-note";
+import { PriceUpdated, PriceValue } from "@/components/ui/price-updated";
 import { Callout } from "@/components/ui/callout";
 import { typography } from "@/constants/typography";
 
@@ -15,6 +16,11 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
+import { PriceUnavailable, worsens } from "@/lib/money/live-quote";
+import { useLiveQuote } from "@/lib/money/use-live-quote";
+import { readRate } from "@/lib/money/rates";
+import { readP2pFees } from "@/lib/fees/use-p2p-fees";
+import { buildPayQuote } from "@/lib/pay/quote";
 import { usePay } from "@/lib/pay/pay-context";
 import { countryName } from "@/lib/contacts/contacts";
 import { usePrivy } from "@privy-io/react-auth";
@@ -24,7 +30,7 @@ import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 export default function PayReviewScreen() {
   const router = useRouter();
   const { t, language } = useI18n();
-  const { quote, placeOrder, reset } = usePay();
+  const { quote, setQuote, placeOrder, reset } = usePay();
   const { format } = useMoney();
   const { user, getAccessToken } = usePrivy();
   // The business is paid in its own corridor, so that is the limit that applies.
@@ -33,6 +39,16 @@ export default function PayReviewScreen() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const live = useLiveQuote({
+    quote,
+    setQuote,
+    requote: async (q) => {
+      const [rate, fees] = await Promise.all([readRate("USD", q.local.currency, q.country), readP2pFees(q.country)]);
+      return buildPayQuote(q.local, rate, q.country, fees);
+    },
+    worsens: worsens.pay,
+    paused: submitting,
+  });
 
   useEffect(() => {
     // `submitting` matters because placing the order clears the quote, which
@@ -51,11 +67,17 @@ export default function PayReviewScreen() {
     setSubmitting(true);
     try {
       const { walletClient, address, gasCharges, signTypedData } = await getWalletClient();
-      const order = await placeOrder({ quote, walletClient, userAddress: address, gasCharges, signTypedData, getToken: getAccessToken });
+      const placing = await live.confirm(quote);
+      if (!placing) return setSubmitting(false);
+      const order = await placeOrder({ quote: placing, walletClient, userAddress: address, gasCharges, signTypedData, getToken: getAccessToken });
       reset();
       router.replace(`/pay/${order.id}`);
     } catch (err) {
-      setError(gasErrorMessage(err, t, format, { kind: "local", currency: quote.local.currency, rate: quote.rate }) ?? (err instanceof Error ? err.message : String(err)));
+      if (err instanceof PriceUnavailable) setError(t("price.unavailable"));
+      else if (!(await live.refusedOverPrice(err, quote))) {
+        const reason = gasErrorMessage(err, t, format, { kind: "local", currency: quote.local.currency, rate: quote.rate }) ?? (err instanceof Error ? err.message : String(err));
+        setError(t("payFlow.review.orderFailed", { error: reason }));
+      }
       setSubmitting(false);
     }
   };
@@ -72,7 +94,7 @@ export default function PayReviewScreen() {
           </Button>
           {error && (
             <p style={typography.body5} className="mt-3 text-center text-danger">
-              {t("payFlow.review.orderFailed", { error })}
+              {error}
             </p>
           )}
           <p style={typography.body5} className="mt-3 text-center text-text-secondary">
@@ -92,7 +114,8 @@ export default function PayReviewScreen() {
         {quote.orderFee && quote.orderFee.amount > 0n && (
           <DetailRow label={t("payFlow.review.orderFee")} value={format(quote.orderFee)} />
         )}
-        <DetailRow label={t("payFlow.review.total")} value={format(quote.total)} emphasis />
+        <DetailRow label={t("payFlow.review.total")} value={<PriceValue moved={live.moved}>{format(quote.total)}</PriceValue>} emphasis />
+        <PriceUpdated show={live.moved} />
 
         <div className="my-2 border-t border-border-light" />
 

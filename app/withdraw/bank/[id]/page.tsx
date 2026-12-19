@@ -17,6 +17,7 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { LOCALES } from "@/lib/i18n/languages";
 import { countryName, formatLocalPayoutReference, localPayoutLabel } from "@/lib/contacts/contacts";
 import { useWithdraw, type WithdrawOrder } from "@/lib/withdraw/withdraw-context";
+import { settledOr } from "@/lib/money/live-quote";
 import { useMoney } from "@/lib/money/money-context";
 import { feeOnReceipt, feeWaivedByCancel } from "@/lib/fees/order-fee";
 import { useBuyFeeCollection } from "@/lib/fees/use-buy-fee-collection";
@@ -114,7 +115,7 @@ export default function WithdrawTrackingScreen() {
         className={failed ? "bg-text-tertiary" : undefined}
       >
         <p style={typography.display4}>
-          {format(order.quote.receive, { symbol: false })}
+          {format(settledOr(order.actualFiatAmount, order.quote.receive), { symbol: false })}
           <small className="ml-1.5 text-lg opacity-60">{order.quote.receive.currency}</small>
         </p>
       </StatusCard>

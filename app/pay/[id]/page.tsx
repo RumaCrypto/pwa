@@ -19,6 +19,8 @@ import { typography } from "@/constants/typography";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { countryName } from "@/lib/contacts/contacts";
+import { settledOr } from "@/lib/money/live-quote";
+import { add } from "@/lib/money/money";
 import { useMoney } from "@/lib/money/money-context";
 import { usePay } from "@/lib/pay/pay-context";
 import { feeOnReceipt, feeWaivedByCancel } from "@/lib/fees/order-fee";
@@ -247,6 +249,10 @@ function PaymentReceipt({ order }: { order: Order }) {
   const { t, language } = useI18n();
   const { format } = useMoney();
   const settledAt = order.completedAt ?? order.createdAt;
+  // What p2p.me pulled includes its small-order fee; Ruma's is charged apart.
+  const fee = feeOnReceipt(order);
+  const pulled = order.actualUsdcAmount ? settledOr(order.actualUsdcAmount, order.quote.usdc) : null;
+  const paid = pulled ? (fee ? add(pulled, fee) : pulled) : order.quote.total;
 
   return (
     <Screen footer={<Button variant="black" onClick={() => router.replace("/home")}>{t("payFlow.done.button")}</Button>}>
@@ -263,7 +269,7 @@ function PaymentReceipt({ order }: { order: Order }) {
       </div>
 
       <Card className="mt-8 px-5 py-3">
-        <DetailRow label={t("payFlow.done.paid")} value={format(order.quote.total)} />
+        <DetailRow label={t("payFlow.done.paid")} value={format(paid)} />
         <DetailRow label={t("payFlow.track.paymentNumber")} value={order.id} />
         <DetailRow
           label={t("payFlow.done.receipt")}
@@ -272,7 +278,7 @@ function PaymentReceipt({ order }: { order: Order }) {
       </Card>
 
       <OperatingCosts
-        serviceFee={feeOnReceipt(order)}
+        serviceFee={fee}
         network={parseNetworkCost(order.networkCost)}
         display={{ kind: "local", currency: order.quote.local.currency, rate: order.quote.rate }}
       />

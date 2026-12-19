@@ -32,6 +32,9 @@ export const mockRateProvider: RateProvider = {
   },
 };
 
+/** How often an open screen rereads p2p.me's price. */
+export const PRICE_REFRESH_MS = 10_000;
+
 export type RateState = { rate: number | null; loading: boolean; error: Error | null };
 
 /**
@@ -48,6 +51,21 @@ export const defaultRateProvider: RateProvider = routeByCoverage(
   p2pSupports
 );
 
+/** One read of `useRate`'s rate; see it for `country` and `countryOverride`. */
+export async function readRate(
+  from: CurrencyCode,
+  to: CurrencyCode,
+  country?: string,
+  provider: RateProvider = defaultRateProvider,
+  countryOverride: (country: string) => Promise<number | null> = p2pCountryOverrideRate
+): Promise<number> {
+  if (country && from === "USD" && to === "USD") {
+    const override = await countryOverride(country);
+    if (override !== null) return override;
+  }
+  return provider.getRate(from, to);
+}
+
 /**
  * `country`, when given, is checked against p2p.me's country-level overrides
  * before `from`/`to` ever reach `provider` — currency codes alone can't tell
@@ -55,14 +73,16 @@ export const defaultRateProvider: RateProvider = routeByCoverage(
  * them differently. See `p2pCountryOverrideRate`. `countryOverride` defaults
  * to the sell-side override so every existing caller is unaffected; a caller
  * quoting the buy side (add money) passes `p2pBuyCountryOverrideRate` instead
- * so an Ecuador quote doesn't pick up the withdraw-side rate.
+ * so an Ecuador quote doesn't pick up the withdraw-side rate. With `refreshMs`
+ * it rereads in the background, keeping the last rate if a reread fails.
  */
 export function useRate(
   from: CurrencyCode,
   to: CurrencyCode,
   country?: string,
   provider: RateProvider = defaultRateProvider,
-  countryOverride: (country: string) => Promise<number | null> = p2pCountryOverrideRate
+  countryOverride: (country: string) => Promise<number | null> = p2pCountryOverrideRate,
+  refreshMs?: number
 ): RateState {
   const [state, setState] = useState<RateState>({ rate: null, loading: true, error: null });
 
@@ -70,23 +90,19 @@ export function useRate(
     let active = true;
     setState({ rate: null, loading: true, error: null });
 
-    const fetchRate = async () => {
-      if (country && from === "USD" && to === "USD") {
-        const override = await countryOverride(country);
-        if (override !== null) return override;
-      }
-      return provider.getRate(from, to);
-    };
-
-    fetchRate().then(
-      (rate) => active && setState({ rate, loading: false, error: null }),
-      (error: Error) => active && setState({ rate: null, loading: false, error })
-    );
+    const load = () =>
+      readRate(from, to, country, provider, countryOverride).then(
+        (rate) => active && setState((prev) => (prev.rate === rate ? prev : { rate, loading: false, error: null })),
+        (error: Error) => active && setState((prev) => (prev.rate !== null ? prev : { rate: null, loading: false, error }))
+      );
+    load();
+    const timer = refreshMs ? setInterval(load, refreshMs) : undefined;
 
     return () => {
       active = false;
+      clearInterval(timer);
     };
-  }, [from, to, country, provider, countryOverride]);
+  }, [from, to, country, provider, countryOverride, refreshMs]);
 
   return state;
 }

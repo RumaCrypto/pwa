@@ -17,7 +17,7 @@ import { LOCALES } from "@/lib/i18n/languages";
 import { useContacts } from "@/lib/contacts/contacts-context";
 import { countryName, currencyOf, displayName, payoutReferenceDisplay } from "@/lib/contacts/contacts";
 import { useSend } from "@/lib/send/send-context";
-import { useRate } from "@/lib/money/rates";
+import { PRICE_REFRESH_MS, useRate } from "@/lib/money/rates";
 import { useMoney } from "@/lib/money/money-context";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
 import { convert } from "@/lib/money/money";
@@ -39,7 +39,7 @@ export default function SendAmountStep() {
   // A Ruma contact gets the same USDC that was sent: no fiat leg, so no rate to show.
   const isRuma = contact?.payout.kind === "ruma";
   const target = contact && !isRuma ? currencyOf(contact) : "USD";
-  const { rate: fetchedRate, loading: rateLoading, error: rateError } = useRate("USD", target, contact?.country);
+  const { rate: fetchedRate, loading: rateLoading, error: rateError } = useRate("USD", target, contact?.country, undefined, undefined, PRICE_REFRESH_MS);
   const rate = isRuma ? 1 : fetchedRate;
   const loading = !isRuma && rateLoading;
   const error = !isRuma && rateError;
@@ -71,7 +71,7 @@ export default function SendAmountStep() {
 
   const handleContinue = () => {
     if (rate === null) return;
-    setQuote(buildQuote(send, rate, target, new Date(), { fee: isRuma ? "none" : "ramp", p2pFees }));
+    setQuote(buildQuote(send, rate, target, { fee: isRuma ? "none" : "ramp", p2pFees }));
     router.push("/send/review");
   };
 
