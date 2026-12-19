@@ -25,14 +25,9 @@ import { readP2pFees } from "@/lib/fees/use-p2p-fees";
 import { p2pBuyCountryOverrideRate, p2pBuyRateProvider } from "@/lib/money/p2p-prices";
 import { buildDepositQuote } from "@/lib/deposit/quote";
 import { useDeposit } from "@/lib/deposit/deposit-context";
-import { countryName, sdkCurrencyForCountry } from "@/lib/contacts/contacts";
-import { getP2pOrders } from "@/lib/send/p2p-orders";
+import { countryName } from "@/lib/contacts/contacts";
 import { useTxLimits } from "@/hooks/use-tx-limits";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
-import { USDC_DECIMALS } from "@/lib/usdc";
-
-/** Local currencies all use 2 decimals; p2p.me amounts are always 6-decimal bigints. */
-const TO_SDK_SCALE = 10_000n;
 
 export default function AddMoneyBankReviewScreen() {
   const router = useRouter();
@@ -46,7 +41,6 @@ export default function AddMoneyBankReviewScreen() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [feeLabel, setFeeLabel] = useState<string>("...");
   const live = useLiveQuote({
     quote,
     setQuote,
@@ -66,25 +60,6 @@ export default function AddMoneyBankReviewScreen() {
     // would otherwise trip this guard and bounce back to the amount step mid-navigation.
     if (!submitting && !quote) router.replace("/add-money/bank");
   }, [submitting, quote, router]);
-
-  useEffect(() => {
-    if (!quote) return;
-    const currency = sdkCurrencyForCountry(quote.country);
-    getP2pOrders()
-      .getFeeConfig({ currency })
-      .match(
-        (cfg) => {
-          const usdcAmount = quote.usdc.amount * TO_SDK_SCALE;
-          if (usdcAmount > 0n && usdcAmount <= cfg.smallOrderThreshold) {
-            const fee = Number(cfg.smallOrderFixedFeeBuy) / 10 ** USDC_DECIMALS;
-            setFeeLabel(`$${fee.toFixed(2)} USDC`);
-          } else {
-            setFeeLabel(t("depositFlow.review.standardFee"));
-          }
-        },
-        () => setFeeLabel(t("depositFlow.review.standardFee"))
-      );
-  }, [quote, t]);
 
   if (!quote) return null;
 
@@ -143,7 +118,7 @@ export default function AddMoneyBankReviewScreen() {
       <Card className="mt-4 px-5 py-3">
         <DetailRow label={t("depositFlow.review.usdc")} value={<PriceValue moved={live.moved}>{format(quote.usdc)}</PriceValue>} emphasis />
         <PriceUpdated show={live.moved} />
-        <DetailRow label={t("depositFlow.review.cost")} value={feeLabel} />
+        <DetailRow label={t("depositFlow.review.cost")} value={quote.orderFee?.amount ? format(quote.orderFee) : t("depositFlow.review.standardFee")} />
         {quote.fee.amount > 0n && <DetailRow label={t("cashflow.rumaFee")} value={format(quote.fee)} />}
 
         <div className="my-2 border-t border-border-light" />

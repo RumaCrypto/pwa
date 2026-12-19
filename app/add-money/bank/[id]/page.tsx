@@ -97,7 +97,7 @@ export default function DepositTrackingScreen() {
     : t("depositFlow.track.inProgress");
 
   const stageHints: Record<(typeof STAGES)[number], string> = {
-    placed: t("depositFlow.stage.placedHint", { amount: format(order.quote.local) }),
+    placed: t("depositFlow.stage.placedHint", { amount: format(settledOr(order.actualFiatAmount, order.quote.local)) }),
     matched: t("depositFlow.stage.matchedHint"),
     paying: t("depositFlow.stage.payingHint"),
     received: t("depositFlow.stage.receivedHint"),
@@ -134,7 +134,7 @@ export default function DepositTrackingScreen() {
 
       <Card className="mt-6 px-5 py-3">
         <DetailRow label={t("depositFlow.track.orderNumber")} value={order.id} />
-        <DetailRow label={t("depositFlow.track.youPay")} value={format(order.quote.local)} />
+        <DetailRow label={t("depositFlow.track.youPay")} value={format(settledOr(order.actualFiatAmount, order.quote.local))} />
         <DetailRow label={t("contacts.add.country")} value={countryName(order.quote.country, language)} />
       </Card>
     </Screen>
@@ -208,7 +208,7 @@ function PaymentStep({ order, onPaid }: { order: Order; onPaid: (order: Order) =
           {t("depositFlow.payment.amountLabel")}
         </p>
         <p style={typography.display3} className="mt-1">
-          {format(order.quote.local)}
+          {format(settledOr(order.actualFiatAmount, order.quote.local))}
         </p>
       </Card>
 
@@ -245,7 +245,7 @@ function PaymentStep({ order, onPaid }: { order: Order; onPaid: (order: Order) =
       )}
 
       <Callout className="mt-4">
-        {t("depositFlow.payment.warning", { amount: format(order.quote.local) })}
+        {t("depositFlow.payment.warning", { amount: format(settledOr(order.actualFiatAmount, order.quote.local)) })}
       </Callout>
     </Screen>
   );
@@ -279,7 +279,7 @@ function DepositReceipt({ order }: { order: Order }) {
       </div>
 
       <Card className="mt-8 px-5 py-3">
-        <DetailRow label={t("depositFlow.done.paid")} value={format(order.quote.local)} />
+        <DetailRow label={t("depositFlow.done.paid")} value={format(settledOr(order.actualFiatAmount, order.quote.local))} />
         <DetailRow label={t("depositFlow.done.received")} value={format(received)} emphasis />
         <DetailRow label={t("depositFlow.track.orderNumber")} value={order.id} />
         <DetailRow

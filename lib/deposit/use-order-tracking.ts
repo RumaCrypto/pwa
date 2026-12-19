@@ -84,6 +84,8 @@ export function useOrderTracking(
           phase: "awaiting_payment",
           acceptedMerchant: fetched.acceptedMerchant,
           paymentAddress: decrypted.value,
+          // What the seller expects, p2p.me's small-order fee included.
+          actualFiatAmount: fetched.actualFiatAmount,
         });
         return;
       }

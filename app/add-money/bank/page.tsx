@@ -19,7 +19,6 @@ import { useDeposit } from "@/lib/deposit/deposit-context";
 import { buildDepositQuote, localCurrencyForCountry } from "@/lib/deposit/quote";
 import { PRICE_REFRESH_MS, useRate } from "@/lib/money/rates";
 import { p2pBuyRateProvider, p2pBuyCountryOverrideRate } from "@/lib/money/p2p-prices";
-import { convert } from "@/lib/money/money";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
 import { useResidency } from "@/lib/settings/residency-context";
 import { useTxLimits } from "@/hooks/use-tx-limits";
@@ -70,10 +69,10 @@ export default function AddMoneyBankAmountStep() {
   }
 
   const local = toMoney(draft, currency);
-  const usdc = local.amount > 0n && rate !== null ? convert(local, 1 / rate, "USD") : null;
+  const usdc = local.amount > 0n && rate !== null ? buildDepositQuote(local, rate, country, p2pFees).usdc : null;
   // The limit is only known once read; if the read fails, the contract stays the final word.
   const overLimit = usdc !== null && limit !== null && usdc.amount > limit.amount;
-  const ready = local.amount > 0n && rate !== null && !limitLoading && !overLimit;
+  const ready = usdc !== null && usdc.amount > 0n && !limitLoading && !overLimit;
 
   const separator =
     new Intl.NumberFormat(LOCALES[language]).formatToParts(1.1).find((p) => p.type === "decimal")?.value ??
