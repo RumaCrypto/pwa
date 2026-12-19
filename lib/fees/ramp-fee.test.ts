@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fromMinor } from "@/lib/money/money";
-import { feeCharge, payoutFee, rampFeeOn, readRampFee, toUsdcUnits, waivesMinimum } from "./ramp-fee";
+import { feeCharge, payoutFee, rampFeeOn, rateOnlyFrom, readRampFee, toUsdcUnits, waivesMinimum } from "./ramp-fee";
 
 const T = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const usd = (cents: bigint) => fromMinor(cents, "USD");
@@ -66,6 +66,14 @@ describe("rampFeeOn", () => {
   it("is zero for nothing, and when off", () => {
     expect(rampFeeOn(usd(0n), on).amount).toBe(0n);
     expect(rampFeeOn(usd(10000n), readRampFee({})).amount).toBe(0n);
+  });
+});
+
+describe("rateOnlyFrom", () => {
+  it("is where the rate reaches the minimum, and no smaller amount pays more than it", () => {
+    expect(rateOnlyFrom(on)).toEqual(usd(4000n));
+    expect(rampFeeOn(usd(3999n), on)).toEqual(usd(10n));
+    expect(rampFeeOn(usd(4001n), on)).toEqual(usd(11n));
   });
 });
 

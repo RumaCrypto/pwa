@@ -9,7 +9,7 @@ const MAX_BPS = 200;
 /** $5, in cents. */
 const MAX_MIN_CENTS = 500n;
 /** The minimum never takes more than 2% of the amount. */
-export const MIN_FEE_CAP_BPS = 200n;
+const MIN_FEE_CAP_BPS = 200n;
 const DEFAULT_BPS = 25;
 const DEFAULT_MIN_USD = "0.10";
 
@@ -57,6 +57,9 @@ export const RAMP_FEE = readRampFee({
   treasury: process.env.NEXT_PUBLIC_RUMA_TREASURY_ADDRESS,
   pimlico: FLAGS.gasPimlico,
 });
+
+/** From this amount on, the rate alone sets the fee; below it, the fee is at most the minimum. */
+export const rateOnlyFrom = (fee: RampFee = RAMP_FEE): Money => fromMinor((fee.minCents * 10_000n) / BigInt(fee.bps), "USD");
 
 /**
  * The fee on `amount` (in cents), rounded up to the cent, never under the

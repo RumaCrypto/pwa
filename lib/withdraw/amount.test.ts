@@ -101,15 +101,15 @@ describe("sendCosts", () => {
   const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 50_000n, smallOrderFixedFeePay: 50_000n };
 
   it("itemizes a send: Ruma's fee, the network ceiling, p2p.me's small-order fee, and what leaves the balance", () => {
-    expect(sendCosts(usd(6), null)).toEqual({ fee: usd(0.1), feeRule: "minimum", network: usd(0.02), orderFee: usd(0), total: usd(6.12) });
+    expect(sendCosts(usd(6), null)).toEqual({ fee: usd(0.1), atMinimum: true, network: usd(0.02), orderFee: usd(0), total: usd(6.12) });
     // Under $5 the minimum is capped at 2%.
-    expect(sendCosts(usd(1.23), null)).toEqual({ fee: usd(0.02), feeRule: "cap", network: usd(0.02), orderFee: usd(0), total: usd(1.27) });
+    expect(sendCosts(usd(1.23), null)).toEqual({ fee: usd(0.02), atMinimum: true, network: usd(0.02), orderFee: usd(0), total: usd(1.27) });
     // 500 at 0.5%: 2.50, above the minimum.
-    expect(sendCosts(usd(500), null)).toEqual({ fee: usd(2.5), feeRule: "rate", network: usd(0.02), orderFee: usd(0), total: usd(502.52) });
+    expect(sendCosts(usd(500), null)).toEqual({ fee: usd(2.5), atMinimum: false, network: usd(0.02), orderFee: usd(0), total: usd(502.52) });
   });
 
   it("adds p2p.me's fee and drops Ruma's minimum on a small sale", () => {
-    expect(sendCosts(usd(4.9), fees)).toEqual({ fee: usd(0.03), feeRule: "rate", network: usd(0.02), orderFee: usd(0.05), total: usd(5) });
+    expect(sendCosts(usd(4.9), fees)).toEqual({ fee: usd(0.03), atMinimum: false, network: usd(0.02), orderFee: usd(0.05), total: usd(5) });
   });
 });
 
@@ -117,7 +117,7 @@ describe("pay orders", () => {
   const fees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 0n, smallOrderFixedFeeSell: 50_000n, smallOrderFixedFeePay: 70_000n };
 
   it("use p2p.me's pay fee, not the sell one", () => {
-    expect(sendCosts(usd(4.9), fees, "pay")).toEqual({ fee: usd(0.03), feeRule: "rate", network: usd(0.02), orderFee: usd(0.07), total: usd(5.02) });
+    expect(sendCosts(usd(4.9), fees, "pay")).toEqual({ fee: usd(0.03), atMinimum: false, network: usd(0.02), orderFee: usd(0.07), total: usd(5.02) });
     expect(fitsBalance(usd(4.9), usd(5), fees, "pay")).toBe(false);
     expect(maxSend(usd(5), null, fees, "pay")).toEqual(usd(4.88));
   });
