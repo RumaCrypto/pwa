@@ -21,7 +21,8 @@ import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { countryName } from "@/lib/contacts/contacts";
 import { useMoney } from "@/lib/money/money-context";
 import { usePay } from "@/lib/pay/pay-context";
-import { useBuyFeeCollection } from "@/lib/deposit/use-buy-fee-collection";
+import { feeOnReceipt, feeWaivedByCancel } from "@/lib/fees/order-fee";
+import { useBuyFeeCollection } from "@/lib/fees/use-buy-fee-collection";
 import { useOrderTracking } from "@/lib/pay/use-order-tracking";
 import { payCurrencyForCountry } from "@/lib/pay/quote";
 import { pixProxyUrl } from "@/lib/pay/pix-proxy";
@@ -96,7 +97,7 @@ export default function PayTrackingScreen() {
 
   const caption = failed
     ? order.failureReason === "cancelled"
-      ? t("payFlow.track.cancelledHint")
+      ? t("payFlow.track.cancelledHint") + (feeWaivedByCancel(order) ? ` ${t("costs.feeNotCharged")}` : "")
       : order.failureReason === "timeout"
         ? t("payFlow.track.merchantTimeoutHint", { id: order.id })
         : t("payFlow.track.orderErrorHint", { id: order.id })
@@ -271,7 +272,7 @@ function PaymentReceipt({ order }: { order: Order }) {
       </Card>
 
       <OperatingCosts
-        serviceFee={order.rumaFeeCharged ? order.quote.fee : null}
+        serviceFee={feeOnReceipt(order)}
         network={parseNetworkCost(order.networkCost)}
         display={{ kind: "local", currency: order.quote.local.currency, rate: order.quote.rate }}
       />

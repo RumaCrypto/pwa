@@ -20,9 +20,9 @@ const DIAMOND_ADDRESS: Address | null = DIAMOND && isAddress(DIAMOND) ? DIAMOND 
  * Resolves a signer for the user's Privy wallet, for signing p2p.me orders and
  * transfers. `gasCharges()` lists how the gas of this client's transactions
  * was covered, so the caller can store the order's network cost.
- * `sendBatch` always goes through Pimlico, even for a wallet with ETH, so
- * several calls land atomically; null without Pimlico. `signTypedData` signs
- * as the wallet's owner key, which USDC checks for the buy fee.
+ * `sendBatch` always goes through Pimlico, even for a wallet with ETH; null
+ * without Pimlico. `signTypedData` signs as the wallet's owner key, which USDC
+ * checks for Ruma's fee.
  */
 export function useP2pWalletClient() {
   const { user, getAccessToken } = usePrivy();

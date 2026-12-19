@@ -924,6 +924,8 @@
   "withdrawFlow.amount.available": "Disponível: {amount}",
   "costs.fee": "Taxa Ruma ({percent})",
   "costs.feeSmall": "Taxa Ruma",
+  "costs.feeOnCompletion": "A taxa da Ruma só é cobrada se a operação for concluída.",
+  "costs.feeNotCharged": "Não cobramos nenhuma taxa.",
   "costs.orderFee": "Taxa da p2p.me (ordem pequena)",
   "costs.network": "Rede",
   "costs.upTo": "até {amount}",

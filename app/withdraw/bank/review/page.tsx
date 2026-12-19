@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ListRow } from "@/components/ui/list-row";
 import { DetailRow } from "@/components/ui/detail-row";
+import { FeeNote } from "@/components/ui/fee-note";
 import { Callout } from "@/components/ui/callout";
 import { typography } from "@/constants/typography";
 
@@ -19,6 +20,7 @@ import { countryName, formatLocalPayoutReference, localPayoutLabel, packLocalPay
 import { useWithdraw } from "@/lib/withdraw/withdraw-context";
 import { useMoney } from "@/lib/money/money-context";
 import { isExpired } from "@/lib/send/quote";
+import { usePrivy } from "@privy-io/react-auth";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 
 export default function WithdrawReviewStep() {
@@ -28,6 +30,7 @@ export default function WithdrawReviewStep() {
   const { details, quote, placeOrder, reset } = useWithdraw();
   const { format } = useMoney();
   const getWalletClient = useP2pWalletClient();
+  const { getAccessToken } = usePrivy();
 
   const [expired, setExpired] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -58,8 +61,8 @@ export default function WithdrawReviewStep() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address, gasCharges } = await getWalletClient();
-      const order = await placeOrder({ quote, country, payoutReference, walletClient, userAddress: address, gasCharges });
+      const { walletClient, address, gasCharges, signTypedData } = await getWalletClient();
+      const order = await placeOrder({ quote, country, payoutReference, walletClient, userAddress: address, gasCharges, signTypedData, getToken: getAccessToken });
       reset();
       router.replace(`/withdraw/bank/${order.id}`);
     } catch (err) {
@@ -120,7 +123,10 @@ export default function WithdrawReviewStep() {
         <DetailRow label={t("sendFlow.step3.arrives")} value={t("sendFlow.step3.arrivesValue")} />
       </Card>
 
-      <Callout className="mt-4">{expired ? t("sendFlow.step3.expired") : t("withdrawFlow.review.lockNote")}</Callout>
+      <Callout className="mt-4">
+        {expired ? t("sendFlow.step3.expired") : t("withdrawFlow.review.lockNote")}
+        {!expired && <FeeNote fee={quote.fee} />}
+      </Callout>
     </Screen>
   );
 }

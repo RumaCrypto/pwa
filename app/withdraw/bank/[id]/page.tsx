@@ -18,6 +18,8 @@ import { LOCALES } from "@/lib/i18n/languages";
 import { countryName, formatLocalPayoutReference, localPayoutLabel } from "@/lib/contacts/contacts";
 import { useWithdraw, type WithdrawOrder } from "@/lib/withdraw/withdraw-context";
 import { useMoney } from "@/lib/money/money-context";
+import { feeOnReceipt, feeWaivedByCancel } from "@/lib/fees/order-fee";
+import { useBuyFeeCollection } from "@/lib/fees/use-buy-fee-collection";
 import { useOrderTracking } from "@/lib/send/use-order-tracking";
 import { STAGES, progressFor, stageState } from "@/lib/send/orders";
 import type { OrderPatch } from "@/lib/send/send-context";
@@ -48,6 +50,7 @@ export default function WithdrawTrackingScreen() {
   );
 
   useOrderTracking(order, order?.payoutReference, handleOrderUpdate);
+  useBuyFeeCollection(order, handleOrderUpdate);
 
   if (order === undefined) return null;
 
@@ -77,7 +80,7 @@ export default function WithdrawTrackingScreen() {
 
   const caption = failed
     ? order.failureReason === "cancelled"
-      ? t("withdrawFlow.track.cancelledHint")
+      ? t("withdrawFlow.track.cancelledHint") + (feeWaivedByCancel(order) ? ` ${t("costs.feeNotCharged")}` : "")
       : order.failureReason === "timeout"
         ? t("sendFlow.track.merchantTimeoutHint", { id: order.id })
         : t("sendFlow.track.orderErrorHint", { id: order.id })
@@ -137,7 +140,7 @@ export default function WithdrawTrackingScreen() {
 
       {order.phase === "completed" && (
         <OperatingCosts
-          serviceFee={order.rumaFeeCharged ? order.quote.fee : null}
+          serviceFee={feeOnReceipt(order)}
           network={parseNetworkCost(order.networkCost)}
           display={{ kind: "local", currency: order.quote.receive.currency, rate: order.quote.rate }}
         />

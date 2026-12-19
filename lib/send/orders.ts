@@ -1,4 +1,5 @@
 import type { TimelineStepState } from "@/components/ui/timeline";
+import type { StoredBuyFee } from "@/lib/fees/buy-fee-client";
 import type { Quote } from "./quote";
 
 export const STAGES = ["funded", "converted", "paying", "delivered"] as const;
@@ -33,7 +34,9 @@ interface BaseOrder {
   failureReason?: OrderFailureReason;
   errorMessage?: string;
 
-  /** Ruma's quoted fee went out with the payout details. */
+  /** Ruma's fee authorization, signed before placing; absent when there was no fee. */
+  buyFee?: StoredBuyFee;
+  /** Set once Ruma's fee was collected, after the order completed. */
   rumaFeeCharged?: boolean;
 
   /** Set as soon as a merchant is seen accepting, before payout details are even sent. */

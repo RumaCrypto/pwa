@@ -16,8 +16,6 @@ export interface Quote {
   receive: Money;
   lockedAt: Date;
   expiresAt: Date;
-  /** The fee is charged on chain; orders stored before that only showed it. */
-  feeOnChain?: boolean;
 }
 
 /** Ruma's fee on a sale through p2p.me; `fees` (p2p.me's config) drops the minimum on small orders. */
@@ -44,7 +42,6 @@ export function buildQuote(
     receive: convert(send, rate, to),
     lockedAt: at,
     expiresAt: new Date(at.getTime() + LOCK_MS),
-    feeOnChain: true,
   };
 }
 

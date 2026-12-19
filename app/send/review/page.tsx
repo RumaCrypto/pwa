@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
 import { ListRow } from "@/components/ui/list-row";
 import { DetailRow } from "@/components/ui/detail-row";
+import { FeeNote } from "@/components/ui/fee-note";
 import { Callout } from "@/components/ui/callout";
 import { typography } from "@/constants/typography";
 
@@ -20,6 +21,7 @@ import { countryName, displayName, payoutReferenceDisplay } from "@/lib/contacts
 import { useSend } from "@/lib/send/send-context";
 import { useMoney } from "@/lib/money/money-context";
 import { isExpired } from "@/lib/send/quote";
+import { usePrivy } from "@privy-io/react-auth";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 
 export default function SendReviewStep() {
@@ -29,6 +31,7 @@ export default function SendReviewStep() {
   const { contactId, quote, placeOrder, reset } = useSend();
   const { format } = useMoney();
   const getWalletClient = useP2pWalletClient();
+  const { getAccessToken } = usePrivy();
 
   const contact = contactId ? findContact(contactId) : undefined;
   const [expired, setExpired] = useState(false);
@@ -61,8 +64,8 @@ export default function SendReviewStep() {
     setError(null);
     setSubmitting(true);
     try {
-      const { walletClient, address, gasCharges } = await getWalletClient();
-      const order = await placeOrder({ quote, contact, walletClient, userAddress: address, gasCharges });
+      const { walletClient, address, gasCharges, signTypedData } = await getWalletClient();
+      const order = await placeOrder({ quote, contact, walletClient, userAddress: address, gasCharges, signTypedData, getToken: getAccessToken });
       reset();
       router.replace(`/send/${order.id}`);
     } catch (err) {
@@ -131,6 +134,7 @@ export default function SendReviewStep() {
       {!isRuma && (
         <Callout className="mt-4">
           {expired ? t("sendFlow.step3.expired") : t("sendFlow.step3.lockNote", { name })}
+          {!expired && <FeeNote fee={quote.fee} />}
         </Callout>
       )}
     </Screen>

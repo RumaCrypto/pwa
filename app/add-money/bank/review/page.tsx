@@ -9,6 +9,7 @@ import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DetailRow } from "@/components/ui/detail-row";
+import { FeeNote } from "@/components/ui/fee-note";
 import { Callout } from "@/components/ui/callout";
 import { typography } from "@/constants/typography";
 
@@ -134,7 +135,10 @@ export default function AddMoneyBankReviewScreen() {
         </p>
       )}
 
-      <Callout className="mt-4">{t("depositFlow.review.hint")}</Callout>
+      <Callout className="mt-4">
+        {t("depositFlow.review.hint")}
+        <FeeNote fee={quote.fee} />
+      </Callout>
     </Screen>
   );
 }

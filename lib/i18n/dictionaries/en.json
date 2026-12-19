@@ -924,6 +924,8 @@
   "withdrawFlow.amount.available": "Available: {amount}",
   "costs.fee": "Ruma fee ({percent})",
   "costs.feeSmall": "Ruma fee",
+  "costs.feeOnCompletion": "Ruma's fee is only charged if this goes through.",
+  "costs.feeNotCharged": "We charged you no fee.",
   "costs.orderFee": "p2p.me fee (small order)",
   "costs.network": "Network",
   "costs.upTo": "up to {amount}",

@@ -16,6 +16,8 @@ type Fetch = typeof fetch;
 export interface StoredBuyFee {
   auth: Record<string, string>;
   registered: boolean;
+  /** The server will never collect it. */
+  dropped?: boolean;
 }
 
 function randomNonce(): Hex {

@@ -24,6 +24,8 @@ import { countryName, displayName, findRumaContact, isScannedContact, localPayou
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
 import { useSend } from "@/lib/send/send-context";
 import { useMoney } from "@/lib/money/money-context";
+import { feeOnReceipt, feeWaivedByCancel } from "@/lib/fees/order-fee";
+import { useBuyFeeCollection } from "@/lib/fees/use-buy-fee-collection";
 import { useOrderTracking } from "@/lib/send/use-order-tracking";
 import {
   RUMA_STAGES,
@@ -65,6 +67,7 @@ export default function SendTrackingScreen() {
   );
 
   useOrderTracking(order, contact?.payout.reference, handleOrderUpdate);
+  useBuyFeeCollection(order?.kind === "p2p" ? order : null, handleOrderUpdate);
 
   if (order === undefined) return null;
 
@@ -98,7 +101,7 @@ export default function SendTrackingScreen() {
 
   const caption = failed
     ? order.failureReason === "cancelled"
-      ? t("sendFlow.track.cancelledHint", { name })
+      ? t("sendFlow.track.cancelledHint", { name }) + (feeWaivedByCancel(order) ? ` ${t("costs.feeNotCharged")}` : "")
       : order.failureReason === "timeout"
         ? t("sendFlow.track.merchantTimeoutHint", { id: order.id })
         : t("sendFlow.track.orderErrorHint", { id: order.id })
@@ -170,7 +173,7 @@ export default function SendTrackingScreen() {
 
       {order.phase === "completed" && (
         <OperatingCosts
-          serviceFee={order.rumaFeeCharged ? order.quote.fee : null}
+          serviceFee={feeOnReceipt(order)}
           network={parseNetworkCost(order.networkCost)}
           display={{ kind: "local", currency: order.quote.receive.currency, rate: order.quote.rate }}
         />
