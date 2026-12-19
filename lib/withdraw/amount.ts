@@ -10,6 +10,9 @@ type SellFees = FeeConfig;
 /** A sale to a bank (sell) or a QR payment (pay); p2p.me bills each its own small-order fee. */
 export type PullKind = "sell" | "pay";
 
+/** What set Ruma's fee: its percentage, its minimum, or the 2% cap on that minimum. */
+export type FeeRule = "rate" | "minimum" | "cap";
+
 /** Ruma's fee, without the minimum when p2p.me bills its small-order fee. */
 const feeOn = (send: Money, fees: SellFees | null, kind: PullKind) =>
   rampFeeOn(send, RAMP_FEE, { waiveMinimum: waivesMinimum(send, kind, fees) });
@@ -29,7 +32,7 @@ export function sellReserve(fees: SellFees | null, kind: PullKind = "sell"): (se
 }
 
 /**
- * What a sale costs, itemized: Ruma's fee (at its minimum or not), the
+ * What a sale costs, itemized: Ruma's fee (and what set it), the
  * network (a ceiling, not a charge), p2p.me's small-order fee, and the total
  * that leaves the balance.
  */
@@ -37,8 +40,9 @@ export function sendCosts(send: Money, fees: SellFees | null, kind: PullKind = "
   const fee = feeOn(send, fees, kind);
   const network = toCents(ORDER_GAS_RESERVE, send.currency);
   const orderFee = orderFeeOn(send, fees, kind);
-  const atMinimum = fee.amount > rampFeeOn(send, RAMP_FEE, { waiveMinimum: true }).amount;
-  return { fee, atMinimum, network, orderFee, total: add(add(add(send, fee), network), orderFee) };
+  const overRate = fee.amount > rampFeeOn(send, RAMP_FEE, { waiveMinimum: true }).amount;
+  const feeRule: FeeRule = !overRate ? "rate" : fee.amount < RAMP_FEE.minCents ? "cap" : "minimum";
+  return { fee, feeRule, network, orderFee, total: add(add(add(send, fee), network), orderFee) };
 }
 
 /**

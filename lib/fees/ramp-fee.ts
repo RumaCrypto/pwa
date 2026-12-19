@@ -8,6 +8,8 @@ import { fromMinor, type Money } from "@/lib/money/money";
 const MAX_BPS = 200;
 /** $5, in cents. */
 const MAX_MIN_CENTS = 500n;
+/** The minimum never takes more than 2% of the amount. */
+export const MIN_FEE_CAP_BPS = 200n;
 const DEFAULT_BPS = 25;
 const DEFAULT_MIN_USD = "0.10";
 
@@ -58,12 +60,14 @@ export const RAMP_FEE = readRampFee({
 
 /**
  * The fee on `amount` (in cents), rounded up to the cent, never under the
- * minimum unless `waiveMinimum` (see waivesMinimum).
+ * minimum (capped at MIN_FEE_CAP_BPS) unless `waiveMinimum` (see waivesMinimum).
  */
 export function rampFeeOn(amount: Money, fee: RampFee = RAMP_FEE, opts: { waiveMinimum?: boolean } = {}): Money {
   if (!fee.enabled || amount.amount <= 0n) return fromMinor(0n, amount.currency);
   const rated = (amount.amount * BigInt(fee.bps) + 9_999n) / 10_000n;
-  const floor = opts.waiveMinimum ? 0n : fee.minCents;
+  const cap = (amount.amount * MIN_FEE_CAP_BPS) / 10_000n;
+  const minimum = cap < fee.minCents ? cap : fee.minCents;
+  const floor = opts.waiveMinimum ? 0n : minimum;
   return fromMinor(rated > floor ? rated : floor, amount.currency);
 }
 
