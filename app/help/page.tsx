@@ -167,7 +167,7 @@ function Costs() {
         <DetailRow label={t("help.costs.withdrawWallet")} value={fees.wallet} />
       </Card>
       <div style={typography.body5} className="mt-3 space-y-1 px-1 text-text-secondary">
-        {fees.rampMin && <p>{t("help.costs.rampNote", { percent: fees.ramp, min: fees.rampMin, cap: fees.rampCap })}</p>}
+        {fees.small && <p>{t("help.costs.rampNote", { percent: fees.ramp, ...fees.small })}</p>}
         <p>{t("help.costs.networkNote")}</p>
       </div>
     </Section>

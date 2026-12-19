@@ -10,15 +10,10 @@ import type { sendCosts } from "@/lib/withdraw/amount";
 export function CostBreakdown({ costs, className }: { costs: ReturnType<typeof sendCosts>; className?: string }) {
   const { t } = useI18n();
   const { format } = useMoney();
-  const { ramp, rampCap } = useFeeLabels();
-  const feeLabel = {
-    rate: t("costs.fee", { percent: ramp }),
-    minimum: t("costs.feeMin"),
-    cap: t("costs.feeCap", { percent: rampCap }),
-  }[costs.feeRule];
+  const { ramp } = useFeeLabels();
   return (
     <dl style={typography.body4} className={`space-y-1.5 ${className ?? ""}`}>
-      <CostRow label={feeLabel} value={format(costs.fee)} />
+      <CostRow label={costs.atMinimum ? t("costs.feeSmall") : t("costs.fee", { percent: ramp })} value={format(costs.fee)} />
       {costs.orderFee.amount > 0n && <CostRow label={t("costs.orderFee")} value={format(costs.orderFee)} />}
       <CostRow label={t("costs.network")} value={t("costs.upTo", { amount: format(costs.network) })} />
       <CostRow label={t("costs.total")} value={format(costs.total)} strong />
