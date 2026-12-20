@@ -18,7 +18,7 @@ const BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
 describe("isValidNetworkAddress on EVM networks", () => {
   it("accepts checksummed and all-lowercase addresses", () => {
-    for (const network of ["eth", "arb", "op"] as const) {
+    for (const network of ["eth", "arb", "op", "bsc"] as const) {
       expect(isValidNetworkAddress(network, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")).toBe(true);
       expect(isValidNetworkAddress(network, "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913")).toBe(true);
     }

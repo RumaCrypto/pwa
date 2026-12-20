@@ -18,7 +18,7 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { isValidNetworkAddress } from "@/lib/intents/addresses";
 import { findNetwork, isNetworkId, withdrawAssetsForNetwork, type Network, type WithdrawAsset } from "@/lib/intents/networks";
-import { parseAmount } from "@/lib/intents/quote";
+import { parseAmount, shortAmount } from "@/lib/intents/quote";
 import { WITHDRAW_FEE, maxWithdrawable } from "@/lib/intents/fee";
 import { fetchTokens } from "@/lib/intents/api";
 import { errorKey } from "@/lib/intents/errors";
@@ -212,7 +212,7 @@ function WithdrawForm({ network }: { network: Network }) {
             <p style={typography.body2} className="mt-4">
               {loading || !estimate
                 ? t("withdrawFlow.form.estimating")
-                : t("withdrawFlow.form.estimate", { amount: estimate.amountOutFormatted, asset: asset!.symbol })}
+                : t("withdrawFlow.form.estimate", { amount: shortAmount(estimate.amountOutFormatted), asset: asset!.symbol })}
             </p>
           )}
         </>

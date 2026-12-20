@@ -13,6 +13,7 @@ import {
   parseWithdrawEstimate,
   parseWithdrawQuote,
   quoteStillHolds,
+  shortAmount,
   refundModeFrom,
   validateQuoteRequest,
   validateWithdrawQuoteRequest,
@@ -394,4 +395,19 @@ describe("conversionCostUsd", () => {
 
 it("leaves at least five minutes to sign", () => {
   expect(SIGN_MARGIN_MS).toBe(5 * 60 * 1000);
+});
+
+describe("shortAmount", () => {
+  it("cuts BSC's 18 decimals without rounding up, and trims trailing zeros", () => {
+    expect(shortAmount("24.9936383900366163")).toBe("24.99363839");
+    expect(shortAmount("0.999999999999999999")).toBe("0.99999999");
+    expect(shortAmount("25.000000000000000001")).toBe("25");
+  });
+
+  it("leaves amounts of up to 8 decimals as they are", () => {
+    expect(shortAmount("24.96852")).toBe("24.96852");
+    expect(shortAmount("0.00038214")).toBe("0.00038214");
+    expect(shortAmount("25.0")).toBe("25.0");
+    expect(shortAmount("25")).toBe("25");
+  });
 });

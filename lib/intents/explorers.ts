@@ -17,6 +17,8 @@ export function explorerTxUrl(network: NetworkId, hash: string): string | null {
       return EVM_HASH.test(hash) ? `https://arbiscan.io/tx/${hash}` : null;
     case "op":
       return EVM_HASH.test(hash) ? `https://optimistic.etherscan.io/tx/${hash}` : null;
+    case "bsc":
+      return EVM_HASH.test(hash) ? `https://bscscan.com/tx/${hash}` : null;
     case "tron": {
       const bare = hash.startsWith("0x") ? hash.slice(2) : hash;
       return HEX_HASH.test(bare) ? `https://tronscan.org/#/transaction/${bare}` : null;

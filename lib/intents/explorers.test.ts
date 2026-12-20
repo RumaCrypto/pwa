@@ -9,6 +9,7 @@ describe("explorerTxUrl", () => {
     expect(explorerTxUrl("eth", EVM_HASH)).toBe(`https://etherscan.io/tx/${EVM_HASH}`);
     expect(explorerTxUrl("arb", EVM_HASH)).toBe(`https://arbiscan.io/tx/${EVM_HASH}`);
     expect(explorerTxUrl("op", EVM_HASH)).toBe(`https://optimistic.etherscan.io/tx/${EVM_HASH}`);
+    expect(explorerTxUrl("bsc", EVM_HASH)).toBe(`https://bscscan.com/tx/${EVM_HASH}`);
     expect(explorerTxUrl("tron", HEX_HASH)).toBe(`https://tronscan.org/#/transaction/${HEX_HASH}`);
     expect(explorerTxUrl("tron", `0x${HEX_HASH}`)).toBe(`https://tronscan.org/#/transaction/${HEX_HASH}`);
     expect(explorerTxUrl("btc", HEX_HASH)).toBe(`https://mempool.space/tx/${HEX_HASH}`);

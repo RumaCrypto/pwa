@@ -408,6 +408,17 @@ export function quoteStillHolds(shown: WithdrawEstimate, quote: WithdrawQuote): 
   return BigInt(quote.minAmountOut) * 10_000n >= BigInt(shown.minAmountOut) * (10_000n - QUOTE_DRIFT_BPS);
 }
 
+/**
+ * An amount for display, cut (never rounded up) to 8 decimals: enough for BTC,
+ * while BSC's 18-decimal stablecoins would otherwise run off the row.
+ */
+export function shortAmount(formatted: string): string {
+  const match = /^(\d+)\.(\d+)$/.exec(formatted);
+  if (!match || match[2].length <= 8) return formatted;
+  const fraction = match[2].slice(0, 8).replace(/0+$/, "");
+  return fraction ? `${match[1]}.${fraction}` : match[1];
+}
+
 /** Network and conversion cost in dollars, as Aurora prices both sides. Null when it did not say. */
 export function conversionCostUsd(estimate: WithdrawEstimate): string | null {
   if (estimate.amountInUsd === undefined || estimate.amountOutUsd === undefined) return null;

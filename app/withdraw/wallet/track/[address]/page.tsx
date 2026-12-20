@@ -18,6 +18,7 @@ import { FLAGS } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { formatDayAndTime } from "@/lib/datetime";
 import { findNetwork } from "@/lib/intents/networks";
+import { shortAmount } from "@/lib/intents/quote";
 import { baseTxUrl, explorerTxUrl } from "@/lib/intents/explorers";
 import { getWithdrawal, updateWithdrawal, type IntentWithdrawal } from "@/lib/intents/withdrawals";
 import { useWithdrawalStatus } from "@/lib/intents/use-withdrawal-status";
@@ -151,7 +152,7 @@ function WithdrawalProgress({ withdrawal, onHome, onAgain }: { withdrawal: Inten
         caption={unconfirmed ? t("withdrawFlow.track.unconfirmedHint") : t("withdrawFlow.track.hint")}
       >
         <p style={typography.display4}>
-          {withdrawal.amountInFormatted} USDC → ≈ {withdrawal.amountOutFormatted} {withdrawal.assetSymbol}
+          {withdrawal.amountInFormatted} USDC → ≈ {shortAmount(withdrawal.amountOutFormatted)} {withdrawal.assetSymbol}
         </p>
       </StatusCard>
 
@@ -173,7 +174,7 @@ function WithdrawalProgress({ withdrawal, onHome, onAgain }: { withdrawal: Inten
 function WithdrawalDone({ withdrawal, onDone }: { withdrawal: IntentWithdrawal; onDone: () => void }) {
   const { t, language } = useI18n();
   const network = findNetwork(withdrawal.network);
-  const received = withdrawal.receivedFormatted ?? withdrawal.amountOutFormatted;
+  const received = shortAmount(withdrawal.receivedFormatted ?? withdrawal.amountOutFormatted);
   const explorer = withdrawal.destinationTxHash ? explorerTxUrl(withdrawal.network, withdrawal.destinationTxHash) : null;
 
   return (

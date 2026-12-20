@@ -74,6 +74,7 @@ const VALIDATORS: Record<NetworkId, (address: string) => boolean> = {
   eth: isEvmAddress,
   arb: isEvmAddress,
   op: isEvmAddress,
+  bsc: isEvmAddress,
   tron: isTronAddress,
   btc: (a) => isBitcoinBase58(a) || isBitcoinSegwit(a),
   near: (a) => NEAR_IMPLICIT.test(a) || NEAR_NAMED.test(a),
