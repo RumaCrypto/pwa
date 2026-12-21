@@ -37,9 +37,9 @@ describe("errorKey", () => {
 
 describe("withdrawal errors", () => {
   it("maps each of our recipient refusals to its own copy", () => {
-    for (const message of ["Recipient is your own wallet", "Recipient is a token contract", "Recipient account does not exist"]) {
-      expect(errorKey(new IntentsApiError(message, 422))).toBe("withdrawFlow.errors.recipient");
-    }
+    expect(errorKey(api(422, "Recipient is a token contract"))).toBe("withdrawFlow.errors.tokenContract");
+    expect(errorKey(api(422, "Recipient account does not exist"))).toBe("withdrawFlow.errors.noAccount");
+    expect(errorKey(api(422, "Recipient is your own wallet"))).toBe("withdrawFlow.form.ownAddress");
   });
 
   it("shows an Aurora-style 422 as-is", () => {

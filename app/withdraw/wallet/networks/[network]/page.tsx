@@ -208,7 +208,7 @@ function WithdrawForm({ network }: { network: Network }) {
                 : max !== null && t("withdrawFlow.form.available", { amount: formatUnits(max, USDC_DECIMALS) })}
           </p>
 
-          {ready && (
+          {ready && error == null && (
             <p style={typography.body2} className="mt-4">
               {loading || !estimate
                 ? t("withdrawFlow.form.estimating")

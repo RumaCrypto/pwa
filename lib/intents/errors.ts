@@ -2,6 +2,8 @@ import { IntentsApiError } from "./api";
 import { DEPOSIT_PAUSED } from "./deposit-check";
 import { WithdrawError, type WithdrawErrorCode } from "./withdraw-errors";
 
+type RecipientErrorKey = "withdrawFlow.form.ownAddress" | "withdrawFlow.errors.tokenContract" | "withdrawFlow.errors.noAccount";
+
 export type IntentsErrorKey =
   | "intents.errors.session"
   | "intents.errors.wallet"
@@ -9,7 +11,7 @@ export type IntentsErrorKey =
   | "intents.errors.unavailable"
   | "intents.errors.generic"
   | "intents.errors.sessionCheck"
-  | "withdrawFlow.errors.recipient";
+  | RecipientErrorKey;
 
 /** What the quote and persistent-address routes answer when the body fails our own validation; the user can't fix that. */
 const INVALID_REQUESTS = ["Invalid quote request", "Invalid persistent address request"];
@@ -17,7 +19,11 @@ const INVALID_REQUESTS = ["Invalid quote request", "Invalid persistent address r
 const SESSION_CHECK_UNAVAILABLE = "Could not check your session";
 
 /** The refusals our withdrawal routes answer a bad recipient with (422); any other 422 is Aurora's own. */
-const RECIPIENT_REFUSALS = ["Recipient is your own wallet", "Recipient is a token contract", "Recipient account does not exist"];
+const RECIPIENT_REFUSALS = new Map<string, RecipientErrorKey>([
+  ["Recipient is your own wallet", "withdrawFlow.form.ownAddress"],
+  ["Recipient is a token contract", "withdrawFlow.errors.tokenContract"],
+  ["Recipient account does not exist", "withdrawFlow.errors.noAccount"],
+]);
 
 /**
  * Maps a failed /api/intents call to copy the user can read in their language.
@@ -40,7 +46,7 @@ export function errorKey(err: unknown): IntentsErrorKey | null {
       if (err.message === SESSION_CHECK_UNAVAILABLE) return "intents.errors.sessionCheck";
       return "intents.errors.unavailable";
   }
-  if (err.status === 422 && RECIPIENT_REFUSALS.includes(err.message)) return "withdrawFlow.errors.recipient";
+  if (err.status === 422) return RECIPIENT_REFUSALS.get(err.message) ?? null;
   if (err.status === 400 && err.message === DEPOSIT_PAUSED) return "intents.errors.unavailable";
   if (err.status === 400 && INVALID_REQUESTS.includes(err.message)) return "intents.errors.generic";
   if (err.status >= 400 && err.status < 500) return null;

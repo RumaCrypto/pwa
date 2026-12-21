@@ -844,6 +844,8 @@
   "withdrawFlow.viewOnBasescan": "Ver en BaseScan",
   "withdrawFlow.track.transfer": "Tu envío en Base",
   "withdrawFlow.errors.recipient": "No podemos enviar a esta dirección. Revísala e inténtalo de nuevo.",
+  "withdrawFlow.errors.tokenContract": "Esta es la dirección de un token, no de una wallet. Si envías aquí, pierdes tu dinero. Copia la dirección de tu cuenta desde \"Recibir\" en tu wallet.",
+  "withdrawFlow.errors.noAccount": "Esta cuenta de NEAR no existe. Revisa que esté bien escrita.",
   "withdrawFlow.track.title": "Retiro {id}",
   "withdrawFlow.track.sent": "Enviado desde tu saldo",
   "withdrawFlow.track.converting": "Convirtiendo a {asset} en {network}",
