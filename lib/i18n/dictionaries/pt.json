@@ -1120,6 +1120,8 @@
   "intents.own.gasNote": "Uma pequena parte dos seus {symbol} fica na sua wallet para pagar o custo de rede.",
   "intents.own.return.upTo": "Até {amount} {symbol}",
   "intents.own.return.confirmUpTo": "Enviar até {amount} {symbol}",
+  "intents.own.minimum.list": "Mínimo agora para converter em USDC: {minimums}",
+  "intents.own.minimum.label": "Mínimo agora",
   "intents.own.belowMin.title": "Valor abaixo do mínimo",
   "intents.own.belowMin.body": "É menos que o mínimo para converter. Se você enviar mais {symbol}, soma.",
   "intents.own.belowMin.from": "É menos que o mínimo para converter (a partir de ~USD {min}). Se você enviar mais {symbol}, soma.",

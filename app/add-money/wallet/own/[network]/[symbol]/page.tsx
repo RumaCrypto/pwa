@@ -18,14 +18,16 @@ import { describeCauses } from "@/lib/gas/gas-error";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { requestWithdrawEstimate } from "@/lib/intents/api";
 import { isNoLiquidity } from "@/lib/intents/error-text";
-import { findNetwork } from "@/lib/intents/networks";
-import { canPayGas, canReturnBelowMin, classifyOwnBalance, formatTokenAmount, isBelowMin, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { findNetwork, type IntentsToken } from "@/lib/intents/networks";
+import { canPayGas, canReturnBelowMin, classifyOwnBalance, formatTokenAmount, isBelowMin, spendableAmount, type GasPrices, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
 import { convertButtonKey, sentOnce } from "@/lib/intents/own-wallet/convert-progress";
 import type { ConversionProgress } from "@/lib/intents/own-wallet/execute";
 import { buildConversionQuoteRequest } from "@/lib/intents/own-wallet/quote";
 import { paysOwnGas, receiveLabelKey } from "@/lib/intents/own-wallet/gas-hold-back";
+import { formatMinimum } from "@/lib/intents/own-wallet/convert-minimum";
+import { useConvertMinimums } from "@/lib/intents/own-wallet/use-convert-minimums";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
 import { ConversionPriceRefused, type ShownEstimate } from "@/lib/intents/own-wallet/run-conversion";
 import {
@@ -62,7 +64,7 @@ function OwnBalance({ network, token }: { network: OwnWalletNetwork; token: OwnW
   const balance = balances?.find((b) => b.network === network && b.token.symbol === token.symbol) ?? null;
   const status = balance && tokens && sponsorship ? classifyOwnBalance(balance, tokens, sponsorship, gasPrices) : null;
 
-  if (status?.kind === "convertible" && balance && owner) return <Convert balance={balance} convertible={status} owner={owner} />;
+  if (status?.kind === "convertible" && balance && owner && tokens) return <Convert balance={balance} convertible={status} owner={owner} tokens={tokens} gasPrices={gasPrices} />;
   if (status?.kind === "review" && balance && sponsorship) return <Review balance={balance} canSend={canPayGas(balance.network, balance.token, sponsorship)} />;
   if (status && isBelowMin(status) && balance) return <Review balance={balance} canSend={canReturnBelowMin(status)} belowMin={{ minUsd: status.minUsd }} />;
 
@@ -80,7 +82,19 @@ function OwnBalance({ network, token }: { network: OwnWalletNetwork; token: OwnW
   );
 }
 
-function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; convertible: { assetId: string; priceUsd: number }; owner: Address }) {
+function Convert({
+  balance,
+  convertible,
+  owner,
+  tokens,
+  gasPrices,
+}: {
+  balance: OwnWalletBalance;
+  convertible: { assetId: string; priceUsd: number };
+  owner: Address;
+  tokens: readonly IntentsToken[];
+  gasPrices: GasPrices;
+}) {
   const router = useRouter();
   const { t, language } = useI18n();
   const { getAccessToken } = usePrivy();
@@ -124,6 +138,8 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
   }, [assetId, amount, owner, getAccessToken, estimateNonce]);
 
   const noLiquidity = estimate === "noLiquidity";
+  // Asked only when it matters: this amount was refused.
+  const minimum = useConvertMinimums(balance.network, [balance.token], { owner, tokens, gasPrices, ready: noLiquidity })?.[0];
   useEffect(() => {
     if (!noLiquidity) return;
     const timer = setTimeout(() => setEstimateNonce((n) => n + 1), LIQUIDITY_RETRY_MS);
@@ -198,6 +214,7 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
       <Card className="mt-6 px-5 py-3">
         <DetailRow label={t("intents.own.convert.have")} value={t("intents.own.amountOn", params)} />
         <DetailRow label={t(receiveLabelKey(balance.token))} value={receive} emphasis />
+        {noLiquidity && minimum && <DetailRow label={t("intents.own.minimum.label")} value={formatMinimum(minimum.amount, minimum.symbol, language)} />}
       </Card>
 
       {noLiquidity ? (

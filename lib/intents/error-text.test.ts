@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { IntentsApiError } from "./api";
-import { intentsErrorText, isNoLiquidity } from "./error-text";
+import { intentsErrorText, isAmountRefused, isNoLiquidity } from "./error-text";
 
 const t = (key: string, values?: Record<string, unknown>) => (values ? `${key} ${JSON.stringify(values)}` : key);
 const USDC = { symbol: "USDC", decimals: 6 };
@@ -30,6 +30,12 @@ describe("intentsErrorText", () => {
     expect(isNoLiquidity(new IntentsApiError("No liquidity available", 400))).toBe(true);
     expect(isNoLiquidity(new IntentsApiError("Unsupported asset", 422))).toBe(false);
     expect(isNoLiquidity(new TypeError("Failed to fetch"))).toBe(false);
+  });
+
+  it("knows a refusal a larger amount may solve", () => {
+    expect(isAmountRefused(new IntentsApiError("No liquidity available", 400))).toBe(true);
+    expect(isAmountRefused(tooLow("150000"))).toBe(true);
+    expect(isAmountRefused(new IntentsApiError("Too many requests, try again in a minute", 429))).toBe(false);
   });
 
   it("never shows Aurora's English for any other refusal", () => {

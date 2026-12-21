@@ -13,6 +13,11 @@ export function isNoLiquidity(err: unknown): boolean {
   return err instanceof IntentsApiError && NO_LIQUIDITY.test(err.message);
 }
 
+/** Aurora won't take this amount, but may take a larger one. */
+export function isAmountRefused(err: unknown): boolean {
+  return isNoLiquidity(err) || (err instanceof IntentsApiError && TOO_LOW.test(err.message));
+}
+
 /** Copy for a failed /api/intents call, in the user's language: Aurora's own refusals only come in English. */
 export function intentsErrorText(err: unknown, t: Translate, sent?: { symbol: string; decimals: number }): string {
   const key = errorKey(err);

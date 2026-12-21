@@ -18,6 +18,7 @@ import { typography } from "@/constants/typography";
 
 import { describeCauses } from "@/lib/gas/gas-error";
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { LOCALES } from "@/lib/i18n/languages";
 import type { Network } from "@/lib/intents/networks";
 import {
   canPayGas,
@@ -34,6 +35,8 @@ import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
 import { arrivals, claimAutoAttempt } from "@/lib/intents/own-wallet/run-conversion";
 import { gasShortfall } from "@/lib/intents/own-wallet/gas-hold-back";
 import { isLeftover } from "@/lib/intents/own-wallet/conversions";
+import { formatMinimum } from "@/lib/intents/own-wallet/convert-minimum";
+import { useConvertMinimums } from "@/lib/intents/own-wallet/use-convert-minimums";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
 import {
   conversionToTrack,
@@ -145,6 +148,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
   const canClassify = initial && tokens && sponsorship && owner;
   // Never invites a token whose gas nobody pays: it would arrive only to stay "Por revisar".
   const accepted = OWN_WALLET_TOKENS[network.id].filter((token) => canPayGas(network.id, token, sponsorship ?? { eth: [], arb: [], op: [], bsc: [] }));
+  const minimums = useConvertMinimums(network.id, accepted, { owner, tokens, gasPrices, ready: balances !== null && sponsorship !== null });
   // An arrival wins over both.
   const held = !small && canClassify ? heldConvertible(initial, network.id, classifyHere, ours) : null;
   // Only what arrives during the visit is announced; what was already there shows on home.
@@ -250,6 +254,17 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
               <Badge key={token.symbol}>{token.symbol}</Badge>
             ))}
           </div>
+
+          {(minimums === null ? !tokensFailed : minimums.length > 0) && (
+            <p style={typography.body5} className="mt-2 text-center text-text-tertiary">
+              {t("intents.own.minimum.list", {
+                minimums:
+                  minimums === null
+                    ? t("intents.own.convert.estimating")
+                    : new Intl.ListFormat(LOCALES[language], { type: "disjunction" }).format(minimums.map((m) => formatMinimum(m.amount, m.symbol, language))),
+              })}
+            </p>
+          )}
 
           <Callout tone="warning" className="mt-4">
             {t("intents.own.address.warning")}
