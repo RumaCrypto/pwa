@@ -16,6 +16,12 @@ const TOKENS: IntentsToken[] = [
   token("eth", "USDC", "nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near"),
   token("eth", "PEPE", "nep141:eth-0x6982508145454ce325ddbe47a25d4ec3d2311933.omft.near", 18),
   token("arb", "USDC", "nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near"),
+  // Aurora still lists the old bridge's tokens first, under a "(DEPRECATED)" symbol.
+  token("bsc", "USDT(DEPRECATED)", "nep245:v2_1.omni.hot.tg:56_2CMMyVTGZkeyNZTSvS5sarzfir6g", 18),
+  token("bsc", "USDT", "nep141:bnb-0x55d398326f99059ff775485246999027b3197955.omdep.near", 18),
+  token("bsc", "USDC(DEPRECATED)", "nep245:v2_1.omni.hot.tg:56_2w93GqMcEmQFDru84j3HZZWt557r", 18),
+  token("bsc", "USDC", "nep141:bnb-0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d.omdep.near", 18),
+  token("bsc", "BNB", "nep141:bnb.omdep.near", 18),
   token("tron", "USDT", "nep141:tron-d28a265909efecdcee7c5028585214ea0b96f015.omft.near"),
   token("tron", "USDC", "nep141:tron-usdc.omft.near"),
   token("tron", "TRX", "nep141:tron.omft.near"),
@@ -27,7 +33,7 @@ const TOKENS: IntentsToken[] = [
 
 describe("network catalogue", () => {
   it("offers the networks from the spec, without Base, which has its own option", () => {
-    expect(NETWORKS.map((n) => n.id)).toEqual(["eth", "arb", "op", "tron", "btc", "near"]);
+    expect(NETWORKS.map((n) => n.id)).toEqual(["eth", "arb", "op", "bsc", "tron", "btc", "near"]);
   });
 
   it("recognises only catalogued network ids", () => {
@@ -83,7 +89,26 @@ describe("paused deposit networks", () => {
   });
 
   it("still lets every network be withdrawn to", () => {
-    expect(new Set(allWithdrawAssets(TOKENS).map((a) => a.network))).toEqual(new Set(["eth", "arb", "tron", "btc", "near"]));
+    expect(new Set(allWithdrawAssets(TOKENS).map((a) => a.network))).toEqual(new Set(["eth", "arb", "bsc", "tron", "btc", "near"]));
+  });
+});
+
+describe("BNB Smart Chain", () => {
+  const USDC = "nep141:bnb-0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d.omdep.near";
+  const USDT = "nep141:bnb-0x55d398326f99059ff775485246999027b3197955.omdep.near";
+
+  it("takes no deposits for now, with or without the own wallet", () => {
+    for (const ownWallet of [true, false]) {
+      expect(acceptsDeposits("bsc", ownWallet)).toBe(false);
+      for (const id of [USDC, USDT, "nep141:bnb.omdep.near"]) expect(isOpenDepositAsset(TOKENS, id, ownWallet)).toBe(false);
+    }
+  });
+
+  it("withdraws to USDC and USDT only, never the deprecated listings", () => {
+    expect(withdrawAssetsForNetwork(TOKENS, "bsc").map((a) => [a.assetId, a.decimals])).toEqual([
+      [USDC, 18],
+      [USDT, 18],
+    ]);
   });
 });
 

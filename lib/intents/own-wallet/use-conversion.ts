@@ -12,6 +12,7 @@ import type { TranslationKey } from "@/lib/i18n/translations";
 import { ownWalletClient } from "@/lib/viem";
 import { IntentsApiError, fetchDepositStatus, fetchTokens, requestWithdrawQuote, submitDepositTx } from "../api";
 import { findNetwork, type IntentsToken } from "../networks";
+import { intentsErrorText } from "../error-text";
 import { WithdrawError } from "../withdraw-errors";
 import { formatTokenAmount, type OwnWalletBalance, type Sponsorship } from "./balances";
 import { cachedSponsorship, loadSponsorship } from "./sponsorship";
@@ -215,7 +216,7 @@ export function conversionToTrack(err: unknown, balance: OwnWalletBalance): OwnW
 
 /**
  * Copy for a failed conversion or return of `token` on `network`. Unknown
- * errors get `fallback`; Aurora's own 4xx answers are shown as it says.
+ * errors get `fallback`.
  */
 export function useOwnWalletErrorText(): (
   err: unknown,
@@ -233,7 +234,7 @@ export function useOwnWalletErrorText(): (
       if (isUncoveredGas(err)) return t("gas.notCovered");
       const key = ownWalletErrorKey(err);
       if (key) return t(key, params);
-      if (err instanceof IntentsApiError) return err.message;
+      if (err instanceof IntentsApiError) return intentsErrorText(err, t, token);
       return t(fallback);
     },
     [t, language],

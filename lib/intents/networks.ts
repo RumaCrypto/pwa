@@ -7,7 +7,7 @@ import { isOwnWalletNetwork } from "./own-wallet/config";
  * scannable. Base is not here: USDC on Base needs no conversion and has its
  * own option that shows the user's address directly.
  */
-export type NetworkId = "eth" | "arb" | "op" | "tron" | "btc" | "near";
+export type NetworkId = "eth" | "arb" | "op" | "bsc" | "tron" | "btc" | "near";
 
 export interface Network {
   id: NetworkId;
@@ -19,12 +19,13 @@ export const NETWORKS: readonly Network[] = [
   { id: "eth", name: "Ethereum", logo: "/networks/eth.svg" },
   { id: "arb", name: "Arbitrum", logo: "/networks/arb.svg" },
   { id: "op", name: "Optimism", logo: "/networks/op.svg" },
+  { id: "bsc", name: "BNB Smart Chain", logo: "/networks/bsc.svg" },
   { id: "tron", name: "Tron", logo: "/networks/tron.svg" },
   { id: "btc", name: "Bitcoin", logo: "/networks/btc.svg" },
   { id: "near", name: "NEAR", logo: "/networks/near.svg" },
 ];
 
-/** Networks the quote flow takes. Arbitrum, Optimism and Bitcoin are paused there: a USDT0 deposit on Optimism was lost as a wrong asset. */
+/** Networks the quote flow takes. Arbitrum, Optimism and Bitcoin are paused there: a USDT0 deposit on Optimism was lost as a wrong asset. BNB Smart Chain is withdrawals only for now. */
 const QUOTE_DEPOSIT_NETWORKS: ReadonlySet<NetworkId> = new Set<NetworkId>(["eth", "tron", "near"]);
 
 /** With `ownWallet`, Ethereum, Arbitrum and Optimism are listed for the own-wallet flow only. */
@@ -79,6 +80,7 @@ const ALLOWED_SYMBOLS: Record<NetworkId, readonly string[]> = {
   eth: ["USDC", "USDT", "ETH"],
   arb: ["USDC", "USDT", "ETH"],
   op: ["USDC", "USDT", "ETH"],
+  bsc: ["USDC", "USDT", "BNB"],
   tron: ["USDT", "TRX"],
   btc: ["BTC"],
   near: ["USDC", "USDT", "wNEAR"],
@@ -92,6 +94,7 @@ const WITHDRAW_SYMBOLS: Record<NetworkId, readonly string[]> = {
   eth: ["USDC", "USDT"],
   arb: ["USDC", "USDT"],
   op: ["USDC", "USDT"],
+  bsc: ["USDC", "USDT"],
   tron: ["USDT"],
   btc: ["BTC"],
   near: ["USDC", "USDT"],

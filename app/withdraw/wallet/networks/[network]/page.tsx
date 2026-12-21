@@ -18,10 +18,10 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { isValidNetworkAddress } from "@/lib/intents/addresses";
 import { findNetwork, isNetworkId, withdrawAssetsForNetwork, type Network, type WithdrawAsset } from "@/lib/intents/networks";
-import { parseAmount } from "@/lib/intents/quote";
+import { parseAmount, shortAmount } from "@/lib/intents/quote";
 import { WITHDRAW_FEE, maxWithdrawable } from "@/lib/intents/fee";
 import { fetchTokens } from "@/lib/intents/api";
-import { errorKey } from "@/lib/intents/errors";
+import { intentsErrorText } from "@/lib/intents/error-text";
 import { saveDraft } from "@/lib/intents/withdraw-draft";
 import { isOwnIntentAddress } from "@/lib/intents/withdrawals";
 import { useWithdrawEstimate } from "@/lib/intents/use-withdraw-estimate";
@@ -82,9 +82,7 @@ function WithdrawForm({ network }: { network: Network }) {
   );
 
   const error = loadError ?? estimateError;
-  const errorKeyFor = error == null ? null : errorKey(error);
-  const errorText =
-    error == null ? null : errorKeyFor ? t(errorKeyFor) : error instanceof Error ? error.message : String(error);
+  const errorText = error == null ? null : intentsErrorText(error, t, { symbol: "USDC", decimals: USDC_DECIMALS });
 
   const paste = async () => {
     // Only on an explicit tap: the clipboard is never read on its own (S5).
@@ -208,11 +206,11 @@ function WithdrawForm({ network }: { network: Network }) {
                 : max !== null && t("withdrawFlow.form.available", { amount: formatUnits(max, USDC_DECIMALS) })}
           </p>
 
-          {ready && (
+          {ready && error == null && (
             <p style={typography.body2} className="mt-4">
               {loading || !estimate
                 ? t("withdrawFlow.form.estimating")
-                : t("withdrawFlow.form.estimate", { amount: estimate.amountOutFormatted, asset: asset!.symbol })}
+                : t("withdrawFlow.form.estimate", { amount: shortAmount(estimate.amountOutFormatted), asset: asset!.symbol })}
             </p>
           )}
         </>

@@ -26,6 +26,8 @@ export interface IntentWithdrawal {
   createdAt: Date;
   deadline: Date;
   phase: WithdrawalPhase;
+  /** Aurora's estimate at quote time, in seconds; absent on older records. */
+  timeEstimateSec?: number;
   /** This order's network cost, as `serializeNetworkCost` writes it; absent on older orders (shown as "included"). */
   networkCost?: string;
   transferTxHash?: string;
@@ -79,6 +81,7 @@ export function withdrawalFromQuote(quote: WithdrawQuote, asset: WithdrawAsset, 
     createdAt: now,
     deadline: new Date(quote.deadline),
     phase: "awaiting_transfer",
+    timeEstimateSec: quote.timeEstimate,
   };
 }
 

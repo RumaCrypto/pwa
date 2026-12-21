@@ -44,6 +44,7 @@ describe("withdrawalFromQuote", () => {
       createdAt: NOW,
       deadline: new Date(QUOTE.deadline),
       phase: "awaiting_transfer",
+      timeEstimateSec: 60,
     });
   });
 });

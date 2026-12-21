@@ -2,7 +2,7 @@
 
 import { OperatingCosts } from "@/components/ui/operating-costs";
 import { parseNetworkCost } from "@/lib/gas/operating-costs";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { notFound, useParams, useRouter } from "next/navigation";
 import { Check, Circle, ExternalLink, Loader2 } from "lucide-react";
 
@@ -18,9 +18,13 @@ import { FLAGS } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { formatDayAndTime } from "@/lib/datetime";
 import { findNetwork } from "@/lib/intents/networks";
+import { shortAmount } from "@/lib/intents/quote";
 import { baseTxUrl, explorerTxUrl } from "@/lib/intents/explorers";
 import { getWithdrawal, updateWithdrawal, type IntentWithdrawal } from "@/lib/intents/withdrawals";
+import { withdrawalSteps } from "@/lib/intents/withdrawal-steps";
 import { useWithdrawalStatus } from "@/lib/intents/use-withdrawal-status";
+import { elapsedSince, estimateParts, formatElapsed } from "@/lib/intents/own-wallet/track-steps";
+import { useNow } from "@/hooks/use-now";
 
 export default function WithdrawalTrackPage() {
   if (!FLAGS.multichainDeposits) notFound();
@@ -63,7 +67,7 @@ function WithdrawalTrack() {
   if (withdrawal === undefined) return null;
   if (withdrawal === null) {
     return (
-      <Screen title={t("withdrawFlow.track.title")} backLabel={t("common.back")}>
+      <Screen title={t("withdrawFlow.track.walletTitle")} backLabel={t("common.back")}>
         <p style={typography.body3} className="text-text-secondary">
           {t("withdrawFlow.track.notFound")}
         </p>
@@ -76,15 +80,37 @@ function WithdrawalTrack() {
   return <WithdrawalProgress withdrawal={withdrawal} onHome={home} onAgain={() => router.replace(`/withdraw/wallet/networks/${withdrawal.network}`)} />;
 }
 
-function Step({ state, label }: { state: "done" | "active" | "todo"; label: string }) {
+function Step({ state, label, hint }: { state: "done" | "active" | "todo"; label: string; hint?: ReactNode }) {
   const icon =
     state === "done" ? <Check size={18} className="text-success" /> : state === "active" ? <Loader2 size={18} className="animate-spin" /> : <Circle size={18} className="text-text-tertiary" />;
   return (
     <div className="flex items-center gap-3 py-3">
-      {icon}
-      <span style={typography.body2} className={state === "todo" ? "text-text-secondary" : undefined}>
-        {label}
-      </span>
+      <span className="shrink-0">{icon}</span>
+      <div>
+        <span style={typography.body2} className={state === "todo" ? "text-text-secondary" : undefined}>
+          {label}
+        </span>
+        {hint}
+      </div>
+    </div>
+  );
+}
+
+/** How long the withdrawal has taken, next to Aurora's estimate or, past it, a note that it is slow. */
+function WithdrawalTime({ withdrawal }: { withdrawal: IntentWithdrawal }) {
+  const { t } = useI18n();
+  const { ms, slow } = elapsedSince(withdrawal, useNow(1000));
+  const estimate = estimateParts(withdrawal.timeEstimateSec);
+  return (
+    <div style={typography.body5} className="mt-1 text-text-secondary">
+      <p className="tabular-nums">{t("intents.own.track.elapsed", { time: formatElapsed(ms) })}</p>
+      {slow ? (
+        <p>{t("withdrawFlow.track.slow")}</p>
+      ) : (
+        estimate && (
+          <p>{t(estimate.unit === "seconds" ? "intents.own.track.estimateSeconds" : "intents.own.track.estimateMinutes", { n: String(estimate.value) })}</p>
+        )
+      )}
     </div>
   );
 }
@@ -103,7 +129,7 @@ function WithdrawalProgress({ withdrawal, onHome, onAgain }: { withdrawal: Inten
     }[phase];
     return (
       <Screen
-        title={t("withdrawFlow.track.title")}
+        title={t("withdrawFlow.track.walletTitle")}
         backLabel={t("common.back")}
         footer={
           <>
@@ -134,11 +160,12 @@ function WithdrawalProgress({ withdrawal, onHome, onAgain }: { withdrawal: Inten
   }
 
   const unconfirmed = phase === "awaiting_transfer";
-  const converting = phase === "awaiting_deposit" || phase === "incomplete" || phase === "processing";
+  const steps = withdrawalSteps(withdrawal);
+  const active = steps.find((step) => step.state === "active")!.key;
 
   return (
     <Screen
-      title={t("withdrawFlow.track.title")}
+      title={t("withdrawFlow.track.walletTitle")}
       backLabel={t("common.back")}
       footer={
         <Button variant="secondary" onClick={onHome}>
@@ -147,18 +174,23 @@ function WithdrawalProgress({ withdrawal, onHome, onAgain }: { withdrawal: Inten
       }
     >
       <StatusCard
-        label={unconfirmed ? t("withdrawFlow.track.unconfirmed") : t("withdrawFlow.track.converting", params)}
+        label={unconfirmed ? t("withdrawFlow.track.unconfirmed") : t(`withdrawFlow.track.${active}`, params)}
         caption={unconfirmed ? t("withdrawFlow.track.unconfirmedHint") : t("withdrawFlow.track.hint")}
       >
         <p style={typography.display4}>
-          {withdrawal.amountInFormatted} USDC → ≈ {withdrawal.amountOutFormatted} {withdrawal.assetSymbol}
+          {withdrawal.amountInFormatted} USDC → ≈ {shortAmount(withdrawal.amountOutFormatted)} {withdrawal.assetSymbol}
         </p>
       </StatusCard>
 
       <Card className="mt-4 divide-y divide-border-light px-5">
-        <Step state={unconfirmed ? "active" : "done"} label={t("withdrawFlow.track.sent")} />
-        <Step state={converting ? "active" : unconfirmed ? "todo" : "done"} label={t("withdrawFlow.track.converting", params)} />
-        <Step state="todo" label={t("withdrawFlow.track.delivered")} />
+        {steps.map(({ key, state }) => (
+          <Step
+            key={key}
+            state={state}
+            label={t(`withdrawFlow.track.${key}`, params)}
+            hint={state === "active" && !unconfirmed && <WithdrawalTime withdrawal={withdrawal} />}
+          />
+        ))}
       </Card>
 
       {withdrawal.transferTxHash && (
@@ -173,7 +205,7 @@ function WithdrawalProgress({ withdrawal, onHome, onAgain }: { withdrawal: Inten
 function WithdrawalDone({ withdrawal, onDone }: { withdrawal: IntentWithdrawal; onDone: () => void }) {
   const { t, language } = useI18n();
   const network = findNetwork(withdrawal.network);
-  const received = withdrawal.receivedFormatted ?? withdrawal.amountOutFormatted;
+  const received = shortAmount(withdrawal.receivedFormatted ?? withdrawal.amountOutFormatted);
   const explorer = withdrawal.destinationTxHash ? explorerTxUrl(withdrawal.network, withdrawal.destinationTxHash) : null;
 
   return (

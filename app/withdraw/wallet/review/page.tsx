@@ -25,10 +25,11 @@ import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { useMoney } from "@/lib/money/money-context";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 import { findNetwork } from "@/lib/intents/networks";
-import { buildWithdrawQuoteRequest, conversionCostUsd, quoteStillHolds, type WithdrawEstimate } from "@/lib/intents/quote";
+import { buildWithdrawQuoteRequest, conversionCostUsd, quoteStillHolds, shortAmount, type WithdrawEstimate } from "@/lib/intents/quote";
 import { WITHDRAW_FEE } from "@/lib/intents/fee";
 import { requestWithdrawQuote, submitDepositTx } from "@/lib/intents/api";
-import { errorKey, withdrawErrorKey } from "@/lib/intents/errors";
+import { intentsErrorText } from "@/lib/intents/error-text";
+import { withdrawErrorKey } from "@/lib/intents/errors";
 import { WithdrawError } from "@/lib/intents/withdraw-errors";
 import { clearDraft, readDraft, type WithdrawDraft } from "@/lib/intents/withdraw-draft";
 import { findActiveWithdrawal, isOwnIntentAddress, updateWithdrawal, type IntentWithdrawal } from "@/lib/intents/withdrawals";
@@ -221,11 +222,11 @@ function WithdrawReview() {
     }
   };
 
-  const key = error == null ? null : (withdrawErrorKey(error) ?? errorKey(error));
+  const key = error == null ? null : withdrawErrorKey(error);
   const errorText = ownRecipient
     ? t("withdrawFlow.errors.recipient")
-    : error == null ? null : gasErrorMessage(error, t, format, { kind: "usdc" }) ?? (key ? t(key) : error instanceof Error ? error.message : String(error));
-  const minimum = formatUnits(BigInt(shown.minAmountOut), draft.asset.decimals);
+    : error == null ? null : gasErrorMessage(error, t, format, { kind: "usdc" }) ?? (key ? t(key) : intentsErrorText(error, t, { symbol: "USDC", decimals: USDC_DECIMALS }));
+  const minimum = shortAmount(formatUnits(BigInt(shown.minAmountOut), draft.asset.decimals));
   const noGas = error instanceof WithdrawError && error.code === "gas";
   const failedTx = error instanceof WithdrawError && error.txHash ? baseTxUrl(error.txHash) : null;
 
@@ -295,7 +296,7 @@ function WithdrawReview() {
 
       <Card className="px-5 py-3">
         <DetailRow label={t("withdrawFlow.review.send")} value={`${formatUnits(amount, USDC_DECIMALS)} USDC · Base`} />
-        <DetailRow label={t("withdrawFlow.review.receive")} value={`${shown.amountOutFormatted} ${draft.asset.symbol}`} emphasis />
+        <DetailRow label={t("withdrawFlow.review.receive")} value={`${shortAmount(shown.amountOutFormatted)} ${draft.asset.symbol}`} emphasis />
         <DetailRow label={t("withdrawFlow.review.minimum")} value={`${minimum} ${draft.asset.symbol}`} />
         <DetailRow
           label={t("withdrawFlow.review.network")}

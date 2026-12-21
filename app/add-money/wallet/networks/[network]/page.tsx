@@ -20,7 +20,7 @@ import { acceptsDeposits, assetsForNetwork, findNetwork, isNetworkId, type Depos
 import { buildQuoteRequest, parseAmount, refundModeFrom, type Refund } from "@/lib/intents/quote";
 import { depositFromQuote, saveDeposit } from "@/lib/intents/deposits";
 import { fetchTokens, requestDepositQuote } from "@/lib/intents/api";
-import { errorKey } from "@/lib/intents/errors";
+import { intentsErrorText } from "@/lib/intents/error-text";
 import { usesPersistentAddress } from "@/lib/intents/persistent";
 import { isOwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 
@@ -81,11 +81,7 @@ function AssetAndAmount({ network }: { network: Network }) {
     return asset && value > 0 ? `$${(value * asset.priceUsd).toFixed(2)}` : null;
   }, [amountText, asset]);
 
-  // Our own refusals and crashes get translated copy; Aurora's 4xx (e.g. amount
-  // below its minimum) is shown as it says, since it tells the user what to change.
-  const errorKeyFor = error == null ? null : errorKey(error);
-  const errorText =
-    error == null ? null : errorKeyFor ? t(errorKeyFor) : error instanceof Error ? error.message : String(error);
+  const errorText = error == null ? null : intentsErrorText(error, t, asset ?? undefined);
 
   const handleGenerate = async () => {
     if (!asset || !amount || !refundValid || !recipient || !isAddress(recipient)) return;

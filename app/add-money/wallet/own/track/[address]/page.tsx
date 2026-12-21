@@ -20,6 +20,7 @@ import { parseNetworkCost } from "@/lib/gas/operating-costs";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { explorerTxUrl } from "@/lib/intents/explorers";
 import { findNetwork } from "@/lib/intents/networks";
+import { useNow } from "@/hooks/use-now";
 import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
 import { getConversion, isLapsedSigning, onConversionsChanged, type OwnWalletConversion } from "@/lib/intents/own-wallet/conversions";
 import { elapsedSince, estimateParts, formatElapsed, trackSteps, type TrackStepKey } from "@/lib/intents/own-wallet/track-steps";
@@ -83,16 +84,6 @@ function ConversionTrack() {
     );
   }
   return <ConversionProgress conversion={conversion} onHome={home} />;
-}
-
-/** The current time, ticking every `ms`. */
-function useNow(ms: number): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), ms);
-    return () => clearInterval(timer);
-  }, [ms]);
-  return now;
 }
 
 function Step({ state, title, hint }: { state: "done" | "active" | "todo"; title: string; hint: string }) {
