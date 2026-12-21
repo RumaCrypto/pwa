@@ -13,10 +13,9 @@ import { Badge } from "@/components/ui/badge";
 import { ListRow } from "@/components/ui/list-row";
 import { DetailRow } from "@/components/ui/detail-row";
 import { QrCode } from "@/components/ui/qr-code";
-import { AddressChunks } from "@/components/cashflow/address-chunks";
+import { AddressText } from "@/components/cashflow/address-text";
 import { typography } from "@/constants/typography";
 
-import { CopyAddressButton } from "@/components/cashflow/copy-address-button";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { LOCALES } from "@/lib/i18n/languages";
 import { formatDayAndTime } from "@/lib/datetime";
@@ -146,15 +145,12 @@ export function PersistentDeposit({ network }: { network: Network }) {
             <QrCode value={address.depositAddress} label={t("intents.persistent.address", params)} />
           </div>
 
-          <Card className="mt-4 px-5 py-5">
+          <Card className="mt-4 px-5 py-5 text-center">
             <p style={typography.body3} className="mb-2 text-text-tertiary">
               {t("intents.persistent.address", params)}
             </p>
             {/* The address is saved and reused, so poisoned look-alikes in the user's history are a real risk. */}
-            <div className="flex items-center justify-between gap-2">
-              <AddressChunks address={address.depositAddress} />
-              <CopyAddressButton address={address.depositAddress} />
-            </div>
+            <AddressText address={address.depositAddress} onCopy={copy} />
             {address.memo && (
               <>
                 <p style={typography.body3} className="mt-4 text-text-tertiary">

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { encodeFunctionData, erc20Abi, parseAbi, type Address, type Hex } from "viem";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
-import { ETH_ERC20_CEILINGS, OWN_WALLET_ERC20_CEILINGS, aaNetworkFrom, ownWalletGas, ownWalletOperation } from "./own-wallet";
+import { ETH_ERC20_CEILINGS, OWN_WALLET_ERC20_CEILINGS, aaNetworkFrom, ownWalletGas, ownWalletOperation, sponsoredMinimum } from "./own-wallet";
 import { PIMLICO_PAYMASTER } from "./policy";
 
 const ARB_USDC: Address = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
@@ -36,6 +36,13 @@ describe("ownWalletGas", () => {
     const cap = 50_000_000_000_000n; // 0.00005 ETH
     expect(ownWalletGas("arb")).toEqual({ chainId: 42161, gasTokens: [ARB_USDC, ARB_USDT0], sponsoredTokens: [], sponsoredCostCapWei: cap, erc20Ceilings: OWN_WALLET_ERC20_CEILINGS });
     expect(ownWalletGas("op")).toEqual({ chainId: 10, gasTokens: [OP_USDC, OP_USDT], sponsoredTokens: [OP_USDT0], sponsoredCostCapWei: cap, erc20Ceilings: OWN_WALLET_ERC20_CEILINGS });
+  });
+
+  it("on BNB Smart Chain charges in USDT and sponsors USDC, capped in BNB", () => {
+    const [usdc, usdt] = ["0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", "0x55d398326f99059fF775485246999027B3197955"];
+    expect(ownWalletGas("bsc")).toEqual({ chainId: 56, gasTokens: [usdt], sponsoredTokens: [usdc], sponsoredCostCapWei: 300_000_000_000_000n, erc20Ceilings: OWN_WALLET_ERC20_CEILINGS });
+    expect(sponsoredMinimum(usdc as Address)).toBe(10n ** 18n);
+    expect(aaNetworkFrom("bsc", true)).toEqual({ network: "bsc" });
   });
 
   it("never sponsors on Ethereum and lifts the fee ceiling there", () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fromNumber } from "@/lib/money/money";
 import {
+  chargeInUsdcUnits,
   mergeNetworkCost,
   mergeNetworkCostField,
   networkCostField,
@@ -13,6 +14,18 @@ import {
 
 const COP = { kind: "local" as const, currency: "COP" as const, rate: 4000 };
 const USDC = { kind: "usdc" as const };
+
+describe("chargeInUsdcUnits", () => {
+  it("turns an 18-decimal charge into 6 decimals, rounded up", () => {
+    expect(chargeInUsdcUnits({ kind: "paid", usdc: 12_000_000_000_000_000n }, 18)).toEqual({ kind: "paid", usdc: 12_000n });
+    expect(chargeInUsdcUnits({ kind: "paid", usdc: 1n }, 18)).toEqual({ kind: "paid", usdc: 1n });
+  });
+
+  it("leaves a 6-decimal charge and a free one alone", () => {
+    expect(chargeInUsdcUnits({ kind: "paid", usdc: 12_000n }, 6)).toEqual({ kind: "paid", usdc: 12_000n });
+    expect(chargeInUsdcUnits({ kind: "free" }, 18)).toEqual({ kind: "free" });
+  });
+});
 
 describe("networkCostFrom", () => {
   it("is included when the order triggered no gas charge", () => {

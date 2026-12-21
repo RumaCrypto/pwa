@@ -2,7 +2,7 @@ import { erc20Abi, formatEther, formatUnits, parseEther } from "viem";
 import type { Address, PublicClient } from "viem";
 import { LOCALES, type Language } from "@/lib/i18n/languages";
 import type { IntentsToken } from "../networks";
-import { OWN_WALLET_NETWORKS, OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
+import { NATIVE_SYMBOL, OWN_WALLET_NETWORKS, OWN_WALLET_TOKENS, type OwnWalletNetwork, type OwnWalletToken } from "./config";
 
 /** Floor for sponsored conversions (anti-abuse) and for offering a return: under it the gas eats it. */
 export const MIN_CONVERT_USD = 1;
@@ -13,18 +13,20 @@ export const MAX_GAS_SHARE = 0.1;
 /**
  * Gas of one conversion paid with Pimlico's ERC-20 paymaster (approve + transfer), as the
  * sum of limits of Pimlico's estimate (2026-12-03); on the L2s preVerificationGas carries the L1 data fee.
+ * bsc has no L1 fee: sized like eth, not measured yet.
  * eth 236-260k, arb 258-261k, op 251-271k: rounded up, the L2s more for L1 fee swings.
  */
-export const CONVERSION_GAS_UNITS: Record<OwnWalletNetwork, bigint> = { eth: 250_000n, arb: 300_000n, op: 350_000n };
+export const CONVERSION_GAS_UNITS: Record<OwnWalletNetwork, bigint> = { eth: 250_000n, arb: 300_000n, op: 350_000n, bsc: 300_000n };
 
 /** Used when a network's gas price was never read: well above usual, so the minimum errs high. */
 export const FALLBACK_GAS_PRICE: Record<OwnWalletNetwork, bigint> = {
   eth: 5_000_000_000n, // 5 gwei
   arb: 100_000_000n, // 0.1 gwei
   op: 10_000_000n, // 0.01 gwei
+  bsc: 500_000_000n, // 0.5 gwei
 };
 
-/** ETH kept back for gas when converting or returning ETH itself. */
+/** Native coin (ETH or BNB) kept back for gas when converting or returning it. */
 export function ethGasReserve(network: OwnWalletNetwork): bigint {
   return network === "eth" ? parseEther("0.002") : parseEther("0.0002");
 }
@@ -62,14 +64,13 @@ export async function readGasPrices(read: (network: OwnWalletNetwork) => Promise
   return Object.fromEntries(OWN_WALLET_NETWORKS.map((network, i) => [network, prices[i] ?? last[network] ?? null]));
 }
 
-/** One conversion's network cost in USD; a missing gas price uses the fallback. Null only without an ETH price. */
+/** One conversion's network cost in USD; a missing gas price uses the fallback. Null only without the native coin's price. */
 export function estimateConversionGasUsd(
   network: OwnWalletNetwork,
   deps: { gasPrice: bigint | null | undefined; tokens: readonly IntentsToken[] },
 ): number | null {
-  const native = OWN_WALLET_TOKENS[network].find((t) => t.address === null)!;
-  // ETH is ETH: Ethereum's price stands in if this network's is missing.
-  const price = listedToken(network, native, deps.tokens)?.price ?? listedToken("eth", OWN_WALLET_TOKENS.eth.find((t) => t.address === null)!, deps.tokens)?.price;
+  // ETH is ETH: Ethereum's price stands in if this network's is missing. BNB has no stand-in.
+  const price = listedNative(network, deps.tokens)?.price ?? (NATIVE_SYMBOL[network] === "ETH" ? listedNative("eth", deps.tokens)?.price : undefined);
   if (!price || !Number.isFinite(price)) return null;
   const gasPrice = deps.gasPrice ?? FALLBACK_GAS_PRICE[network];
   return Number(formatEther(gasPrice * CONVERSION_GAS_UNITS[network])) * price;
@@ -84,7 +85,7 @@ export interface OwnWalletBalance {
 /** Per network, the ERC-20s whose transfers /api/aa/rpc sponsors (see `ruma_getSponsoredTokens`). */
 export type Sponsorship = Record<OwnWalletNetwork, readonly Address[]>;
 
-/** ETH and Pimlico's gas tokens pay their own gas; any other ERC-20 only if it is sponsored there. */
+/** The native coin and Pimlico's gas tokens pay their own gas; any other ERC-20 only if it is sponsored there. */
 export function canPayGas(network: OwnWalletNetwork, token: OwnWalletToken, sponsorship: Sponsorship): boolean {
   if (token.address === null || token.gasToken) return true;
   return sponsorship[network].some((a) => a.toLowerCase() === token.address!.toLowerCase());
@@ -179,12 +180,14 @@ export async function readOwnWalletBalances(
   return out;
 }
 
+/** The native coin carries no ERC-20 contract in Aurora's list. */
+function listedNative(network: OwnWalletNetwork, tokens: readonly IntentsToken[]): IntentsToken | undefined {
+  return tokens.find((t) => t.blockchain === network && t.symbol === NATIVE_SYMBOL[network] && !t.contractAddress?.startsWith("0x"));
+}
+
 /** The Aurora entry for a supported token, matched the same way everywhere. */
 export function listedToken(network: OwnWalletNetwork, token: OwnWalletToken, tokens: readonly IntentsToken[]): IntentsToken | undefined {
-  if (token.address === null) {
-    // Native ETH carries no ERC-20 contract in Aurora's list.
-    return tokens.find((t) => t.blockchain === network && t.symbol === "ETH" && !t.contractAddress?.startsWith("0x"));
-  }
+  if (token.address === null) return listedNative(network, tokens);
   const contract = token.address.toLowerCase();
   return tokens.find((t) => t.blockchain === network && t.contractAddress?.toLowerCase() === contract);
 }

@@ -17,14 +17,17 @@ import { FLAGS } from "@/lib/flags";
 import { describeCauses } from "@/lib/gas/gas-error";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { requestWithdrawEstimate } from "@/lib/intents/api";
-import { findNetwork } from "@/lib/intents/networks";
-import { canPayGas, canReturnBelowMin, classifyOwnBalance, formatTokenAmount, isBelowMin, spendableAmount, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
+import { isNoLiquidity } from "@/lib/intents/error-text";
+import { findNetwork, type IntentsToken } from "@/lib/intents/networks";
+import { canPayGas, canReturnBelowMin, classifyOwnBalance, formatTokenAmount, isBelowMin, spendableAmount, type GasPrices, type OwnWalletBalance } from "@/lib/intents/own-wallet/balances";
 import { ownWalletToken, type OwnWalletNetwork, type OwnWalletToken } from "@/lib/intents/own-wallet/config";
 import { activeConversionFor } from "@/lib/intents/own-wallet/conversions";
 import { convertButtonKey, sentOnce } from "@/lib/intents/own-wallet/convert-progress";
 import type { ConversionProgress } from "@/lib/intents/own-wallet/execute";
 import { buildConversionQuoteRequest } from "@/lib/intents/own-wallet/quote";
 import { paysOwnGas, receiveLabelKey } from "@/lib/intents/own-wallet/gas-hold-back";
+import { formatMinimum } from "@/lib/intents/own-wallet/convert-minimum";
+import { useConvertMinimums } from "@/lib/intents/own-wallet/use-convert-minimums";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
 import { ConversionPriceRefused, type ShownEstimate } from "@/lib/intents/own-wallet/run-conversion";
 import {
@@ -36,6 +39,9 @@ import {
   useOwnWalletErrorText,
   useSponsorship,
 } from "@/lib/intents/own-wallet/use-conversion";
+
+/** Liquidity comes and goes: how often to ask again while there is none. */
+const LIQUIDITY_RETRY_MS = 30_000;
 
 export default function OwnBalancePage() {
   if (!FLAGS.ownWalletDeposits) notFound();
@@ -58,7 +64,7 @@ function OwnBalance({ network, token }: { network: OwnWalletNetwork; token: OwnW
   const balance = balances?.find((b) => b.network === network && b.token.symbol === token.symbol) ?? null;
   const status = balance && tokens && sponsorship ? classifyOwnBalance(balance, tokens, sponsorship, gasPrices) : null;
 
-  if (status?.kind === "convertible" && balance && owner) return <Convert balance={balance} convertible={status} owner={owner} />;
+  if (status?.kind === "convertible" && balance && owner && tokens) return <Convert balance={balance} convertible={status} owner={owner} tokens={tokens} gasPrices={gasPrices} />;
   if (status?.kind === "review" && balance && sponsorship) return <Review balance={balance} canSend={canPayGas(balance.network, balance.token, sponsorship)} />;
   if (status && isBelowMin(status) && balance) return <Review balance={balance} canSend={canReturnBelowMin(status)} belowMin={{ minUsd: status.minUsd }} />;
 
@@ -76,7 +82,19 @@ function OwnBalance({ network, token }: { network: OwnWalletNetwork; token: OwnW
   );
 }
 
-function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; convertible: { assetId: string; priceUsd: number }; owner: Address }) {
+function Convert({
+  balance,
+  convertible,
+  owner,
+  tokens,
+  gasPrices,
+}: {
+  balance: OwnWalletBalance;
+  convertible: { assetId: string; priceUsd: number };
+  owner: Address;
+  tokens: readonly IntentsToken[];
+  gasPrices: GasPrices;
+}) {
   const router = useRouter();
   const { t, language } = useI18n();
   const { getAccessToken } = usePrivy();
@@ -89,7 +107,7 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
 
   const { assetId } = convertible;
   // What the user reads; the live quote must still hold it.
-  const [estimate, setEstimate] = useState<ShownEstimate & { formatted: string } | null | "failed">(null);
+  const [estimate, setEstimate] = useState<ShownEstimate & { formatted: string } | null | "failed" | "noLiquidity">(null);
   const [estimateNonce, setEstimateNonce] = useState(0);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<ConversionProgress["step"] | null>(null);
@@ -114,10 +132,19 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
       .catch((err) => {
         if (controller.signal.aborted) return;
         console.error("Failed to estimate the conversion", err);
-        setEstimate("failed");
+        setEstimate(isNoLiquidity(err) ? "noLiquidity" : "failed");
       });
     return () => controller.abort();
   }, [assetId, amount, owner, getAccessToken, estimateNonce]);
+
+  const noLiquidity = estimate === "noLiquidity";
+  // Asked only when it matters: this amount was refused.
+  const minimum = useConvertMinimums(balance.network, [balance.token], { owner, tokens, gasPrices, ready: noLiquidity })?.[0];
+  useEffect(() => {
+    if (!noLiquidity) return;
+    const timer = setTimeout(() => setEstimateNonce((n) => n + 1), LIQUIDITY_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [noLiquidity, estimateNonce]);
 
   const handleConvert = async () => {
     if (locked.current) return;
@@ -130,7 +157,7 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
       router.replace(trackPath(conversion));
     });
     try {
-      const conversion = await convert(balance, convertible, estimate && estimate !== "failed" ? estimate : undefined, (progress) => {
+      const conversion = await convert(balance, convertible, estimate && typeof estimate !== "string" ? estimate : undefined, (progress) => {
         setStep(progress.step);
         onSent(progress);
       });
@@ -140,7 +167,9 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
       const tracked = conversionToTrack(err, balance);
       if (tracked) return router.replace(trackPath(tracked));
       console.error(`Own-wallet conversion failed\n${describeCauses(err)}`, err);
-      setError(err ?? new Error("Unknown error"));
+      // Gone since the estimate: the screen says so, no need for an error too.
+      if (isNoLiquidity(err)) setEstimate("noLiquidity");
+      else setError(err ?? new Error("Unknown error"));
       // The price moved: show the new estimate before the user confirms again.
       if (err instanceof ConversionPriceRefused && err.reason === "moved") {
         setEstimate(null);
@@ -153,7 +182,7 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
   };
 
   const receive =
-    estimate === null ? t("intents.own.convert.estimating") : estimate === "failed" ? t("intents.own.convert.estimateFailed") : `${estimate.formatted} USDC`;
+    estimate === null ? t("intents.own.convert.estimating") : estimate === "failed" ? t("intents.own.convert.estimateFailed") : estimate === "noLiquidity" ? t("intents.own.convert.unavailable") : `${estimate.formatted} USDC`;
 
   return (
     <Screen
@@ -161,7 +190,7 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
       backLabel={t("common.back")}
       footer={
         <>
-          <Button variant="black" onClick={handleConvert} disabled={busy || estimate === null}>
+          <Button variant="black" onClick={handleConvert} disabled={busy || estimate === null || noLiquidity}>
             {busy ? t(convertButtonKey(step)) : t("intents.own.convert.confirm")}
           </Button>
           <Button variant="secondary" className="mt-3" onClick={() => router.replace("/home")} disabled={busy}>
@@ -185,12 +214,19 @@ function Convert({ balance, convertible, owner }: { balance: OwnWalletBalance; c
       <Card className="mt-6 px-5 py-3">
         <DetailRow label={t("intents.own.convert.have")} value={t("intents.own.amountOn", params)} />
         <DetailRow label={t(receiveLabelKey(balance.token))} value={receive} emphasis />
+        {noLiquidity && minimum && <DetailRow label={t("intents.own.minimum.label")} value={formatMinimum(minimum.amount, minimum.symbol, language)} />}
       </Card>
 
-      <p style={typography.body5} className="mt-3 text-text-secondary">
-        {paysOwnGas(balance.token) && `${t("intents.own.gasNote", params)} `}
-        {t("intents.own.convert.later")}
-      </p>
+      {noLiquidity ? (
+        <Callout tone="warning" className="mt-4">
+          {t("intents.own.convert.noLiquidity", params)}
+        </Callout>
+      ) : (
+        <p style={typography.body5} className="mt-3 text-text-secondary">
+          {paysOwnGas(balance.token) && `${t("intents.own.gasNote", params)} `}
+          {t("intents.own.convert.later")}
+        </p>
+      )}
     </Screen>
   );
 }

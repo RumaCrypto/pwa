@@ -55,8 +55,8 @@ describe("paused deposit networks", () => {
     expect(acceptsDeposits("btc", false)).toBe(false);
   });
 
-  it("also lists Arbitrum and Optimism for own-wallet deposits", () => {
-    expect(depositNetworks(true).map((n) => n.id)).toEqual(["eth", "arb", "op", "tron", "near"]);
+  it("also lists Arbitrum, Optimism and BNB Smart Chain for own-wallet deposits", () => {
+    expect(depositNetworks(true).map((n) => n.id)).toEqual(["eth", "arb", "op", "bsc", "tron", "near"]);
     expect(acceptsDeposits("arb", true)).toBe(true);
     expect(acceptsDeposits("op", true)).toBe(true);
     expect(acceptsDeposits("btc", true)).toBe(false);
@@ -97,9 +97,10 @@ describe("BNB Smart Chain", () => {
   const USDC = "nep141:bnb-0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d.omdep.near";
   const USDT = "nep141:bnb-0x55d398326f99059ff775485246999027b3197955.omdep.near";
 
-  it("takes no deposits for now, with or without the own wallet", () => {
+  it("takes deposits to the own wallet only, never to a one-time address", () => {
+    expect(acceptsDeposits("bsc", true)).toBe(true);
+    expect(acceptsDeposits("bsc", false)).toBe(false);
     for (const ownWallet of [true, false]) {
-      expect(acceptsDeposits("bsc", ownWallet)).toBe(false);
       for (const id of [USDC, USDT, "nep141:bnb.omdep.near"]) expect(isOpenDepositAsset(TOKENS, id, ownWallet)).toBe(false);
     }
   });

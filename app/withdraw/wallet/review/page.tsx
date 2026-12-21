@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { DetailRow } from "@/components/ui/detail-row";
 import { NetworkLogo } from "@/components/ui/network-logos";
-import { AddressChunks } from "@/components/cashflow/address-chunks";
+import { AddressText } from "@/components/cashflow/address-text";
 import { typography } from "@/constants/typography";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 
@@ -321,7 +321,7 @@ function WithdrawReview() {
         <p style={typography.body3} className="mb-2 text-text-tertiary">
           {t("withdrawFlow.review.address")}
         </p>
-        <AddressChunks address={draft.recipient} />
+        <AddressText address={draft.recipient} />
       </Card>
 
       <Callout className="mt-4">{t("withdrawFlow.review.warning")}</Callout>

@@ -12,15 +12,16 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Badge } from "@/components/ui/badge";
 import { QrCode } from "@/components/ui/qr-code";
-import { AddressChunks } from "@/components/cashflow/address-chunks";
+import { AddressText } from "@/components/cashflow/address-text";
 import { useBelowMinText } from "@/components/cashflow/own-wallet-below-min";
 import { typography } from "@/constants/typography";
 
 import { describeCauses } from "@/lib/gas/gas-error";
-import { CopyAddressButton } from "@/components/cashflow/copy-address-button";
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { LOCALES } from "@/lib/i18n/languages";
 import type { Network } from "@/lib/intents/networks";
 import {
+  canPayGas,
   canReturnBelowMin,
   classifyOwnBalance,
   formatTokenAmount,
@@ -34,6 +35,8 @@ import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
 import { arrivals, claimAutoAttempt } from "@/lib/intents/own-wallet/run-conversion";
 import { gasShortfall } from "@/lib/intents/own-wallet/gas-hold-back";
 import { isLeftover } from "@/lib/intents/own-wallet/conversions";
+import { formatMinimum } from "@/lib/intents/own-wallet/convert-minimum";
+import { useConvertMinimums } from "@/lib/intents/own-wallet/use-convert-minimums";
 import { useOwnWalletBalances } from "@/lib/intents/own-wallet/use-own-wallet-balances";
 import {
   conversionToTrack,
@@ -46,7 +49,7 @@ import {
 } from "@/lib/intents/own-wallet/use-conversion";
 
 /**
- * "Tu dirección" on Ethereum, Arbitrum and Optimism: the user's own wallet, the
+ * "Tu dirección" on Ethereum, Arbitrum, Optimism and BNB Smart Chain: the user's own wallet, the
  * same as on Base. Watches it while open; a deposit that arrives opens
  * "Convertir" (manual), starts the conversion (auto) or opens "Por revisar"
  * or "Monto bajo el mínimo".
@@ -143,6 +146,9 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
   const classifyHere = (b: OwnWalletBalance) => classifyOwnBalance(b, tokens!, sponsorship!, gasPrices);
   const ours = (b: OwnWalletBalance) => isLeftover(localStorage, owner!, b);
   const canClassify = initial && tokens && sponsorship && owner;
+  // Never invites a token whose gas nobody pays: it would arrive only to stay "Por revisar".
+  const accepted = OWN_WALLET_TOKENS[network.id].filter((token) => canPayGas(network.id, token, sponsorship ?? { eth: [], arb: [], op: [], bsc: [] }));
+  const minimums = useConvertMinimums(network.id, accepted, { owner, tokens, gasPrices, ready: balances !== null && sponsorship !== null });
   // An arrival wins over both.
   const held = !small && canClassify ? heldConvertible(initial, network.id, classifyHere, ours) : null;
   // Only what arrives during the visit is announced; what was already there shows on home.
@@ -233,24 +239,32 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
             <QrCode value={owner} size={180} label={t("intents.own.address.label", params)} />
           </div>
 
-          <Card className="mt-4 px-5 py-5">
+          <Card className="mt-4 px-5 py-5 text-center">
             <p style={typography.body3} className="mb-2 text-text-tertiary">
               {t("intents.own.address.label", params)}
             </p>
-            <div className="flex items-center justify-between gap-2">
-              <AddressChunks address={owner} />
-              <CopyAddressButton address={owner} />
-            </div>
+            <AddressText address={owner} onCopy={copy} />
           </Card>
 
           <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
             <span style={typography.body4} className="mr-1 text-text-secondary">
               {t("intents.own.address.canSend")}
             </span>
-            {OWN_WALLET_TOKENS[network.id].map((token) => (
+            {accepted.map((token) => (
               <Badge key={token.symbol}>{token.symbol}</Badge>
             ))}
           </div>
+
+          {(minimums === null ? !tokensFailed : minimums.length > 0) && (
+            <p style={typography.body5} className="mt-2 text-center text-text-tertiary">
+              {t("intents.own.minimum.list", {
+                minimums:
+                  minimums === null
+                    ? t("intents.own.convert.estimating")
+                    : new Intl.ListFormat(LOCALES[language], { type: "disjunction" }).format(minimums.map((m) => formatMinimum(m.amount, m.symbol, language))),
+              })}
+            </p>
+          )}
 
           <Callout tone="warning" className="mt-4">
             {t("intents.own.address.warning")}

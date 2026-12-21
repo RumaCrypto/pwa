@@ -17,7 +17,7 @@ import { WithdrawError } from "../withdraw-errors";
 import { formatTokenAmount, type OwnWalletBalance, type Sponsorship } from "./balances";
 import { cachedSponsorship, loadSponsorship } from "./sponsorship";
 import { gasShortfall, paysOwnGas } from "./gas-hold-back";
-import { ownWalletChain, type OwnWalletNetwork, type OwnWalletToken } from "./config";
+import { NATIVE_SYMBOL, ownWalletChain, type OwnWalletNetwork, type OwnWalletToken } from "./config";
 import { activeConversionFor, applyStatus, getConversion, isConversionSettled, listConversions, needsRefresh, updateConversion, type OwnWalletConversion } from "./conversions";
 import type { ConversionProgress } from "./execute";
 import { oneAtATime, ownWalletErrorKey, runConversion, startOnce, type ShownEstimate } from "./run-conversion";
@@ -227,7 +227,7 @@ export function useOwnWalletErrorText(): (
   const { t, language } = useI18n();
   return useCallback(
     (err: unknown, network: OwnWalletNetwork, token: OwnWalletToken, fallback: TranslationKey = "intents.errors.generic") => {
-      const params = { network: findNetwork(network).name, symbol: token.symbol };
+      const params = { network: findNetwork(network).name, symbol: token.symbol, native: NATIVE_SYMBOL[network] };
       if (err instanceof WithdrawError && err.code === "unconfirmed") return t("intents.own.track.unconfirmed");
       const short = gasShortfall(err);
       if (short !== null) return t("intents.own.errors.notEnoughGas", { ...params, amount: formatTokenAmount(short, token.decimals, language) });

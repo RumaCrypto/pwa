@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createWalletClient, custom, erc20Abi } from "viem";
-import { arbitrum, base, mainnet, optimism } from "viem/chains";
+import { arbitrum, base, mainnet, optimism, bsc } from "viem/chains";
 import { failedBeforeBroadcast } from "@/lib/intents/withdraw-execution";
 import { privyChains, providerOnChain } from "./chain";
 
@@ -70,6 +70,6 @@ describe("providerOnChain", () => {
 describe("privyChains", () => {
   it("adds the own-wallet chains after Base only when that feature is on", () => {
     expect(privyChains(base, false)).toEqual([base]);
-    expect(privyChains(base, true).map((c) => c.id)).toEqual([base.id, mainnet.id, arbitrum.id, optimism.id]);
+    expect(privyChains(base, true).map((c) => c.id)).toEqual([base.id, mainnet.id, arbitrum.id, optimism.id, bsc.id]);
   });
 });

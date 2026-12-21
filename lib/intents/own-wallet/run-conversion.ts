@@ -38,12 +38,15 @@ export function conversionFloor(amountIn: bigint, token: OwnWalletToken, priceUs
   return (value * (10_000n - BigInt(WITHDRAW_SLIPPAGE_BPS) - CONVERSION_FEE_MARGIN_BPS)) / 10_000n;
 }
 
+/** A stablecoin amount in USDC's 6 decimals (18 on BNB Smart Chain). */
+const inUsdcUnits = (amount: bigint, token: OwnWalletToken) => (amount * 10n ** 6n) / 10n ** BigInt(token.decimals);
+
 /**
  * Why a quote must not be signed, or null. Against `shown`, what Aurora keeps
  * (amount in less the minimum out) may not exceed what the user saw it keep,
  * plus QUOTE_DRIFT_BPS of the amount. Its fee is mostly fixed, so a gas
  * hold-back that lowers the amount must not scale the shown minimum down.
- * That needs one unit for both sides: ETH (wei vs USDC) is scaled instead.
+ * Both sides are compared in USDC's unit; ETH, not worth $1, is scaled instead.
  */
 export function quoteRefusal(quote: WithdrawQuote, token: OwnWalletToken, priceUsd: number, shown?: ShownEstimate): "floor" | "moved" | null {
   const amountIn = BigInt(quote.amountIn);
@@ -55,10 +58,12 @@ export function quoteRefusal(quote: WithdrawQuote, token: OwnWalletToken, priceU
       const minAmountOut = (BigInt(shown.estimate.minAmountOut) * amountIn) / shown.amount;
       if (!quoteStillHolds({ ...quote, minAmountOut: minAmountOut.toString() }, quote)) return "moved";
     } else {
-      const shownKept = shown.amount - BigInt(shown.estimate.minAmountOut);
+      const sent = inUsdcUnits(amountIn, token);
+      const shownSent = inUsdcUnits(shown.amount, token);
+      const shownKept = shownSent - BigInt(shown.estimate.minAmountOut);
       // More than shown (more arrived) may keep proportionally more: slippage scales with the amount.
-      const allowed = (amountIn > shown.amount ? (shownKept * amountIn) / shown.amount : shownKept) + (amountIn * QUOTE_DRIFT_BPS) / 10_000n;
-      if (amountIn - BigInt(quote.minAmountOut) > allowed) return "moved";
+      const allowed = (sent > shownSent && shownSent > 0n ? (shownKept * sent) / shownSent : shownKept) + (sent * QUOTE_DRIFT_BPS) / 10_000n;
+      if (sent - BigInt(quote.minAmountOut) > allowed) return "moved";
     }
   }
   return null;
