@@ -19,11 +19,11 @@ async function readSponsoredTokens(network: OwnWalletNetwork, accessToken: strin
 }
 
 async function readSponsorship(accessToken: string | null, fetchImpl: typeof fetch): Promise<{ sponsorship: Sponsorship; complete: boolean }> {
-  const [arb, op] = await Promise.all([readSponsoredTokens("arb", accessToken, fetchImpl), readSponsoredTokens("op", accessToken, fetchImpl)]);
-  return { sponsorship: { eth: [], arb: arb ?? [], op: op ?? [] }, complete: arb !== null && op !== null };
+  const [arb, op, bsc] = await Promise.all((["arb", "op", "bsc"] as const).map((network) => readSponsoredTokens(network, accessToken, fetchImpl)));
+  return { sponsorship: { eth: [], arb: arb ?? [], op: op ?? [], bsc: bsc ?? [] }, complete: arb !== null && op !== null && bsc !== null };
 }
 
-/** Arbitrum and Optimism; a failure leaves that network's other tokens "review", never a dead-end "Convertir". Ethereum is never sponsored. */
+/** Every network but Ethereum, which is never sponsored; a failure leaves that network's other tokens "review", never a dead-end "Convertir". */
 export async function fetchSponsorship(accessToken: string | null, fetchImpl: typeof fetch = fetch): Promise<Sponsorship> {
   return (await readSponsorship(accessToken, fetchImpl)).sponsorship;
 }

@@ -1107,7 +1107,7 @@
   "intents.own.history.toReview": "Para revisar",
   "intents.own.history.done": "Pronto",
   "intents.own.history.notCompleted": "Não concluído",
-  "intents.own.errors.gas": "Sua wallet não tem ETH na {network} para pagar o custo de rede, então nada foi enviado.",
+  "intents.own.errors.gas": "Sua wallet não tem {native} na {network} para pagar o custo de rede, então nada foi enviado.",
   "intents.own.errors.balance": "Seu saldo mudou, então nada foi enviado. Tente novamente.",
   "intents.own.errors.reverted": "A rede rejeitou a transferência, então seus fundos continuam na sua wallet. Tente novamente em instantes.",
   "intents.own.errors.notEnoughGas": "Você não tem {symbol} suficiente na {network} para o custo de rede. Deixe pelo menos {amount} {symbol}.",

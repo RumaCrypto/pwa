@@ -1,5 +1,5 @@
 import { toHex, type Chain, type EIP1193Provider } from "viem";
-import { mainnet, arbitrum, optimism } from "viem/chains";
+import { mainnet, arbitrum, optimism, bsc } from "viem/chains";
 
 /** A Privy wallet, as far as its provider goes. */
 export type ProviderSource = { getEthereumProvider(): Promise<unknown> };
@@ -22,5 +22,5 @@ export async function providerOnChain(wallet: ProviderSource, chainId: number): 
 
 /** Privy's supportedChains: its provider refuses any other chain. Base first, as the default. */
 export function privyChains(base: Chain, ownWalletDeposits: boolean): [Chain, ...Chain[]] {
-  return ownWalletDeposits ? [base, mainnet, arbitrum, optimism] : [base];
+  return ownWalletDeposits ? [base, mainnet, arbitrum, optimism, bsc] : [base];
 }

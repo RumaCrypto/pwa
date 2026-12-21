@@ -251,7 +251,7 @@ function contextToken(context: unknown): unknown {
 }
 
 /**
- * Ethereum, Arbitrum and Optimism: gas is paid in the token being sent, or
+ * Own-wallet networks: gas is paid in the token being sent, or
  * sponsored (never on Ethereum) for a single transfer of a token Pimlico cannot charge in. Free operations are
  * Base's alone: their counter is never read or written here.
  */

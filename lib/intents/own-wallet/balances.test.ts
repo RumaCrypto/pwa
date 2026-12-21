@@ -75,14 +75,14 @@ const aurora: IntentsToken[] = [
 ];
 const bal = (network: OwnWalletNetwork, symbol: string, amount: bigint): OwnWalletBalance => ({ network, token: tok(network, symbol), amount });
 
-const NONE: Sponsorship = { eth: [], arb: [], op: [] };
+const NONE: Sponsorship = { eth: [], arb: [], op: [], bsc: [] };
 
 describe("classifyBalance", () => {
   const reserve = parseEther("0.0005");
   // $0.01 per conversion: minimum $0.10.
   const G = 0.01;
   const opUsdt0 = [...aurora, listed("op", "USDT0", "usdt0-op", tok("op", "USDT0").address)];
-  const sponsored: Sponsorship = { eth: [], arb: [], op: [tok("op", "USDT0").address!.toLowerCase() as Address] };
+  const sponsored: Sponsorship = { eth: [], arb: [], op: [tok("op", "USDT0").address!.toLowerCase() as Address], bsc: [] };
   it("is convertible for a token Pimlico can't charge in only where its transfer is sponsored", () => {
     expect(classifyBalance(bal("op", "USDT0", 5_000_000n), opUsdt0, reserve, sponsored, G)).toEqual({ kind: "convertible", assetId: "usdt0-op", priceUsd: 1 });
     expect(classifyBalance(bal("op", "USDT0", 5_000_000n), opUsdt0, reserve, NONE, G)).toEqual({ kind: "review" });
@@ -188,8 +188,8 @@ describe("estimateConversionGasUsd", () => {
 describe("readGasPrices", () => {
   it("keeps the last good price for a failed read, and null when there never was one", async () => {
     const read = async (network: OwnWalletNetwork) => (network === "arb" ? Promise.reject(new Error("down")) : 7n);
-    expect(await readGasPrices(read, { arb: 3n })).toEqual({ eth: 7n, arb: 3n, op: 7n });
-    expect(await readGasPrices(read, {})).toEqual({ eth: 7n, arb: null, op: 7n });
+    expect(await readGasPrices(read, { arb: 3n })).toEqual({ eth: 7n, arb: 3n, op: 7n, bsc: 7n });
+    expect(await readGasPrices(read, {})).toEqual({ eth: 7n, arb: null, op: 7n, bsc: 7n });
   });
 });
 
@@ -293,8 +293,8 @@ describe("canPayGas", () => {
     expect(canPayGas("op", tok("op", "ETH"), NONE)).toBe(true);
     expect(canPayGas("op", tok("op", "USDT"), NONE)).toBe(true);
     expect(canPayGas("op", usdt0, NONE)).toBe(false);
-    expect(canPayGas("op", usdt0, { eth: [], arb: [usdt0.address!], op: [] })).toBe(false);
-    expect(canPayGas("op", usdt0, { eth: [], arb: [], op: [usdt0.address!] })).toBe(true);
+    expect(canPayGas("op", usdt0, { eth: [], arb: [usdt0.address!], op: [], bsc: [] })).toBe(false);
+    expect(canPayGas("op", usdt0, { eth: [], arb: [], op: [usdt0.address!], bsc: [] })).toBe(true);
   });
 });
 
@@ -325,5 +325,38 @@ describe("formatTokenAmount", () => {
     expect(formatMinUsd(0.5, "es")).toBe("0,50");
     expect(formatMinUsd(0.091, "en")).toBe("0.10");
     expect(formatMinUsd(20, "pt")).toBe("20,00");
+  });
+});
+
+describe("BNB Smart Chain", () => {
+  const usdt = tok("bsc", "USDT");
+  const usdc = tok("bsc", "USDC");
+  const bnb = listed("bsc", "BNB", "bnb", null, 450);
+  const list = [listed("bsc", "USDT", "usdt-bsc", usdt.address!.toLowerCase()), listed("bsc", "USDC", "usdc-bsc", usdc.address!.toLowerCase()), bnb];
+  const unsponsored: Sponsorship = { eth: [], arb: [], op: [], bsc: [] };
+
+  it("prices gas in BNB, never at ETH's price", () => {
+    const eth = listed("eth", "ETH", "eth-eth", null, 3000);
+    expect(estimateConversionGasUsd("bsc", { gasPrice: 100_000_000n, tokens: [bnb, eth] })).toBeCloseTo((Number(CONVERSION_GAS_UNITS.bsc) / 1e10) * 450);
+    expect(estimateConversionGasUsd("bsc", { gasPrice: 100_000_000n, tokens: [eth] })).toBeNull();
+  });
+
+  it("reads 18 decimals: 1 USDT converts, a millionth of one does not", () => {
+    expect(classifyOwnBalance(bal("bsc", "USDT", 10n ** 18n), list, unsponsored, { bsc: 60_000_000n })).toMatchObject({ kind: "convertible", assetId: "usdt-bsc" });
+    expect(classifyOwnBalance(bal("bsc", "USDT", 10n ** 12n), list, unsponsored, { bsc: 60_000_000n })).toMatchObject({ kind: "below_min" });
+  });
+
+  it("converts BNB at its own price, keeping its gas back", () => {
+    const gas = { bsc: 60_000_000n };
+    const b = bal("bsc", "BNB", parseEther("0.01"));
+    expect(classifyOwnBalance(b, list, unsponsored, gas)).toEqual({ kind: "convertible", assetId: "bnb", priceUsd: 450 });
+    expect(spendableAmount(b)).toBe(parseEther("0.0098"));
+    expect(classifyOwnBalance(bal("bsc", "BNB", parseEther("0.0002")), list, unsponsored, gas)).toMatchObject({ kind: "dust" });
+  });
+
+  it("offers USDC only when its gas is sponsored", () => {
+    const b = bal("bsc", "USDC", 5n * 10n ** 18n);
+    expect(classifyOwnBalance(b, list, unsponsored, { bsc: 60_000_000n })).toEqual({ kind: "review" });
+    expect(classifyOwnBalance(b, list, { ...unsponsored, bsc: [usdc.address!] }, { bsc: 60_000_000n })).toMatchObject({ kind: "convertible" });
   });
 });

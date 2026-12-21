@@ -7,16 +7,17 @@ import { FLAGS } from "@/lib/flags";
 import { serializableOwner } from "@/lib/gas/pimlico/owner";
 import { isShortOfGas, type RpcTransaction } from "@/lib/gas/client";
 import { createPimlicoSender, toAaCall, type GasCharge, type PimlicoOwner, type SendStage } from "@/lib/gas/pimlico/sender";
+import { chargeInUsdcUnits } from "@/lib/gas/operating-costs";
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
 import { OWN_WALLET_TOKENS, ownWalletChain, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { ownWalletClient } from "@/lib/viem";
 import { providerOnChain } from "@/lib/wallet/chain";
 
 /**
- * A signer for the user's Privy wallet on Ethereum, Arbitrum or Optimism. A token send
- * the wallet cannot pay ETH gas for goes through Pimlico, paying in `gasToken`
+ * A signer for the user's Privy wallet on an own-wallet network. A token send
+ * the wallet cannot pay native gas for goes through Pimlico, paying in `gasToken`
  * (the token being sent); `gasToken: null` (ETH) uses the wallet as it is.
- * `gasCharges()` lists what Pimlico charged (in the gas token); ETH sends add none.
+ * `gasCharges()` lists what Pimlico charged (in USDC's 6 decimals); ETH sends add none.
  * `setStageListener` hears the stages of the next Pimlico send. `priceGas` says what
  * a send would cost in the gas token without sending it: 0 when the wallet pays in ETH.
  */
@@ -43,7 +44,8 @@ export function useOwnWalletClient() {
       // Not wallet.switchChain: Privy's leaves this wallet's provider on Base (see providerOnChain).
       const provider = await providerOnChain(wallet, chain.id);
       const charges: GasCharge[] = [];
-      const onCharge = (charge: GasCharge) => charges.push(charge);
+      const gasTokenEntry = OWN_WALLET_TOKENS[network].find((t) => gasToken !== null && t.address?.toLowerCase() === gasToken.toLowerCase());
+      const onCharge = (charge: GasCharge) => charges.push(gasTokenEntry ? chargeInUsdcUnits(charge, gasTokenEntry.decimals) : charge);
       let stageListener: ((stage: SendStage) => void) | undefined;
 
       const sender =
@@ -54,7 +56,7 @@ export function useOwnWalletClient() {
               client: ownWalletClient(network),
               chain,
               gasToken,
-              resetApproval: OWN_WALLET_TOKENS[network].some((t) => t.resetsApproval && t.address?.toLowerCase() === gasToken.toLowerCase()),
+              resetApproval: gasTokenEntry?.resetsApproval ?? false,
               rpcUrl: `${window.location.origin}/api/aa/rpc?network=${network}`,
               getToken: getAccessToken,
               signAuthorization: (input) => signAuthorization(input, { address }),

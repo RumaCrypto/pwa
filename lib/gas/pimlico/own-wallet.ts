@@ -3,7 +3,7 @@ import { MIN_CONVERT_USD } from "@/lib/intents/own-wallet/balances";
 import { OWN_WALLET_TOKENS, isOwnWalletNetwork, ownWalletChain, type OwnWalletNetwork } from "@/lib/intents/own-wallet/config";
 import { GAS_CEILINGS, PIMLICO_PAYMASTER, callsOfUserOperation, type AaCall } from "./policy";
 
-/** What the proxy lets an own-wallet operation on Ethereum, Arbitrum or Optimism do. */
+/** What the proxy lets an own-wallet operation on Ethereum, Arbitrum, Optimism or BNB Smart Chain do. */
 export type OwnWalletGas = {
   chainId: number;
   /** Tokens Pimlico quotes: a transfer of one pays its gas in that token. */
@@ -18,6 +18,8 @@ export type OwnWalletGas = {
 
 /** 0.00005 ETH: a token transfer on Arbitrum or Optimism costs far less. */
 const SPONSORED_COST_CAP_WEI = 50_000_000_000_000n;
+/** 0.0003 BNB, about the same in USD. */
+const BSC_SPONSORED_COST_CAP_WEI = 300_000_000_000_000n;
 /** Erc20 mode only: the bundler folds the L1 data fee into preVerificationGas, and the user pays it. */
 export const OWN_WALLET_ERC20_CEILINGS = { preVerificationGas: 10_000_000n };
 /** Ethereum: Base's 1 gwei fee ceiling is under mainnet's busy hours; 100 gwei is a spike. */
@@ -30,7 +32,7 @@ export function ownWalletGas(network: OwnWalletNetwork): OwnWalletGas {
     gasTokens: erc20s.filter((token) => token.gasToken).map((token) => token.address!),
     // No sponsorship on Ethereum: an ERC-20 Pimlico cannot charge in stays "review".
     sponsoredTokens: network === "eth" ? [] : erc20s.filter((token) => !token.gasToken).map((token) => token.address!),
-    sponsoredCostCapWei: SPONSORED_COST_CAP_WEI,
+    sponsoredCostCapWei: network === "bsc" ? BSC_SPONSORED_COST_CAP_WEI : SPONSORED_COST_CAP_WEI,
     erc20Ceilings: network === "eth" ? ETH_ERC20_CEILINGS : OWN_WALLET_ERC20_CEILINGS,
   };
 }

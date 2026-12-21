@@ -1,13 +1,16 @@
 import type { Address, Chain } from "viem";
-import { arbitrum, mainnet, optimism } from "viem/chains";
+import { arbitrum, bsc, mainnet, optimism } from "viem/chains";
 
-export type OwnWalletNetwork = "eth" | "arb" | "op";
+export type OwnWalletNetwork = "eth" | "arb" | "op" | "bsc";
 
-export const OWN_WALLET_NETWORKS: readonly OwnWalletNetwork[] = ["eth", "arb", "op"];
+export const OWN_WALLET_NETWORKS: readonly OwnWalletNetwork[] = ["eth", "arb", "op", "bsc"];
 
 export function isOwnWalletNetwork(id: string): id is OwnWalletNetwork {
-  return id === "eth" || id === "arb" || id === "op";
+  return (OWN_WALLET_NETWORKS as readonly string[]).includes(id);
 }
+
+/** The coin gas is paid in. */
+export const NATIVE_SYMBOL: Record<OwnWalletNetwork, "ETH" | "BNB"> = { eth: "ETH", arb: "ETH", op: "ETH", bsc: "BNB" };
 
 export type ConvertMode = "auto" | "manual";
 
@@ -19,8 +22,8 @@ export function convertModeFrom(value: string | undefined): ConvertMode {
 export const CONVERT_MODE: ConvertMode = convertModeFrom(process.env.NEXT_PUBLIC_OWN_WALLET_CONVERT_MODE);
 
 export interface OwnWalletToken {
-  symbol: "USDC" | "USDT" | "USDT0" | "ETH";
-  /** null is native ETH. */
+  symbol: "USDC" | "USDT" | "USDT0" | "ETH" | "BNB";
+  /** null is the native coin (ETH, or BNB on BNB Smart Chain). */
   address: Address | null;
   decimals: number;
   /** Pimlico quotes this token, so it can pay its own gas. */
@@ -29,7 +32,7 @@ export interface OwnWalletToken {
   resetsApproval?: boolean;
 }
 
-// Checked against Aurora's token list and pimlico_getTokenQuotes (arb/op 2026-12-02, eth 2026-12-03).
+// Checked against Aurora's token list and pimlico_getTokenQuotes (arb/op 2026-12-02, eth 2026-12-03, bsc 2026-12-20).
 export const OWN_WALLET_TOKENS: Record<OwnWalletNetwork, readonly OwnWalletToken[]> = {
   // Aurora lists USDC, USDT and ETH; Pimlico quotes USDC and USDT. No USDT0 on Ethereum.
   eth: [
@@ -50,10 +53,18 @@ export const OWN_WALLET_TOKENS: Record<OwnWalletNetwork, readonly OwnWalletToken
     { symbol: "USDT0", address: "0x01bFF41798a0BcF287b996046Ca68b395DbC1071", decimals: 6, gasToken: false },
     { symbol: "ETH", address: null, decimals: 18, gasToken: false },
   ],
+  // 18 decimals, not 6. Pimlico has no quote for USDC here.
+  bsc: [
+    { symbol: "USDC", address: "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", decimals: 18, gasToken: false },
+    { symbol: "USDT", address: "0x55d398326f99059fF775485246999027B3197955", decimals: 18, gasToken: true },
+    { symbol: "BNB", address: null, decimals: 18, gasToken: false },
+  ],
 };
 
+const CHAINS: Record<OwnWalletNetwork, Chain> = { eth: mainnet, arb: arbitrum, op: optimism, bsc };
+
 export function ownWalletChain(network: OwnWalletNetwork): Chain {
-  return network === "eth" ? mainnet : network === "arb" ? arbitrum : optimism;
+  return CHAINS[network];
 }
 
 /** The network and token a route names, or null when it names none we watch. */

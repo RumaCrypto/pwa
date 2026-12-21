@@ -12,6 +12,10 @@ describe("intentsErrorText", () => {
     expect(intentsErrorText(tooLow("150000000000000000"), t, { symbol: "ETH", decimals: 18 })).toBe('intents.errors.minimum {"amount":"0.15","symbol":"ETH"}');
   });
 
+  it("rounds an 18-decimal minimum up to 6 decimals", () => {
+    expect(intentsErrorText(tooLow("100000000000000001"), t, { symbol: "USDT", decimals: 18 })).toBe('intents.errors.minimum {"amount":"0.100001","symbol":"USDT"}');
+  });
+
   it("gives no number when it cannot tell one", () => {
     expect(intentsErrorText(tooLow("150000"), t)).toBe("intents.errors.tooLow");
     expect(intentsErrorText(tooLow("1.5"), t, USDC)).toBe("intents.errors.tooLow");

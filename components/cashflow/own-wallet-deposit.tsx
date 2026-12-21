@@ -21,6 +21,7 @@ import { CopyAddressButton } from "@/components/cashflow/copy-address-button";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { Network } from "@/lib/intents/networks";
 import {
+  canPayGas,
   canReturnBelowMin,
   classifyOwnBalance,
   formatTokenAmount,
@@ -46,7 +47,7 @@ import {
 } from "@/lib/intents/own-wallet/use-conversion";
 
 /**
- * "Tu dirección" on Ethereum, Arbitrum and Optimism: the user's own wallet, the
+ * "Tu dirección" on Ethereum, Arbitrum, Optimism and BNB Smart Chain: the user's own wallet, the
  * same as on Base. Watches it while open; a deposit that arrives opens
  * "Convertir" (manual), starts the conversion (auto) or opens "Por revisar"
  * or "Monto bajo el mínimo".
@@ -143,6 +144,8 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
   const classifyHere = (b: OwnWalletBalance) => classifyOwnBalance(b, tokens!, sponsorship!, gasPrices);
   const ours = (b: OwnWalletBalance) => isLeftover(localStorage, owner!, b);
   const canClassify = initial && tokens && sponsorship && owner;
+  // Never invites a token whose gas nobody pays: it would arrive only to stay "Por revisar".
+  const accepted = OWN_WALLET_TOKENS[network.id].filter((token) => canPayGas(network.id, token, sponsorship ?? { eth: [], arb: [], op: [], bsc: [] }));
   // An arrival wins over both.
   const held = !small && canClassify ? heldConvertible(initial, network.id, classifyHere, ours) : null;
   // Only what arrives during the visit is announced; what was already there shows on home.
@@ -247,7 +250,7 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
             <span style={typography.body4} className="mr-1 text-text-secondary">
               {t("intents.own.address.canSend")}
             </span>
-            {OWN_WALLET_TOKENS[network.id].map((token) => (
+            {accepted.map((token) => (
               <Badge key={token.symbol}>{token.symbol}</Badge>
             ))}
           </div>

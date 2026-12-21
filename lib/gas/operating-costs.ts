@@ -29,6 +29,13 @@ export function mergeNetworkCost(a: NetworkCost | undefined, b: NetworkCost | un
   return INCLUDED;
 }
 
+/** An own-wallet charge in USDC's 6 decimals, rounded up: BNB Smart Chain's USDT has 18. */
+export function chargeInUsdcUnits(charge: GasCharge, decimals: number): GasCharge {
+  if (charge.kind !== "paid" || decimals <= USDC_DECIMALS) return charge;
+  const unit = 10n ** BigInt(decimals - USDC_DECIMALS);
+  return { kind: "paid", usdc: (charge.usdc + unit - 1n) / unit };
+}
+
 /** The network cost of an order from the gas charges of its transactions. */
 export function networkCostFrom(charges: GasCharge[]): NetworkCost {
   return charges.reduce<NetworkCost>((cost, charge) => mergeNetworkCost(cost, charge), INCLUDED);

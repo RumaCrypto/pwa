@@ -14,5 +14,8 @@ export function intentsErrorText(err: unknown, t: Translate, sent?: { symbol: st
   if (!TOO_LOW.test(message)) return t("intents.errors.refused");
   const minimum = MINIMUM.exec(message)?.[1];
   if (!minimum || !sent) return t("intents.errors.tooLow");
-  return t("intents.errors.minimum", { amount: formatUnits(BigInt(minimum), sent.decimals), symbol: sent.symbol });
+  // At most 6 decimals, rounded up so the amount shown is accepted.
+  const unit = 10n ** BigInt(Math.max(sent.decimals - 6, 0));
+  const rounded = ((BigInt(minimum) + unit - 1n) / unit) * unit;
+  return t("intents.errors.minimum", { amount: formatUnits(rounded, sent.decimals), symbol: sent.symbol });
 }

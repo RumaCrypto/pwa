@@ -1107,7 +1107,7 @@
   "intents.own.history.toReview": "To review",
   "intents.own.history.done": "Done",
   "intents.own.history.notCompleted": "Not completed",
-  "intents.own.errors.gas": "Your wallet has no ETH on {network} to pay the network cost, so nothing was sent.",
+  "intents.own.errors.gas": "Your wallet has no {native} on {network} to pay the network cost, so nothing was sent.",
   "intents.own.errors.balance": "Your balance changed, so nothing was sent. Try again.",
   "intents.own.errors.reverted": "The network rejected the transfer, so your funds are still in your wallet. Try again in a moment.",
   "intents.own.errors.notEnoughGas": "You don't have enough {symbol} on {network} for the network cost. Leave at least {amount} {symbol}.",

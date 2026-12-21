@@ -10,7 +10,7 @@ describe("fetchSponsorship", () => {
     const fetchImpl = vi.fn(async (url: string | URL | Request) =>
       answer({ jsonrpc: "2.0", id: 1, result: { tokens: String(url).includes("network=op") ? [OP_USDT0] : [] } }),
     );
-    expect(await fetchSponsorship("tok", fetchImpl as typeof fetch)).toEqual({ eth: [], arb: [], op: [OP_USDT0] });
+    expect(await fetchSponsorship("tok", fetchImpl as typeof fetch)).toEqual({ eth: [], arb: [], op: [OP_USDT0], bsc: [] });
     const [url, init] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
     expect(url).toBe("/api/aa/rpc?network=op");
     expect(JSON.parse(init.body as string)).toMatchObject({ method: "ruma_getSponsoredTokens" });
@@ -23,9 +23,9 @@ describe("fetchSponsorship", () => {
       if (String(url).includes("network=arb")) throw new Error("offline");
       return answer({ jsonrpc: "2.0", id: 1, result: { tokens: ["nope", 3] } });
     });
-    expect(await fetchSponsorship(null, failing as typeof fetch)).toEqual({ eth: [], arb: [], op: [] });
+    expect(await fetchSponsorship(null, failing as typeof fetch)).toEqual({ eth: [], arb: [], op: [], bsc: [] });
     const refused = vi.fn(async () => answer({ error: "Not found" }));
-    expect(await fetchSponsorship(null, refused as typeof fetch)).toEqual({ eth: [], arb: [], op: [] });
+    expect(await fetchSponsorship(null, refused as typeof fetch)).toEqual({ eth: [], arb: [], op: [], bsc: [] });
   });
 });
 
@@ -41,13 +41,13 @@ describe("loadSponsorship", () => {
     // The storm: every mount and every new getAccessToken identity asked again.
     const first = await Promise.all(Array.from({ length: 50 }, load));
     for (let i = 0; i < 200; i++) await load();
-    expect(fetchImpl).toHaveBeenCalledTimes(2); // arb and op, once
+    expect(fetchImpl).toHaveBeenCalledTimes(3); // arb, op and bsc, once
     expect(new Set(first).size).toBe(1);
-    expect(cachedSponsorship(now)).toEqual({ eth: [], arb: [OP_USDT0], op: [OP_USDT0] });
+    expect(cachedSponsorship(now)).toEqual({ eth: [], arb: [OP_USDT0], op: [OP_USDT0], bsc: [OP_USDT0] });
 
     now += SPONSORSHIP_TTL_MS;
     await load();
-    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(fetchImpl).toHaveBeenCalledTimes(6);
   });
 
   it("does not keep an answer that failed, so the next screen asks again", async () => {
@@ -56,10 +56,10 @@ describe("loadSponsorship", () => {
       throw new Error("offline");
     });
     const opts = { fetchImpl: failing as unknown as typeof fetch, now: () => 1_000 };
-    expect(await loadSponsorship(async () => null, opts)).toEqual({ eth: [], arb: [], op: [] });
+    expect(await loadSponsorship(async () => null, opts)).toEqual({ eth: [], arb: [], op: [], bsc: [] });
     expect(cachedSponsorship(1_000)).toBeNull();
     await loadSponsorship(async () => null, opts);
-    expect(failing).toHaveBeenCalledTimes(4);
+    expect(failing).toHaveBeenCalledTimes(6);
   });
 
   it("asks without a session when the token cannot be read", async () => {

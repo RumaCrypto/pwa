@@ -25,10 +25,10 @@ export const NETWORKS: readonly Network[] = [
   { id: "near", name: "NEAR", logo: "/networks/near.svg" },
 ];
 
-/** Networks the quote flow takes. Arbitrum, Optimism and Bitcoin are paused there: a USDT0 deposit on Optimism was lost as a wrong asset. BNB Smart Chain is withdrawals only for now. */
+/** Networks the quote flow takes. Arbitrum, Optimism and Bitcoin are paused there: a USDT0 deposit on Optimism was lost as a wrong asset. BNB Smart Chain is own-wallet only. */
 const QUOTE_DEPOSIT_NETWORKS: ReadonlySet<NetworkId> = new Set<NetworkId>(["eth", "tron", "near"]);
 
-/** With `ownWallet`, Ethereum, Arbitrum and Optimism are listed for the own-wallet flow only. */
+/** With `ownWallet`, Ethereum, Arbitrum, Optimism and BNB Smart Chain are listed for the own-wallet flow only. */
 export function depositNetworks(ownWallet: boolean = FLAGS.ownWalletDeposits): readonly Network[] {
   return NETWORKS.filter((network) => QUOTE_DEPOSIT_NETWORKS.has(network.id) || (ownWallet && isOwnWalletNetwork(network.id)));
 }

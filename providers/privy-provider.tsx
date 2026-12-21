@@ -24,7 +24,7 @@ export function PrivyProvider({ children }: { children: ReactNode }) {
       config={{
         loginMethods: ["email", "passkey"],
         defaultChain: DEFAULT_SETTLEMENT_NETWORK,
-        // Own-wallet sends need Privy's provider on Ethereum, Arbitrum and Optimism too.
+        // Own-wallet sends need Privy's provider on their own chains too.
         supportedChains: privyChains(DEFAULT_SETTLEMENT_NETWORK, FLAGS.ownWalletDeposits),
         embeddedWallets: {
           ethereum: {

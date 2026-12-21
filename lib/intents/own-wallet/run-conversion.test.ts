@@ -316,6 +316,17 @@ describe("conversion quote floor", () => {
     expect(quoteRefusal({ ...retry, amountIn: "200000", minAmountOut: "195300" }, ARB_USDC, 1, shown)).toBe("moved");
   });
 
+  it("compares an 18-decimal stablecoin with USDC in the same unit", () => {
+    const BSC_USDT = OWN_WALLET_TOKENS.bsc.find((t) => t.symbol === "USDT")!;
+    const amount = (5n * 10n ** 18n).toString();
+    const shown = { amount: 5n * 10n ** 18n, estimate: { minAmountOut: "4943000" } };
+    const quote = { ...quoteFor({ amount } as WithdrawQuoteRequest), minAmountOut: "4943000" };
+    expect(quoteRefusal(quote, BSC_USDT, 1, shown)).toBeNull();
+    // 0.1% of drift is 5000 units; one more is a move.
+    expect(quoteRefusal({ ...quote, minAmountOut: "4938000" }, BSC_USDT, 1, shown)).toBeNull();
+    expect(quoteRefusal({ ...quote, minAmountOut: "4937999" }, BSC_USDT, 1, shown)).toBe("moved");
+  });
+
   it("judges ETH by the shown minimum scaled to the amount, as wei and USDC units differ", () => {
     // 0.01 ETH at $3000: shown min 29.40; a live 28.50 is 3% worse, above the floor.
     const shown = { amount: 10n ** 16n, estimate: { minAmountOut: "29400000" } };

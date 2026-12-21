@@ -38,7 +38,7 @@ async function sponsoredToday(userId: string): Promise<boolean> {
  * Ruma's bundler and paymaster endpoint: the client's account-abstraction
  * calls come here, are checked (see handleAaRpc) and go on to Pimlico with
  * Ruma's API key and sponsorship policy, neither of which reaches the browser.
- * `?network=eth|arb|op` serves own-wallet sends on Ethereum, Arbitrum or Optimism.
+ * `?network=eth|arb|op|bsc` serves own-wallet sends on those networks.
  */
 export async function POST(request: NextRequest) {
   // With the feature off the route should not exist, not just be unlinked.
