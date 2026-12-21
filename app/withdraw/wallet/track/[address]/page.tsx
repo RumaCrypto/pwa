@@ -21,6 +21,7 @@ import { findNetwork } from "@/lib/intents/networks";
 import { shortAmount } from "@/lib/intents/quote";
 import { baseTxUrl, explorerTxUrl } from "@/lib/intents/explorers";
 import { getWithdrawal, updateWithdrawal, type IntentWithdrawal } from "@/lib/intents/withdrawals";
+import { withdrawalSteps } from "@/lib/intents/withdrawal-steps";
 import { useWithdrawalStatus } from "@/lib/intents/use-withdrawal-status";
 import { elapsedSince, estimateParts, formatElapsed } from "@/lib/intents/own-wallet/track-steps";
 import { useNow } from "@/hooks/use-now";
@@ -95,8 +96,8 @@ function Step({ state, label, hint }: { state: "done" | "active" | "todo"; label
   );
 }
 
-/** How long the conversion has taken, next to Aurora's estimate or, past it, a note that it is slow. */
-function ConversionTime({ withdrawal }: { withdrawal: IntentWithdrawal }) {
+/** How long the withdrawal has taken, next to Aurora's estimate or, past it, a note that it is slow. */
+function WithdrawalTime({ withdrawal }: { withdrawal: IntentWithdrawal }) {
   const { t } = useI18n();
   const { ms, slow } = elapsedSince(withdrawal, useNow(1000));
   const estimate = estimateParts(withdrawal.timeEstimateSec);
@@ -159,7 +160,8 @@ function WithdrawalProgress({ withdrawal, onHome, onAgain }: { withdrawal: Inten
   }
 
   const unconfirmed = phase === "awaiting_transfer";
-  const converting = phase === "awaiting_deposit" || phase === "incomplete" || phase === "processing";
+  const steps = withdrawalSteps(withdrawal);
+  const active = steps.find((step) => step.state === "active")!.key;
 
   return (
     <Screen
@@ -172,7 +174,7 @@ function WithdrawalProgress({ withdrawal, onHome, onAgain }: { withdrawal: Inten
       }
     >
       <StatusCard
-        label={unconfirmed ? t("withdrawFlow.track.unconfirmed") : t("withdrawFlow.track.converting", params)}
+        label={unconfirmed ? t("withdrawFlow.track.unconfirmed") : t(`withdrawFlow.track.${active}`, params)}
         caption={unconfirmed ? t("withdrawFlow.track.unconfirmedHint") : t("withdrawFlow.track.hint")}
       >
         <p style={typography.display4}>
@@ -181,13 +183,14 @@ function WithdrawalProgress({ withdrawal, onHome, onAgain }: { withdrawal: Inten
       </StatusCard>
 
       <Card className="mt-4 divide-y divide-border-light px-5">
-        <Step state={unconfirmed ? "active" : "done"} label={t("withdrawFlow.track.sent")} />
-        <Step
-          state={converting ? "active" : unconfirmed ? "todo" : "done"}
-          label={t("withdrawFlow.track.converting", params)}
-          hint={converting && <ConversionTime withdrawal={withdrawal} />}
-        />
-        <Step state="todo" label={t("withdrawFlow.track.delivered")} />
+        {steps.map(({ key, state }) => (
+          <Step
+            key={key}
+            state={state}
+            label={t(`withdrawFlow.track.${key}`, params)}
+            hint={state === "active" && !unconfirmed && <WithdrawalTime withdrawal={withdrawal} />}
+          />
+        ))}
       </Card>
 
       {withdrawal.transferTxHash && (
