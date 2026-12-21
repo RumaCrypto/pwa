@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialsFrom, truncateAddress, chunkAddress } from "./format";
+import { initialsFrom, truncateAddress, addressLines } from "./format";
 
 describe("initialsFrom", () => {
   it("gives one letter for a single-word name", () => {
@@ -33,8 +33,19 @@ describe("truncateAddress", () => {
   });
 });
 
-describe("chunkAddress", () => {
-  it("splits an address in groups of four for reading it whole", () => {
-    expect(chunkAddress("TR7NHqjeKQxGTCi8q8")).toEqual(["TR7N", "Hqje", "KQxG", "TCi8", "q8"]);
+describe("addressLines", () => {
+  it("splits an EVM address in two equal lines", () => {
+    expect(addressLines("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")).toEqual(["0x833589fCD6eDb6E08f4", "c7C32D4f71b54bdA02913"]);
+  });
+
+  it("splits a Tron address evenly and keeps a short name on one line", () => {
+    expect(addressLines("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t").map((l) => l.length)).toEqual([17, 17]);
+    expect(addressLines("alice.near")).toEqual(["alice.near"]);
+  });
+
+  it.each(["bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", "a".repeat(64), "a.near", ""])("loses nothing of %s and never passes 22 per line", (address) => {
+    const lines = addressLines(address);
+    expect(lines.join("")).toBe(address);
+    expect(lines.every((line) => line.length <= 22)).toBe(true);
   });
 });

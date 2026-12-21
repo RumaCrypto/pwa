@@ -12,12 +12,11 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Badge } from "@/components/ui/badge";
 import { QrCode } from "@/components/ui/qr-code";
-import { AddressChunks } from "@/components/cashflow/address-chunks";
+import { AddressText } from "@/components/cashflow/address-text";
 import { useBelowMinText } from "@/components/cashflow/own-wallet-below-min";
 import { typography } from "@/constants/typography";
 
 import { describeCauses } from "@/lib/gas/gas-error";
-import { CopyAddressButton } from "@/components/cashflow/copy-address-button";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { Network } from "@/lib/intents/networks";
 import {
@@ -236,14 +235,11 @@ export function OwnWalletDeposit({ network }: { network: Network & { id: OwnWall
             <QrCode value={owner} size={180} label={t("intents.own.address.label", params)} />
           </div>
 
-          <Card className="mt-4 px-5 py-5">
+          <Card className="mt-4 px-5 py-5 text-center">
             <p style={typography.body3} className="mb-2 text-text-tertiary">
               {t("intents.own.address.label", params)}
             </p>
-            <div className="flex items-center justify-between gap-2">
-              <AddressChunks address={owner} />
-              <CopyAddressButton address={owner} />
-            </div>
+            <AddressText address={owner} onCopy={copy} />
           </Card>
 
           <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">

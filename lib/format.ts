@@ -2,11 +2,15 @@ export function truncateAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
-/** Address poisoning copies an address's first and last characters, so the review shows all of it, grouped for reading. */
-export function chunkAddress(address: string, size = 4): string[] {
-  const chunks: string[] = [];
-  for (let i = 0; i < address.length; i += size) chunks.push(address.slice(i, i + size));
-  return chunks;
+/** Longest line that fits a card on a 320px screen. */
+const LINE_MAX = 22;
+
+/** The whole address in lines of even length: address poisoning copies the ends, so none of it is hidden. */
+export function addressLines(address: string): string[] {
+  const perLine = Math.ceil(address.length / Math.ceil(address.length / LINE_MAX)) || 1;
+  const lines: string[] = [];
+  for (let i = 0; i < address.length; i += perLine) lines.push(address.slice(i, i + perLine));
+  return lines;
 }
 
 /**

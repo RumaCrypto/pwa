@@ -12,7 +12,7 @@ import { QrCode } from "@/components/ui/qr-code";
 import { DetailRow } from "@/components/ui/detail-row";
 import { typography } from "@/constants/typography";
 
-import { CopyAddressButton } from "@/components/cashflow/copy-address-button";
+import { AddressText } from "@/components/cashflow/address-text";
 import { useI18n } from "@/lib/i18n/i18n-context";
 
 export function ReceiveAddress() {
@@ -50,16 +50,11 @@ export function ReceiveAddress() {
             <QrCode value={address} label={t("cashflow.receive.address")} />
           </div>
 
-          <Card className="mt-4 px-5 py-5">
-            <p style={typography.body3} className="text-text-tertiary">
+          <Card className="mt-4 px-5 py-5 text-center">
+            <p style={typography.body3} className="mb-2 text-text-tertiary">
               {t("cashflow.receive.address")}
             </p>
-            <div className="flex items-center justify-between gap-2 mt-2">
-              <p style={typography.body2} className="break-all font-mono">
-                {address}
-              </p>
-              <CopyAddressButton address={address} />
-            </div>
+            <AddressText address={address} onCopy={copy} />
           </Card>
 
           <Card className="mt-4 px-5 py-3">

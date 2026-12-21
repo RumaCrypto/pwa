@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DetailRow } from "@/components/ui/detail-row";
 import { StatusCard } from "@/components/ui/status-card";
-import { AddressChunks } from "@/components/cashflow/address-chunks";
+import { AddressText } from "@/components/cashflow/address-text";
 import { typography } from "@/constants/typography";
 
 import { FLAGS } from "@/lib/flags";
@@ -147,7 +147,7 @@ function WithdrawalProgress({ withdrawal, onHome, onAgain }: { withdrawal: Inten
         </StatusCard>
         {phase === "failed" && (
           <Card className="mt-4 px-5 py-4">
-            <AddressChunks address={withdrawal.depositAddress} />
+            <AddressText address={withdrawal.depositAddress} />
           </Card>
         )}
         {withdrawal.transferTxHash && (
@@ -244,7 +244,7 @@ function WithdrawalDone({ withdrawal, onDone }: { withdrawal: IntentWithdrawal; 
         <p style={typography.body3} className="mb-2 text-text-tertiary">
           {t("withdrawFlow.review.address")}
         </p>
-        <AddressChunks address={withdrawal.recipient} />
+        <AddressText address={withdrawal.recipient} />
       </Card>
 
       <OperatingCosts serviceFee={null} network={parseNetworkCost(withdrawal.networkCost)} display={{ kind: "usdc" }} />

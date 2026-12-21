@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DetailRow } from "@/components/ui/detail-row";
 import { StatusCard } from "@/components/ui/status-card";
-import { AddressChunks } from "@/components/cashflow/address-chunks";
+import { AddressText } from "@/components/cashflow/address-text";
 import { NetworkCostRow } from "@/components/cashflow/network-cost-row";
 import { typography } from "@/constants/typography";
 
@@ -221,7 +221,7 @@ function ConversionFailed({
       </StatusCard>
       {conversion.phase === "failed" && (
         <Card className="mt-4 px-5 py-4">
-          <AddressChunks address={conversion.depositAddress} />
+          <AddressText address={conversion.depositAddress} />
         </Card>
       )}
       {conversion.transferTxHash && (
