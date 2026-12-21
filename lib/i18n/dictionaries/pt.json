@@ -847,6 +847,8 @@
   "withdrawFlow.errors.tokenContract": "Este é o endereço de um token, não de uma carteira. Se enviar para cá, você perde seu dinheiro. Copie o endereço da sua conta em \"Receber\" na sua carteira.",
   "withdrawFlow.errors.noAccount": "Esta conta NEAR não existe. Confira se está escrita corretamente.",
   "withdrawFlow.track.title": "Saque {id}",
+  "withdrawFlow.track.walletTitle": "Seu saque",
+  "withdrawFlow.track.slow": "Está demorando mais que o normal. Seus fundos estão seguros; se a conversão falhar, eles voltam para o seu saldo.",
   "withdrawFlow.track.sent": "Enviado do seu saldo",
   "withdrawFlow.track.converting": "Convertendo para {asset} na {network}",
   "withdrawFlow.track.delivered": "Dinheiro recebido",

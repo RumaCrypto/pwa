@@ -847,6 +847,8 @@
   "withdrawFlow.errors.tokenContract": "This is a token's address, not a wallet. Money sent here is lost. Copy your account address from \"Receive\" in your wallet.",
   "withdrawFlow.errors.noAccount": "This NEAR account doesn't exist. Check that it's spelled correctly.",
   "withdrawFlow.track.title": "Withdrawal {id}",
+  "withdrawFlow.track.walletTitle": "Your withdrawal",
+  "withdrawFlow.track.slow": "This is taking longer than usual. Your funds are safe; if the conversion fails, they go back to your balance.",
   "withdrawFlow.track.sent": "Sent from your balance",
   "withdrawFlow.track.converting": "Converting to {asset} on {network}",
   "withdrawFlow.track.delivered": "Money received",
