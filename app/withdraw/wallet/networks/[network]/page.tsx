@@ -21,7 +21,7 @@ import { findNetwork, isNetworkId, withdrawAssetsForNetwork, type Network, type 
 import { parseAmount, shortAmount } from "@/lib/intents/quote";
 import { WITHDRAW_FEE, maxWithdrawable } from "@/lib/intents/fee";
 import { fetchTokens } from "@/lib/intents/api";
-import { errorKey } from "@/lib/intents/errors";
+import { intentsErrorText } from "@/lib/intents/error-text";
 import { saveDraft } from "@/lib/intents/withdraw-draft";
 import { isOwnIntentAddress } from "@/lib/intents/withdrawals";
 import { useWithdrawEstimate } from "@/lib/intents/use-withdraw-estimate";
@@ -82,9 +82,7 @@ function WithdrawForm({ network }: { network: Network }) {
   );
 
   const error = loadError ?? estimateError;
-  const errorKeyFor = error == null ? null : errorKey(error);
-  const errorText =
-    error == null ? null : errorKeyFor ? t(errorKeyFor) : error instanceof Error ? error.message : String(error);
+  const errorText = error == null ? null : intentsErrorText(error, t, { symbol: "USDC", decimals: USDC_DECIMALS });
 
   const paste = async () => {
     // Only on an explicit tap: the clipboard is never read on its own (S5).

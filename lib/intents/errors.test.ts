@@ -20,7 +20,7 @@ describe("errorKey", () => {
     expect(errorKey(api(400, "Invalid persistent address request"))).toBe("intents.errors.generic");
   });
 
-  it("shows Aurora's own 4xx message as-is, e.g. an amount below its minimum", () => {
+  it("leaves Aurora's own 4xx answers to intentsErrorText", () => {
     expect(errorKey(api(400, "Amount is too low for bridge, try at least 1.5"))).toBeNull();
     expect(errorKey(api(409, "Unsupported asset"))).toBeNull();
   });
@@ -42,7 +42,7 @@ describe("withdrawal errors", () => {
     expect(errorKey(api(422, "Recipient is your own wallet"))).toBe("withdrawFlow.form.ownAddress");
   });
 
-  it("shows an Aurora-style 422 as-is", () => {
+  it("leaves an Aurora-style 422 to intentsErrorText", () => {
     expect(errorKey(new IntentsApiError("Unsupported asset", 422))).toBeNull();
   });
 

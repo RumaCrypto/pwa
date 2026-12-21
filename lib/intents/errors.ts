@@ -27,8 +27,7 @@ const RECIPIENT_REFUSALS = new Map<string, RecipientErrorKey>([
 
 /**
  * Maps a failed /api/intents call to copy the user can read in their language.
- * Returns null for Aurora's own 4xx answers (e.g. an amount below its minimum):
- * those say what to change and only exist in English, so they are shown as-is.
+ * Returns null for Aurora's own 4xx answers, which `intentsErrorText` turns into copy.
  */
 export function errorKey(err: unknown): IntentsErrorKey | null {
   if (!(err instanceof IntentsApiError)) return "intents.errors.generic";

@@ -23,7 +23,7 @@ import { formatDayAndTime } from "@/lib/datetime";
 import { formatMoney } from "@/lib/money/format";
 import { fromDecimalString } from "@/lib/money/money";
 import { fetchTokens, requestPersistentAddress } from "@/lib/intents/api";
-import { errorKey } from "@/lib/intents/errors";
+import { intentsErrorText } from "@/lib/intents/error-text";
 import { depositSymbols, type IntentsToken, type Network } from "@/lib/intents/networks";
 import {
   buildDepositHistory,
@@ -86,9 +86,7 @@ export function PersistentDeposit({ network }: { network: Network }) {
     assets: new Intl.ListFormat(LOCALES[language], { type: "disjunction" }).format(depositSymbols(network.id)),
   };
 
-  const errorKeyFor = error == null ? null : errorKey(error);
-  const errorText =
-    error == null ? null : errorKeyFor ? t(errorKeyFor) : error instanceof Error ? error.message : String(error);
+  const errorText = error == null ? null : intentsErrorText(error, t);
 
   const copy = async () => {
     if (!address) return;

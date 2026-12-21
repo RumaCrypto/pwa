@@ -28,7 +28,8 @@ import { findNetwork } from "@/lib/intents/networks";
 import { buildWithdrawQuoteRequest, conversionCostUsd, quoteStillHolds, shortAmount, type WithdrawEstimate } from "@/lib/intents/quote";
 import { WITHDRAW_FEE } from "@/lib/intents/fee";
 import { requestWithdrawQuote, submitDepositTx } from "@/lib/intents/api";
-import { errorKey, withdrawErrorKey } from "@/lib/intents/errors";
+import { intentsErrorText } from "@/lib/intents/error-text";
+import { withdrawErrorKey } from "@/lib/intents/errors";
 import { WithdrawError } from "@/lib/intents/withdraw-errors";
 import { clearDraft, readDraft, type WithdrawDraft } from "@/lib/intents/withdraw-draft";
 import { findActiveWithdrawal, isOwnIntentAddress, updateWithdrawal, type IntentWithdrawal } from "@/lib/intents/withdrawals";
@@ -221,10 +222,10 @@ function WithdrawReview() {
     }
   };
 
-  const key = error == null ? null : (withdrawErrorKey(error) ?? errorKey(error));
+  const key = error == null ? null : withdrawErrorKey(error);
   const errorText = ownRecipient
     ? t("withdrawFlow.errors.recipient")
-    : error == null ? null : gasErrorMessage(error, t, format, { kind: "usdc" }) ?? (key ? t(key) : error instanceof Error ? error.message : String(error));
+    : error == null ? null : gasErrorMessage(error, t, format, { kind: "usdc" }) ?? (key ? t(key) : intentsErrorText(error, t, { symbol: "USDC", decimals: USDC_DECIMALS }));
   const minimum = shortAmount(formatUnits(BigInt(shown.minAmountOut), draft.asset.decimals));
   const noGas = error instanceof WithdrawError && error.code === "gas";
   const failedTx = error instanceof WithdrawError && error.txHash ? baseTxUrl(error.txHash) : null;
