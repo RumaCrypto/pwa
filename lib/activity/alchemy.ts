@@ -4,6 +4,7 @@ import { USDC_ADDRESS_BASE, erc20BalanceOfAbi } from "@/lib/usdc";
 import type { ActivityEntry, ActivityProvider } from "./activity";
 import { usdcUnitsToMoney } from "./units";
 import { balancesAfter, reliableFromOf } from "./running-balance";
+import { foldNetworkCosts } from "./network-cost";
 
 /** Alchemy's page size per direction; a full page may leave older transfers out. */
 const PAGE = 25;
@@ -120,8 +121,8 @@ export const alchemyActivityProvider: ActivityProvider = {
       { positions: receivedMoves, capped: received.length >= PAGE },
     ]);
 
-    return balancesAfter([...sentMoves, ...receivedMoves], balance, reliableFrom).map(
-      ({ transfer, outgoing, raw, logIndex, balanceAfter }) => ({
+    const entries = balancesAfter([...sentMoves, ...receivedMoves], balance, reliableFrom).map(
+      ({ transfer, outgoing, raw, logIndex, balanceAfter }): ActivityEntry => ({
         id: `${transfer.hash}-${logIndex}`,
         hash: transfer.hash,
         kind: outgoing ? "sent" : "received",
@@ -132,7 +133,9 @@ export const alchemyActivityProvider: ActivityProvider = {
         status: "delivered",
         occurredAt: new Date(transfer.metadata?.blockTimestamp ?? Date.now()),
         balanceAfter,
+        units: outgoing ? -raw : raw,
       }),
     );
+    return foldNetworkCosts(entries);
   },
 };

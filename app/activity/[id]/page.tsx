@@ -11,14 +11,14 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DetailRow } from "@/components/ui/detail-row";
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
-import { ActivityIcon, HIDDEN_AMOUNT, useActivityTitle, useCounterparty } from "@/components/activity/activity-row";
+import { ActivityIcon, HIDDEN_AMOUNT, entryUnits, useActivityTitle, useCounterparty, useUsdcAmount } from "@/components/activity/activity-row";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useMoney } from "@/lib/money/money-context";
 import { useActivity, type ActivityEntry } from "@/lib/activity/activity";
 import { usdcUnitsToMoney } from "@/lib/activity/units";
-import { isPersonWalletCode } from "@/lib/activity/counterparty";
+import { isPersonWallet } from "@/lib/activity/counterparty";
 import { useBalanceHidden } from "@/lib/settings/home-card-settings";
 import { formatDayAndTime } from "@/lib/datetime";
 import { truncateAddress } from "@/lib/format";
@@ -65,6 +65,7 @@ export default function ActivityDetailScreen() {
 function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void }) {
   const { t, language } = useI18n();
   const { format } = useMoney();
+  const amountText = useUsdcAmount();
   const [balanceHidden] = useBalanceHidden();
   const counterparty = useCounterparty(entry);
   const title = useActivityTitle(entry, counterparty);
@@ -72,7 +73,9 @@ function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void })
   const [saving, setSaving] = useState(false);
   const [isPerson, setIsPerson] = useState(false);
 
-  const outgoing = entry.amount.amount < 0n;
+  const self = counterparty.type === "self";
+  const outgoing = entry.kind === "sent" && !self;
+  const units = entryUnits(entry);
   const address = counterparty.type === "address" || counterparty.type === "contact" ? counterparty.address : null;
   const explorer = entry.hash ? baseTxUrl(entry.hash) : null;
   // Only people get offered: a contract or Ruma's plumbing can't receive a send safely.
@@ -81,9 +84,8 @@ function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void })
   useEffect(() => {
     if (counterparty.type !== "address" || !address) return;
     let active = true;
-    baseClient
-      .getCode({ address: address as Address })
-      .then((code) => active && setIsPerson(isPersonWalletCode(code)))
+    Promise.all([baseClient.getCode({ address: address as Address }), baseClient.getTransactionCount({ address: address as Address })])
+      .then(([code, txCount]) => active && setIsPerson(isPersonWallet(code, txCount)))
       .catch(() => {});
     return () => {
       active = false;
@@ -113,9 +115,8 @@ function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void })
         <p style={typography.body2} className="mt-4 text-text-secondary">
           {title}
         </p>
-        <p style={typography.display4} className={outgoing ? "mt-1 text-text" : "mt-1 text-success"}>
-          {outgoing ? "" : "+"}
-          {format(entry.amount)}
+        <p style={typography.display4} className={outgoing || self ? "mt-1 text-text" : "mt-1 text-success"}>
+          {amountText(self ? (units < 0n ? -units : units) : units, { signed: !self })}
         </p>
       </div>
 
@@ -132,6 +133,9 @@ function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void })
               </button>
             }
           />
+        )}
+        {entry.networkCost !== undefined && entry.networkCost > 0n && (
+          <DetailRow label={t("activity.detail.networkCost")} value={amountText(entry.networkCost)} />
         )}
         {entry.balanceAfter !== undefined && (
           <DetailRow

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Contact } from "@/lib/contacts/contacts";
-import { classifyCounterparty, isPersonWalletCode, type KnownAddresses } from "./counterparty";
+import { classifyCounterparty, isPersonWallet, type KnownAddresses } from "./counterparty";
 
 const DIAMOND = "0x1111111111111111111111111111111111111111";
 const TREASURY = "0x2222222222222222222222222222222222222222";
-const PAYMASTER = "0x3333333333333333333333333333333333333333";
+const PAYMASTER = "0x888888888888Ec68A58AB8094Cc1AD20Ba3D2402";
+const OWN = "0x7777777777777777777777777777777777777777";
 const AURORA = "0x4444444444444444444444444444444444444444";
 const ROSA = "0x5555555555555555555555555555555555555555";
 const STRANGER = "0x6666666666666666666666666666666666666666";
@@ -12,7 +13,7 @@ const STRANGER = "0x6666666666666666666666666666666666666666";
 const known: KnownAddresses = {
   diamond: DIAMOND,
   treasury: TREASURY,
-  paymaster: PAYMASTER,
+  own: OWN,
   isOtherNetwork: (address, hash) => address === AURORA || hash === "0xbridge",
 };
 const rosa = { id: "c1", name: "Rosa", payout: { kind: "ruma", reference: ROSA.toUpperCase().replace("0X", "0x") } } as unknown as Contact;
@@ -22,6 +23,10 @@ describe("classifyCounterparty", () => {
     expect(classifyCounterparty(DIAMOND, undefined, [], known)).toEqual({ type: "service", service: "localCurrency" });
     expect(classifyCounterparty(TREASURY.toUpperCase().replace("0X", "0x"), undefined, [], known)).toEqual({ type: "service", service: "rumaFee" });
     expect(classifyCounterparty(PAYMASTER, undefined, [], known)).toEqual({ type: "service", service: "networkCost" });
+  });
+
+  it("recognises the user's own wallet", () => {
+    expect(classifyCounterparty(OWN, undefined, [], known)).toEqual({ type: "self" });
   });
 
   it("spots transfers to or from other networks by address or hash", () => {
@@ -42,14 +47,15 @@ describe("classifyCounterparty", () => {
   });
 });
 
-describe("isPersonWalletCode", () => {
+describe("isPersonWallet", () => {
   it("accepts wallets with no code or a 7702 delegation", () => {
-    expect(isPersonWalletCode(undefined)).toBe(true);
-    expect(isPersonWalletCode("0x")).toBe(true);
-    expect(isPersonWalletCode("0xef0100e6cae83bde06e4c305530e199d7217f42808555b")).toBe(true);
+    expect(isPersonWallet(undefined, 3)).toBe(true);
+    expect(isPersonWallet("0x", 3)).toBe(true);
+    expect(isPersonWallet("0xef0100e6cae83bde06e4c305530e199d7217f42808555b", 3)).toBe(true);
   });
 
-  it("rejects contracts", () => {
-    expect(isPersonWalletCode("0x6080604052")).toBe(false);
+  it("rejects contracts and busy service accounts", () => {
+    expect(isPersonWallet("0x6080604052", 3)).toBe(false);
+    expect(isPersonWallet("0x", 797_351)).toBe(false);
   });
 });

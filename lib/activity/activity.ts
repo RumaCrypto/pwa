@@ -20,6 +20,10 @@ export interface ActivityEntry {
   hash?: string;
   /** USDC units (6 decimals) right after this move; absent when it can't be known for sure. */
   balanceAfter?: bigint;
+  /** Signed USDC units moved; absent in the mock. */
+  units?: bigint;
+  /** USDC units paid for gas in the same transaction. */
+  networkCost?: bigint;
 }
 
 
