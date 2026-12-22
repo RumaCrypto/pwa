@@ -69,12 +69,18 @@ const abs = (n: bigint) => (n < 0n ? -n : n);
 export interface ActivityFormat {
   /** A signed USDC amount; `signed` adds "+" to money in. */
   amount(units: bigint, options?: { signed?: boolean }): string;
-  /** The real balance after each entry, by id. */
-  balances(entries: ActivityEntry[]): Map<string, string>;
+  /** A balance in USDC units. */
+  balance(units: bigint): string;
   /** USDC units as money in the display currency. */
   toDisplay(units: bigint): Money;
-  /** An entry's signed total (gas included), what moved and the cost, adding up on screen. */
-  entry(entry: ActivityEntry): { total: string; moved: string; cost: string | null; costShows: boolean };
+  /** An entry's headline amount, and its breakdown: what moved minus the cost is the total. */
+  entry(entry: ActivityEntry): {
+    /** Signed total, gas included; what moved, on a move to yourself. */
+    headline: string;
+    moved: string;
+    /** Null when there was no gas. */
+    cost: string | null;
+  };
 }
 
 /**
@@ -103,25 +109,19 @@ export function useActivityFormat(): ActivityFormat {
     };
     return {
       amount: (units, { signed = false } = {}) => show(toDisplay(units), units, signed),
-      balances(entries) {
-        // Each one real, as the chain has it; never derived from the rows, so rounding can't pile up.
-        return new Map(
-          entries.flatMap((e) => (e.balanceAfter === undefined ? [] : [[e.id, format(toDisplay(e.balanceAfter))] as const])),
-        );
-      },
+      balance: (units) => format(toDisplay(units)),
       toDisplay,
       entry(entry) {
         const units = entryUnits(entry);
         const costUnits = entry.networkCost ?? 0n;
         const shown = entryAmounts({ ...entry, units }, toDisplay);
+        // Unsigned: its label says which way it went.
+        const moved = show({ ...shown.moved, amount: abs(shown.moved.amount) }, abs(units), false);
         return {
-          // A move to yourself has no direction: no "+".
-          total: show(shown.total, balanceChange({ ...entry, units }), !entry.self),
-          // Unsigned: its label says which way it went.
-          moved: show({ ...shown.moved, amount: abs(shown.moved.amount) }, abs(units), false),
+          // A move to yourself goes nowhere: show what moved, with no sign.
+          headline: entry.self ? moved : show(shown.total, balanceChange({ ...entry, units }), true),
+          moved,
           cost: costUnits > 0n ? show(shown.cost, costUnits, false) : null,
-          // Under the smallest coin the breakdown would repeat the total.
-          costShows: shown.cost.amount > 0n,
         };
       },
     };
@@ -135,15 +135,10 @@ export function entryUnits(entry: ActivityEntry): bigint {
 
 export function ActivityRow({
   entry,
-  balance,
-  balanceHidden,
   money,
   onClick,
 }: {
   entry: ActivityEntry;
-  /** From `ActivityFormat.balances`, so the list adds up. */
-  balance: string | undefined;
-  balanceHidden: boolean;
   money: ActivityFormat;
   onClick?: () => void;
 }) {
@@ -167,15 +162,8 @@ export function ActivityRow({
       trailing={
         <span className="flex shrink-0 flex-col items-end">
           <span style={{ ...typography.label2, fontWeight: 700 }} className={outgoing || self ? "text-text" : "text-success"}>
-            {money.entry(entry).total}
+            {money.entry(entry).headline}
           </span>
-          {balance !== undefined && (
-            <span style={typography.body5} className="mt-0.5 text-text-tertiary">
-              {t("home.activity.balanceAfter", {
-                amount: balanceHidden ? HIDDEN_AMOUNT : balance,
-              })}
-            </span>
-          )}
         </span>
       }
     />
