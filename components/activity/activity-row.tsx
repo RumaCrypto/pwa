@@ -8,13 +8,16 @@ import { ListRow } from "@/components/ui/list-row";
 import { typography } from "@/constants/typography";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useMoney } from "@/lib/money/money-context";
-import { fromMinor } from "@/lib/money/money";
+import { fromMinor, type Money } from "@/lib/money/money";
+import { useRate } from "@/lib/money/rates";
+import { useMemo } from "react";
 import { useContacts } from "@/lib/contacts/contacts-context";
 import { displayName } from "@/lib/contacts/contacts";
 import { formatDayAndTime } from "@/lib/datetime";
 import { truncateAddress } from "@/lib/format";
 import type { ActivityEntry } from "@/lib/activity/activity";
-import { usdcUnitsToMoney } from "@/lib/activity/units";
+import { usdcUnitsToCurrency, usdcUnitsToMoney } from "@/lib/activity/units";
+import { entryAmounts } from "@/lib/activity/entry-amounts";
 import { classifyCounterparty, type Counterparty, type Service } from "@/lib/activity/counterparty";
 import { useKnownAddresses } from "@/lib/activity/use-known-addresses";
 
@@ -61,21 +64,61 @@ export function ActivityIcon({ entry, counterparty, size = 16, className }: { en
   );
 }
 
+const abs = (n: bigint) => (n < 0n ? -n : n);
+
+export interface ActivityFormat {
+  /** A signed USDC amount; `signed` adds "+" to money in. */
+  amount(units: bigint, options?: { signed?: boolean }): string;
+  balance(units: bigint): string;
+  /** USDC units as money in the display currency. */
+  toDisplay(units: bigint): Money;
+  /** An entry's signed total (gas included), what moved and the cost, adding up on screen. */
+  entry(entry: ActivityEntry): { total: string; moved: string; cost: string | null; costShows: boolean };
+}
+
 /**
- * A USDC amount for display. Below a cent it says so instead of showing
- * $0.00. `signed` adds "+" to money in.
+ * Amounts in the currency the home card uses, at today's rate, so a row,
+ * its balance and the card all read the same. Dollars until the rate
+ * arrives, as the card does. Call once per screen and pass it down: each
+ * call fetches the rate.
  */
-export function useUsdcAmount() {
+export function useActivityFormat(): ActivityFormat {
   const { t } = useI18n();
-  const { format } = useMoney();
-  return (units: bigint, { signed = false } = {}) => {
-    const negative = units < 0n;
-    const magnitude = negative ? -units : units;
-    const sign = negative ? "-" : signed ? "+" : "";
-    // "-less than $0.01" reads badly; the title already says which way it went.
-    if (magnitude > 0n && magnitude < 5_000n) return t("home.activity.underCent", { amount: format(fromMinor(1n, "USD")) });
-    return `${sign}${format(usdcUnitsToMoney(magnitude))}`;
-  };
+  const { format, displayCurrency } = useMoney();
+  const { rate } = useRate("USD", displayCurrency);
+
+  return useMemo(() => {
+    const toDisplay = (units: bigint) =>
+      rate === null ? usdcUnitsToMoney(units) : usdcUnitsToCurrency(units, rate, displayCurrency);
+    /** `real` is what actually moved, so a tiny amount reads "less than" instead of 0. */
+    const show = (shown: Money, real: bigint, signed: boolean) => {
+      const negative = shown.amount < 0n || (shown.amount === 0n && real < 0n);
+      const magnitude = { ...shown, amount: shown.amount < 0n ? -shown.amount : shown.amount };
+      // Below the smallest coin, say so; the title already says which way it went.
+      if (real !== 0n && magnitude.amount === 0n) {
+        return t("home.activity.underCent", { amount: format(fromMinor(1n, shown.currency)) });
+      }
+      return `${negative ? "-" : signed ? "+" : ""}${format(magnitude)}`;
+    };
+    return {
+      amount: (units, { signed = false } = {}) => show(toDisplay(units), units, signed),
+      balance: (units) => format(toDisplay(units)),
+      toDisplay,
+      entry(entry) {
+        const units = entryUnits(entry);
+        const costUnits = entry.networkCost ?? 0n;
+        const shown = entryAmounts({ units, networkCost: costUnits, balanceAfter: entry.balanceAfter }, toDisplay);
+        return {
+          total: show(shown.total, units - costUnits, true),
+          // Unsigned: its label says which way it went.
+          moved: show({ ...shown.moved, amount: abs(shown.moved.amount) }, abs(units), false),
+          cost: costUnits > 0n ? show(shown.cost, costUnits, false) : null,
+          // Under the smallest coin the breakdown would repeat the total.
+          costShows: shown.cost.amount > 0n,
+        };
+      },
+    };
+  }, [t, format, rate, displayCurrency]);
 }
 
 /** Signed units of an entry: exact when known, else its rounded amount. */
@@ -83,10 +126,18 @@ export function entryUnits(entry: ActivityEntry): bigint {
   return entry.units ?? entry.amount.amount * 10_000n;
 }
 
-export function ActivityRow({ entry, balanceHidden, onClick }: { entry: ActivityEntry; balanceHidden: boolean; onClick?: () => void }) {
+export function ActivityRow({
+  entry,
+  balanceHidden,
+  money,
+  onClick,
+}: {
+  entry: ActivityEntry;
+  balanceHidden: boolean;
+  money: ActivityFormat;
+  onClick?: () => void;
+}) {
   const { t, language } = useI18n();
-  const { format } = useMoney();
-  const amountText = useUsdcAmount();
   const counterparty = useCounterparty(entry);
   const title = useActivityTitle(entry, counterparty);
   const self = counterparty.type === "self";
@@ -102,12 +153,12 @@ export function ActivityRow({ entry, balanceHidden, onClick }: { entry: Activity
       trailing={
         <span className="flex shrink-0 flex-col items-end">
           <span style={{ ...typography.label2, fontWeight: 700 }} className={outgoing || self ? "text-text" : "text-success"}>
-            {amountText(self ? (units < 0n ? -units : units) : units, { signed: !self })}
+            {self ? money.amount(units < 0n ? -units : units) : money.entry(entry).total}
           </span>
           {entry.balanceAfter !== undefined && (
             <span style={typography.body5} className="mt-0.5 text-text-tertiary">
               {t("home.activity.balanceAfter", {
-                amount: balanceHidden ? HIDDEN_AMOUNT : format(usdcUnitsToMoney(entry.balanceAfter)),
+                amount: balanceHidden ? HIDDEN_AMOUNT : money.balance(entry.balanceAfter),
               })}
             </span>
           )}

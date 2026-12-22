@@ -28,7 +28,7 @@ import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
 import { useSend } from "@/lib/send/send-context";
 import { useActivity } from "@/lib/activity/activity";
 import { BALANCE_POLL_MS, shouldRefetchActivity } from "@/lib/activity/refresh";
-import { ActivityRow } from "@/components/activity/activity-row";
+import { ActivityRow, useActivityFormat } from "@/components/activity/activity-row";
 import { useLimits } from "@/lib/limits/limits-context";
 import { MAX_LEVEL } from "@/lib/limits/limits";
 import { FLAGS, payQrAvailable } from "@/lib/flags";
@@ -55,7 +55,8 @@ export default function HomePage() {
   const usdBalance = balance ? fromDecimalString(balance, "USD") : fromMinor(0n, "USD");
   const { money: localBalance, loading: rateLoading } = useConverted(usdBalance);
 
-  const { entries, refetch: refetchActivity } = useActivity(address);
+  const { entries, refetch: refetchActivity, hasMore, loadingMore, loadMore } = useActivity(address);
+  const activityMoney = useActivityFormat();
   const refresh = useCallback(() => Promise.all([refetchBalance(), refetchActivity()]), [refetchBalance, refetchActivity]);
   const { pull, refreshing } = usePullToRefresh(refresh);
 
@@ -199,7 +200,8 @@ export default function HomePage() {
           <BalanceCard
             key="balance"
             label={t("home.balance.label")}
-            amount={formatParts(localBalance ?? usdBalance)}
+            // Same conversion as the activity, so the card and the latest balance always match.
+            amount={formatParts(balanceUnits !== null ? activityMoney.toDisplay(balanceUnits) : (localBalance ?? usdBalance))}
             pending={pending}
             hidden={balanceHidden}
             onToggleHidden={() => setBalanceHidden(!balanceHidden)}
@@ -262,16 +264,29 @@ export default function HomePage() {
 
       <SectionTitle className="mt-8">{t("home.activity.title")}</SectionTitle>
       {entries && entries.length > 0 ? (
-        <Card divided>
-          {entries.map((entry) => (
-            <ActivityRow
-              key={entry.id}
-              entry={entry}
-              balanceHidden={balanceHidden}
-              onClick={entry.hash ? () => router.push(`/activity/${entry.id}`) : undefined}
-            />
-          ))}
-        </Card>
+        <>
+          <Card divided>
+            {entries.map((entry) => (
+              <ActivityRow
+                key={entry.id}
+                entry={entry}
+                balanceHidden={balanceHidden}
+                money={activityMoney}
+                onClick={entry.hash ? () => router.push(`/activity/${entry.id}`) : undefined}
+              />
+            ))}
+          </Card>
+          {hasMore && (
+            <button
+              onClick={loadMore}
+              disabled={loadingMore}
+              style={typography.label3}
+              className="mt-4 self-center px-4 py-2 text-primary active:opacity-70 disabled:text-text-tertiary"
+            >
+              {loadingMore ? t("common.loading") : t("home.activity.loadMore")}
+            </button>
+          )}
+        </>
       ) : entries ? (
         <div className="flex flex-col items-center px-6 py-8 text-center">
           <span className="flex h-14 w-14 items-center justify-center rounded-full bg-primary-light text-primary">

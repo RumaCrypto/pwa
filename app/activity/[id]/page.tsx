@@ -11,13 +11,11 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DetailRow } from "@/components/ui/detail-row";
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
-import { ActivityIcon, HIDDEN_AMOUNT, entryUnits, useActivityTitle, useCounterparty, useUsdcAmount } from "@/components/activity/activity-row";
+import { ActivityIcon, HIDDEN_AMOUNT, entryUnits, useActivityFormat, useActivityTitle, useCounterparty } from "@/components/activity/activity-row";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
-import { useMoney } from "@/lib/money/money-context";
 import { useActivity, type ActivityEntry } from "@/lib/activity/activity";
-import { usdcUnitsToMoney } from "@/lib/activity/units";
 import { isPersonWallet } from "@/lib/activity/counterparty";
 import { useBalanceHidden } from "@/lib/settings/home-card-settings";
 import { formatDayAndTime } from "@/lib/datetime";
@@ -64,8 +62,7 @@ export default function ActivityDetailScreen() {
 
 function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void }) {
   const { t, language } = useI18n();
-  const { format } = useMoney();
-  const amountText = useUsdcAmount();
+  const money = useActivityFormat();
   const [balanceHidden] = useBalanceHidden();
   const counterparty = useCounterparty(entry);
   const title = useActivityTitle(entry, counterparty);
@@ -76,6 +73,7 @@ function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void })
   const self = counterparty.type === "self";
   const outgoing = entry.kind === "sent" && !self;
   const units = entryUnits(entry);
+  const amounts = money.entry(entry);
   const address = counterparty.type === "address" || counterparty.type === "contact" ? counterparty.address : null;
   const explorer = entry.hash ? baseTxUrl(entry.hash) : null;
   // Only people get offered: a contract or Ruma's plumbing can't receive a send safely.
@@ -116,8 +114,13 @@ function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void })
           {title}
         </p>
         <p style={typography.display4} className={outgoing || self ? "mt-1 text-text" : "mt-1 text-success"}>
-          {amountText(self ? (units < 0n ? -units : units) : units, { signed: !self })}
+          {self ? money.amount(units < 0n ? -units : units) : amounts.total}
         </p>
+        {!self && amounts.costShows && amounts.cost && (
+          <p style={typography.body4} className="mt-1 text-text-secondary">
+            {t(outgoing ? "activity.detail.includesNetworkCost" : "activity.detail.networkCostDeducted", { amount: amounts.cost })}
+          </p>
+        )}
       </div>
 
       <Card className="mt-8 px-4 py-2">
@@ -134,13 +137,18 @@ function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void })
             }
           />
         )}
-        {entry.networkCost !== undefined && entry.networkCost > 0n && (
-          <DetailRow label={t("activity.detail.networkCost")} value={amountText(entry.networkCost)} />
+        {amounts.cost && (
+          <>
+            {!self && amounts.costShows && (
+              <DetailRow label={t(outgoing ? "activity.detail.amountSent" : "activity.detail.amountReceived")} value={amounts.moved} />
+            )}
+            <DetailRow label={t("activity.detail.networkCost")} value={amounts.cost} />
+          </>
         )}
         {entry.balanceAfter !== undefined && (
           <DetailRow
             label={t("activity.detail.balanceAfter")}
-            value={balanceHidden ? HIDDEN_AMOUNT : format(usdcUnitsToMoney(entry.balanceAfter))}
+            value={balanceHidden ? HIDDEN_AMOUNT : money.balance(entry.balanceAfter)}
           />
         )}
       </Card>
