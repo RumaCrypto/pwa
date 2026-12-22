@@ -407,6 +407,8 @@
   "activity.detail.networkCost": "Network cost",
   "activity.detail.includesNetworkCost": "Includes {amount} network cost",
   "activity.detail.networkCostDeducted": "{amount} network cost taken out",
+  "activity.detail.selfBalance": "Only the network cost changes your balance",
+  "activity.detail.amountMoved": "Amount moved",
   "activity.detail.amountSent": "Amount sent",
   "activity.detail.amountReceived": "Amount received",
   "home.activity.service.localCurrency.in": "Received in local currency",

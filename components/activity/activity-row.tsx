@@ -17,7 +17,7 @@ import { formatDayAndTime } from "@/lib/datetime";
 import { truncateAddress } from "@/lib/format";
 import type { ActivityEntry } from "@/lib/activity/activity";
 import { usdcUnitsToCurrency, usdcUnitsToMoney } from "@/lib/activity/units";
-import { entryAmounts } from "@/lib/activity/entry-amounts";
+import { balanceChange, entryAmounts } from "@/lib/activity/entry-amounts";
 import { classifyCounterparty, type Counterparty, type Service } from "@/lib/activity/counterparty";
 import { useKnownAddresses } from "@/lib/activity/use-known-addresses";
 
@@ -115,7 +115,8 @@ export function useActivityFormat(): ActivityFormat {
         const costUnits = entry.networkCost ?? 0n;
         const shown = entryAmounts({ ...entry, units }, toDisplay);
         return {
-          total: show(shown.total, units - costUnits, true),
+          // A move to yourself has no direction: no "+".
+          total: show(shown.total, balanceChange({ ...entry, units }), !entry.self),
           // Unsigned: its label says which way it went.
           moved: show({ ...shown.moved, amount: abs(shown.moved.amount) }, abs(units), false),
           cost: costUnits > 0n ? show(shown.cost, costUnits, false) : null,
@@ -151,7 +152,6 @@ export function ActivityRow({
   const title = useActivityTitle(entry, counterparty);
   const self = counterparty.type === "self";
   const outgoing = entry.kind === "sent" && !self;
-  const units = entryUnits(entry);
 
   return (
     <ListRow
@@ -167,7 +167,7 @@ export function ActivityRow({
       trailing={
         <span className="flex shrink-0 flex-col items-end">
           <span style={{ ...typography.label2, fontWeight: 700 }} className={outgoing || self ? "text-text" : "text-success"}>
-            {self ? money.amount(units < 0n ? -units : units) : money.entry(entry).total}
+            {money.entry(entry).total}
           </span>
           {balance !== undefined && (
             <span style={typography.body5} className="mt-0.5 text-text-tertiary">

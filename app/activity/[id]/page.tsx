@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DetailRow } from "@/components/ui/detail-row";
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
-import { ActivityIcon, HIDDEN_AMOUNT, entryUnits, useActivityFormat, useActivityTitle, useCounterparty } from "@/components/activity/activity-row";
+import { ActivityIcon, HIDDEN_AMOUNT, useActivityFormat, useActivityTitle, useCounterparty } from "@/components/activity/activity-row";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
@@ -72,7 +72,6 @@ function Detail({ entry, entries, onBack }: { entry: ActivityEntry; entries: Act
 
   const self = counterparty.type === "self";
   const outgoing = entry.kind === "sent" && !self;
-  const units = entryUnits(entry);
   const amounts = money.entry(entry);
   // Same numbers as the list it was opened from.
   const balance = useMemo(() => money.balances(entries).get(entry.id), [money, entries, entry.id]);
@@ -116,12 +115,19 @@ function Detail({ entry, entries, onBack }: { entry: ActivityEntry; entries: Act
           {title}
         </p>
         <p style={typography.display4} className={outgoing || self ? "mt-1 text-text" : "mt-1 text-success"}>
-          {self ? money.amount(units < 0n ? -units : units) : amounts.total}
+          {amounts.total}
         </p>
-        {!self && amounts.costShows && amounts.cost && (
+        {self ? (
           <p style={typography.body4} className="mt-1 text-text-secondary">
-            {t(outgoing ? "activity.detail.includesNetworkCost" : "activity.detail.networkCostDeducted", { amount: amounts.cost })}
+            {t("activity.detail.selfBalance")}
           </p>
+        ) : (
+          amounts.costShows &&
+          amounts.cost && (
+            <p style={typography.body4} className="mt-1 text-text-secondary">
+              {t(outgoing ? "activity.detail.includesNetworkCost" : "activity.detail.networkCostDeducted", { amount: amounts.cost })}
+            </p>
+          )
         )}
       </div>
 
@@ -141,8 +147,11 @@ function Detail({ entry, entries, onBack }: { entry: ActivityEntry; entries: Act
         )}
         {amounts.cost && (
           <>
-            {!self && amounts.costShows && (
-              <DetailRow label={t(outgoing ? "activity.detail.amountSent" : "activity.detail.amountReceived")} value={amounts.moved} />
+            {(self || amounts.costShows) && (
+              <DetailRow
+                label={t(self ? "activity.detail.amountMoved" : outgoing ? "activity.detail.amountSent" : "activity.detail.amountReceived")}
+                value={amounts.moved}
+              />
             )}
             <DetailRow label={t("activity.detail.networkCost")} value={amounts.cost} />
           </>

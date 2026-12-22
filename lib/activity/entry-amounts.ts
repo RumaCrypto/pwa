@@ -1,7 +1,6 @@
-import { sub, type Money } from "@/lib/money/money";
+import { add, sub, type Money } from "@/lib/money/money";
 
 export interface AmountEntry {
-  id: string;
   /** Signed USDC units moved. */
   units: bigint;
   networkCost?: bigint;
@@ -13,19 +12,29 @@ export interface AmountEntry {
 export interface EntryAmounts {
   /** Signed: what the balance changed by, gas included. */
   total: Money;
-  /** Signed: what went to or came from the other side. */
+  /** Signed: what went to or came from the other side (or moved, to yourself). */
   moved: Money;
-  /** What the network charged; zero when it rounds to nothing. */
+  /** What the network charged. */
   cost: Money;
 }
 
+/** Signed USDC units the balance changed by. */
+export function balanceChange(entry: AmountEntry): bigint {
+  const cost = entry.networkCost ?? 0n;
+  return entry.self ? -cost : entry.units - cost;
+}
+
 /**
- * Amounts as shown. The total and what moved are each the real amount
- * rounded; the cost is the gap between them, so the breakdown adds up.
+ * Amounts as shown, built so everything on screen adds up: the total is the
+ * gap between this row's shown balance and the one below, and the breakdown
+ * sums to the total. Each stays within a cent of the real amount.
  */
 export function entryAmounts(entry: AmountEntry, toDisplay: (units: bigint) => Money): EntryAmounts {
-  const cost = entry.self ? 0n : (entry.networkCost ?? 0n);
-  const moved = toDisplay(entry.units);
-  const total = toDisplay(entry.units - cost);
-  return { total, moved, cost: sub(moved, total) };
+  const change = balanceChange(entry);
+  const total =
+    entry.balanceAfter === undefined
+      ? toDisplay(change)
+      : sub(toDisplay(entry.balanceAfter), toDisplay(entry.balanceAfter - change));
+  const cost = toDisplay(entry.networkCost ?? 0n);
+  return { total, moved: entry.self ? toDisplay(entry.units) : add(total, cost), cost };
 }
