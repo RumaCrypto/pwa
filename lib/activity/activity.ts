@@ -24,6 +24,8 @@ export interface ActivityEntry {
   units?: bigint;
   /** USDC units paid for gas in the same transaction. */
   networkCost?: bigint;
+  /** Sent to the user's own wallet. */
+  self?: boolean;
 }
 
 /** Rows shown at first and added by each "load more". */

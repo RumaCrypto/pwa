@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import { Check, Copy, ExternalLink } from "lucide-react";
@@ -37,7 +37,7 @@ export default function ActivityDetailScreen() {
   const entry = entries?.find((e) => e.id === decodeURIComponent(id));
   const goHome = () => router.replace("/home");
 
-  if (entry) return <Detail entry={entry} onBack={goHome} />;
+  if (entry) return <Detail entry={entry} entries={entries ?? []} onBack={goHome} />;
 
   return (
     <Screen title={t("activity.detail.title")} onBack={goHome} backLabel={t("common.back")}>
@@ -60,7 +60,7 @@ export default function ActivityDetailScreen() {
   );
 }
 
-function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void }) {
+function Detail({ entry, entries, onBack }: { entry: ActivityEntry; entries: ActivityEntry[]; onBack: () => void }) {
   const { t, language } = useI18n();
   const money = useActivityFormat();
   const [balanceHidden] = useBalanceHidden();
@@ -74,6 +74,8 @@ function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void })
   const outgoing = entry.kind === "sent" && !self;
   const units = entryUnits(entry);
   const amounts = money.entry(entry);
+  // Same numbers as the list it was opened from.
+  const balance = useMemo(() => money.balances(entries).get(entry.id), [money, entries, entry.id]);
   const address = counterparty.type === "address" || counterparty.type === "contact" ? counterparty.address : null;
   const explorer = entry.hash ? baseTxUrl(entry.hash) : null;
   // Only people get offered: a contract or Ruma's plumbing can't receive a send safely.
@@ -145,10 +147,10 @@ function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void })
             <DetailRow label={t("activity.detail.networkCost")} value={amounts.cost} />
           </>
         )}
-        {entry.balanceAfter !== undefined && (
+        {balance !== undefined && (
           <DetailRow
             label={t("activity.detail.balanceAfter")}
-            value={balanceHidden ? HIDDEN_AMOUNT : money.balance(entry.balanceAfter)}
+            value={balanceHidden ? HIDDEN_AMOUNT : balance}
           />
         )}
       </Card>

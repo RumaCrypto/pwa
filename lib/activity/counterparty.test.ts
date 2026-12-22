@@ -34,6 +34,13 @@ describe("classifyCounterparty", () => {
     expect(classifyCounterparty(STRANGER, "0xbridge", [], known)).toEqual({ type: "service", service: "otherNetwork" });
   });
 
+  it("knows the wallet that delivers deposits from other networks, on any device", () => {
+    expect(classifyCounterparty("0x2CFF890F0378A11913B6129B2E97417A2C302680", "0xany", [], known)).toEqual({
+      type: "service",
+      service: "otherNetwork",
+    });
+  });
+
   it("uses a saved contact's name", () => {
     expect(classifyCounterparty(ROSA, undefined, [rosa], known)).toEqual({ type: "contact", contact: rosa, address: ROSA });
   });

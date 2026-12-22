@@ -69,7 +69,8 @@ const abs = (n: bigint) => (n < 0n ? -n : n);
 export interface ActivityFormat {
   /** A signed USDC amount; `signed` adds "+" to money in. */
   amount(units: bigint, options?: { signed?: boolean }): string;
-  balance(units: bigint): string;
+  /** The real balance after each entry, by id. */
+  balances(entries: ActivityEntry[]): Map<string, string>;
   /** USDC units as money in the display currency. */
   toDisplay(units: bigint): Money;
   /** An entry's signed total (gas included), what moved and the cost, adding up on screen. */
@@ -102,12 +103,17 @@ export function useActivityFormat(): ActivityFormat {
     };
     return {
       amount: (units, { signed = false } = {}) => show(toDisplay(units), units, signed),
-      balance: (units) => format(toDisplay(units)),
+      balances(entries) {
+        // Each one real, as the chain has it; never derived from the rows, so rounding can't pile up.
+        return new Map(
+          entries.flatMap((e) => (e.balanceAfter === undefined ? [] : [[e.id, format(toDisplay(e.balanceAfter))] as const])),
+        );
+      },
       toDisplay,
       entry(entry) {
         const units = entryUnits(entry);
         const costUnits = entry.networkCost ?? 0n;
-        const shown = entryAmounts({ units, networkCost: costUnits, balanceAfter: entry.balanceAfter }, toDisplay);
+        const shown = entryAmounts({ ...entry, units }, toDisplay);
         return {
           total: show(shown.total, units - costUnits, true),
           // Unsigned: its label says which way it went.
@@ -128,11 +134,14 @@ export function entryUnits(entry: ActivityEntry): bigint {
 
 export function ActivityRow({
   entry,
+  balance,
   balanceHidden,
   money,
   onClick,
 }: {
   entry: ActivityEntry;
+  /** From `ActivityFormat.balances`, so the list adds up. */
+  balance: string | undefined;
   balanceHidden: boolean;
   money: ActivityFormat;
   onClick?: () => void;
@@ -149,16 +158,21 @@ export function ActivityRow({
       onClick={onClick}
       leading={<ActivityIcon entry={entry} counterparty={counterparty} />}
       title={title}
-      subtitle={`${t(`home.activity.status.${entry.status}`)} · ${formatDayAndTime(entry.occurredAt, language)}`}
+      // Everything listed has landed; only say so when it hasn't.
+      subtitle={
+        entry.status === "delivered"
+          ? formatDayAndTime(entry.occurredAt, language)
+          : `${t(`home.activity.status.${entry.status}`)} · ${formatDayAndTime(entry.occurredAt, language)}`
+      }
       trailing={
         <span className="flex shrink-0 flex-col items-end">
           <span style={{ ...typography.label2, fontWeight: 700 }} className={outgoing || self ? "text-text" : "text-success"}>
             {self ? money.amount(units < 0n ? -units : units) : money.entry(entry).total}
           </span>
-          {entry.balanceAfter !== undefined && (
+          {balance !== undefined && (
             <span style={typography.body5} className="mt-0.5 text-text-tertiary">
               {t("home.activity.balanceAfter", {
-                amount: balanceHidden ? HIDDEN_AMOUNT : money.balance(entry.balanceAfter),
+                amount: balanceHidden ? HIDDEN_AMOUNT : balance,
               })}
             </span>
           )}

@@ -406,7 +406,7 @@
   "home.activity.underCent": "menos de {amount}",
   "activity.detail.networkCost": "Custo de rede",
   "activity.detail.includesNetworkCost": "Inclui {amount} de custo de rede",
-  "activity.detail.networkCostDeducted": "Já descontamos {amount} de custo de rede",
+  "activity.detail.networkCostDeducted": "Foram descontados {amount} de custo de rede",
   "activity.detail.amountSent": "Valor enviado",
   "activity.detail.amountReceived": "Valor recebido",
   "home.activity.service.localCurrency.in": "Você recebeu em moeda local",

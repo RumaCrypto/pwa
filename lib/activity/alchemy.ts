@@ -98,6 +98,7 @@ function toMove(transfer: AssetTransfer, outgoing: boolean, self: boolean): Feed
     status: "delivered",
     occurredAt: new Date(transfer.metadata?.blockTimestamp ?? Date.now()),
     units: signed,
+    ...(self ? { self } : {}),
   };
   return {
     entry,

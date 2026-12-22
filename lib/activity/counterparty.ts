@@ -24,6 +24,12 @@ export interface KnownAddresses {
   isOtherNetwork(address: string, hash: string | undefined): boolean;
 }
 
+/**
+ * Wallets that deliver deposits from other networks on Base, whichever device
+ * started them (the local record only exists on that one).
+ */
+export const OTHER_NETWORK_SENDERS = ["0x2cff890f0378a11913b6129b2e97417a2c302680"];
+
 const same = (a: string | undefined, b: string) => Boolean(a) && a!.toLowerCase() === b.toLowerCase();
 
 export function classifyCounterparty(
@@ -37,7 +43,7 @@ export function classifyCounterparty(
   if (same(known.treasury, counterparty)) return { type: "service", service: "rumaFee" };
   if (isNetworkCostRecipient(counterparty)) return { type: "service", service: "networkCost" };
   if (same(known.own, counterparty)) return { type: "self" };
-  if (known.isOtherNetwork(counterparty, hash)) return { type: "service", service: "otherNetwork" };
+  if (OTHER_NETWORK_SENDERS.some((a) => same(a, counterparty)) || known.isOtherNetwork(counterparty, hash)) return { type: "service", service: "otherNetwork" };
   const contact = findRumaContact(contacts, counterparty);
   return contact ? { type: "contact", contact, address: counterparty } : { type: "address", address: counterparty };
 }

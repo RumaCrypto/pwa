@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import { ArrowDownToLine, ArrowRight, Check, Copy, Plus, QrCode, Settings } from "lucide-react";
@@ -57,6 +57,7 @@ export default function HomePage() {
 
   const { entries, refetch: refetchActivity, hasMore, loadingMore, loadMore } = useActivity(address);
   const activityMoney = useActivityFormat();
+  const shownBalances = useMemo(() => activityMoney.balances(entries ?? []), [activityMoney, entries]);
   const refresh = useCallback(() => Promise.all([refetchBalance(), refetchActivity()]), [refetchBalance, refetchActivity]);
   const { pull, refreshing } = usePullToRefresh(refresh);
 
@@ -270,6 +271,7 @@ export default function HomePage() {
               <ActivityRow
                 key={entry.id}
                 entry={entry}
+                balance={shownBalances.get(entry.id)}
                 balanceHidden={balanceHidden}
                 money={activityMoney}
                 onClick={entry.hash ? () => router.push(`/activity/${entry.id}`) : undefined}

@@ -406,7 +406,7 @@
   "home.activity.underCent": "under {amount}",
   "activity.detail.networkCost": "Network cost",
   "activity.detail.includesNetworkCost": "Includes {amount} network cost",
-  "activity.detail.networkCostDeducted": "{amount} network cost already taken out",
+  "activity.detail.networkCostDeducted": "{amount} network cost taken out",
   "activity.detail.amountSent": "Amount sent",
   "activity.detail.amountReceived": "Amount received",
   "home.activity.service.localCurrency.in": "Received in local currency",
