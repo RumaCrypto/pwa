@@ -16,7 +16,12 @@ export interface ActivityEntry {
   amount: Money;
   status: ActivityStatus;
   occurredAt: Date;
+  /** The on-chain transaction; absent in the mock. */
+  hash?: string;
+  /** USDC units (6 decimals) right after this move; absent when it can't be known for sure. */
+  balanceAfter?: bigint;
 }
+
 
 export interface ActivityProvider {
   list(address: string): Promise<ActivityEntry[]>;
@@ -62,11 +67,14 @@ export const defaultActivityProvider: ActivityProvider = process.env.NEXT_PUBLIC
   ? alchemyActivityProvider
   : mockActivityProvider;
 
+/** The last list per address, so a screen opened from home shows it at once. */
+const lastLists = new Map<string, ActivityEntry[]>();
+
 export function useActivity(
   address: string | undefined,
   provider: ActivityProvider = defaultActivityProvider
 ) {
-  const [entries, setEntries] = useState<ActivityEntry[] | null>(null);
+  const [entries, setEntries] = useState<ActivityEntry[] | null>(() => (address ? lastLists.get(address) ?? null : null));
   const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
@@ -74,7 +82,10 @@ export function useActivity(
     let active = true;
 
     provider.list(address).then(
-      (result) => active && setEntries(result),
+      (result) => {
+        lastLists.set(address, result);
+        if (active) setEntries(result);
+      },
       (failure: Error) => {
         if (!active) return;
         setError(failure);
@@ -91,7 +102,9 @@ export function useActivity(
   const refetch = useCallback(async () => {
     if (!address) return;
     try {
-      setEntries(await provider.list(address));
+      const result = await provider.list(address);
+      lastLists.set(address, result);
+      setEntries(result);
       setError(null);
     } catch (failure) {
       setError(failure as Error);

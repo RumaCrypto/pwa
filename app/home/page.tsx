@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
-import { ArrowDownLeft, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, Copy, Plus, QrCode, Settings, Store } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, Check, Copy, Plus, QrCode, Settings } from "lucide-react";
 import clsx from "clsx";
 
 import { Button } from "@/components/ui/button";
@@ -13,25 +13,26 @@ import { Carousel } from "@/components/ui/carousel";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/ui/avatar";
-import { ListRow } from "@/components/ui/list-row";
 import { PullIndicator } from "@/components/ui/pull-indicator";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
+import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { useConverted, useMoney } from "@/lib/money/money-context";
 import { fromDecimalString, fromMinor } from "@/lib/money/money";
 import { useContacts } from "@/lib/contacts/contacts-context";
 import { displayName, type Contact } from "@/lib/contacts/contacts";
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
 import { useSend } from "@/lib/send/send-context";
-import { useActivity, type ActivityEntry } from "@/lib/activity/activity";
+import { useActivity } from "@/lib/activity/activity";
+import { BALANCE_POLL_MS, shouldRefetchActivity } from "@/lib/activity/refresh";
+import { ActivityRow } from "@/components/activity/activity-row";
 import { useLimits } from "@/lib/limits/limits-context";
 import { MAX_LEVEL } from "@/lib/limits/limits";
 import { FLAGS, payQrAvailable } from "@/lib/flags";
 import { useResidency } from "@/lib/settings/residency-context";
-import { formatDayAndTime } from "@/lib/datetime";
 import { truncateAddress } from "@/lib/format";
 import { useUsername } from "@/lib/settings/use-username";
 import { emailName } from "@/lib/settings/username";
@@ -49,7 +50,7 @@ export default function HomePage() {
   const { displayName: ownName, username, email, setUsername } = useUsername();
   const [editingName, setEditingName] = useState(false);
 
-  const { balance, loading: balanceLoading, refetch: refetchBalance } = useUsdcBalance(address);
+  const { balance, units: balanceUnits, loading: balanceLoading, refetch: refetchBalance } = useUsdcBalance(address);
   const { format, formatParts } = useMoney();
   const usdBalance = balance ? fromDecimalString(balance, "USD") : fromMinor(0n, "USD");
   const { money: localBalance, loading: rateLoading } = useConverted(usdBalance);
@@ -57,6 +58,22 @@ export default function HomePage() {
   const { entries, refetch: refetchActivity } = useActivity(address);
   const refresh = useCallback(() => Promise.all([refetchBalance(), refetchActivity()]), [refetchBalance, refetchActivity]);
   const { pull, refreshing } = usePullToRefresh(refresh);
+
+  // Polls the balance; the activity list follows only when it may be out of date.
+  const lastUnits = useRef<bigint | null>(null);
+  const listBalance = useRef<bigint | undefined>(undefined);
+  useEffect(() => {
+    lastUnits.current = balanceUnits;
+  }, [balanceUnits]);
+  useEffect(() => {
+    listBalance.current = entries ? (entries.length === 0 ? 0n : entries[0].balanceAfter) : undefined;
+  }, [entries]);
+  const pollBalance = useCallback(async () => {
+    const previous = lastUnits.current;
+    const current = await refetchBalance();
+    if (shouldRefetchActivity({ previous, current, listBalance: listBalance.current })) await refetchActivity();
+  }, [refetchBalance, refetchActivity]);
+  useAutoRefresh(pollBalance, refresh, BALANCE_POLL_MS);
   const { contacts } = useContacts();
   const { limits } = useLimits();
   // A dash, not a guessed default, until the contract has answered.
@@ -247,7 +264,12 @@ export default function HomePage() {
       {entries && entries.length > 0 ? (
         <Card divided>
           {entries.map((entry) => (
-            <ActivityRow key={entry.id} entry={entry} />
+            <ActivityRow
+              key={entry.id}
+              entry={entry}
+              balanceHidden={balanceHidden}
+              onClick={entry.hash ? () => router.push(`/activity/${entry.id}`) : undefined}
+            />
           ))}
         </Card>
       ) : entries ? (
@@ -295,51 +317,5 @@ function ContactButton({
         {label}
       </span>
     </button>
-  );
-}
-
-const ACTIVITY_ICONS = {
-  sent: ArrowUpRight,
-  received: ArrowDownLeft,
-  paid: Store,
-} as const;
-
-/** Alchemy reports a raw address; show the contact's name when we know them. */
-function counterpartyLabel(entry: ActivityEntry, contacts: ReturnType<typeof useContacts>["contacts"]) {
-  if (!entry.counterparty.startsWith("0x")) return entry.counterparty;
-  const known = contacts.find(
-    (contact) =>
-      contact.payout.kind === "ruma" &&
-      contact.payout.reference.toLowerCase() === entry.counterparty.toLowerCase()
-  );
-  return known ? displayName(known) : truncateAddress(entry.counterparty);
-}
-
-function ActivityRow({ entry }: { entry: ActivityEntry }) {
-  const { t, language } = useI18n();
-  const { format } = useMoney();
-  const { contacts } = useContacts();
-  const Icon = ACTIVITY_ICONS[entry.kind];
-  const outgoing = entry.amount.amount < 0n;
-
-  return (
-    <ListRow
-      leading={
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-light text-primary-dark">
-          <Icon size={16} />
-        </span>
-      }
-      title={t(`home.activity.${entry.kind}`, { name: counterpartyLabel(entry, contacts) })}
-      subtitle={`${t(`home.activity.status.${entry.status}`)} · ${formatDayAndTime(entry.occurredAt, language)}`}
-      trailing={
-        <span
-          style={{ ...typography.label2, fontWeight: 700 }}
-          className={clsx("shrink-0", outgoing ? "text-text" : "text-success")}
-        >
-          {outgoing ? "" : "+"}
-          {format(entry.amount)}
-        </span>
-      }
-    />
   );
 }
