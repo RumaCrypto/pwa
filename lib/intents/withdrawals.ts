@@ -161,3 +161,26 @@ export function isOwnIntentAddress(storage: Pick<DepositStorage, "getItem">, add
     }
   });
 }
+
+/** True when `hash` moved USDC to or from Aurora: a withdrawal's transfer or a top-up's arrival. */
+export function isIntentTransferHash(storage: Pick<DepositStorage, "getItem">, hash: string): boolean {
+  const wanted = hash.trim().toLowerCase();
+  if (!wanted) return false;
+  return (
+    [
+      [WITHDRAWALS_KEY, "transferTxHash"],
+      [DEPOSITS_KEY, "destinationTxHash"],
+    ] as const
+  ).some(([key, field]) => {
+    try {
+      const parsed: unknown = JSON.parse(storage.getItem(key) ?? "{}");
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+      return Object.values(parsed).some((entry) => {
+        const stored = (entry as Record<string, unknown> | null)?.[field];
+        return typeof stored === "string" && stored.toLowerCase() === wanted;
+      });
+    } catch {
+      return false;
+    }
+  });
+}

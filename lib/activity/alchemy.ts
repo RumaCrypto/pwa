@@ -1,12 +1,22 @@
-import { fromDecimalString } from "@/lib/money/money";
-import { USDC_ADDRESS_BASE } from "@/lib/usdc";
+import { createPublicClient, http, toHex, type Address, type PublicClient } from "viem";
+import { base } from "viem/chains";
+import { USDC_ADDRESS_BASE, erc20BalanceOfAbi } from "@/lib/usdc";
 import type { ActivityEntry, ActivityProvider } from "./activity";
+import { usdcUnitsToMoney } from "./units";
+import { ActivityFeed, type FeedMove, type Page, type PageLoader } from "./feed";
+
+/** Transfers per request and direction; the feed asks for more only when needed. */
+const PAGE = 10;
+/** Read a few blocks back so the transfer index has caught up with the balance. */
+const SETTLE_BLOCKS = 2n;
 
 interface AssetTransfer {
   uniqueId: string;
+  hash: string;
+  blockNum: string;
   from: string;
   to: string | null;
-  value: number | null;
+  rawContract?: { value?: string | null };
   metadata?: { blockTimestamp?: string };
 }
 
@@ -18,10 +28,19 @@ function endpoint(): string {
   return `https://base-mainnet.g.alchemy.com/v2/${key}`;
 }
 
+let client: PublicClient | null = null;
+/** Same node as the transfers, so the balance and the list describe the same block. */
+function alchemyClient(): PublicClient {
+  client ??= createPublicClient({ chain: base, transport: http(endpoint()) }) as PublicClient;
+  return client;
+}
+
 async function getAssetTransfers(
   address: string,
-  direction: "from" | "to"
-): Promise<AssetTransfer[]> {
+  direction: "from" | "to",
+  toBlock: bigint,
+  pageKey: string | undefined,
+): Promise<{ transfers: AssetTransfer[]; pageKey?: string }> {
   const response = await fetch(endpoint(), {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -32,14 +51,15 @@ async function getAssetTransfers(
       params: [
         {
           fromBlock: "0x0",
-          toBlock: "latest",
+          toBlock: toHex(toBlock),
           category: ["erc20"],
           contractAddresses: [USDC_ADDRESS_BASE],
           withMetadata: true,
           excludeZeroValue: true,
-          maxCount: "0x19",
+          maxCount: toHex(PAGE),
           order: "desc",
           [direction === "from" ? "fromAddress" : "toAddress"]: address,
+          ...(pageKey ? { pageKey } : {}),
         },
       ],
     }),
@@ -54,39 +74,70 @@ async function getAssetTransfers(
     throw new Error(`Alchemy: ${body.error.message}`);
   }
 
-  return body.result?.transfers ?? [];
+  return { transfers: body.result?.transfers ?? [], pageKey: body.result?.pageKey };
 }
 
-function toEntry(transfer: AssetTransfer, outgoing: boolean): ActivityEntry {
-  // `value` arrives already scaled by the token's decimals.
-  const magnitude = (transfer.value ?? 0).toFixed(2);
-  const counterparty = (outgoing ? transfer.to : transfer.from) ?? "";
+/** `uniqueId` is `<hash>:log:<index>`. */
+function logIndexOf(uniqueId: string): number {
+  const index = Number(uniqueId.split(":").at(-1));
+  return Number.isFinite(index) ? index : 0;
+}
 
-  return {
-    id: transfer.uniqueId,
+function toMove(transfer: AssetTransfer, outgoing: boolean, self: boolean): FeedMove {
+  const raw = BigInt(transfer.rawContract?.value ?? "0x0");
+  const logIndex = logIndexOf(transfer.uniqueId);
+  const signed = outgoing ? -raw : raw;
+  const entry: ActivityEntry = {
+    id: `${transfer.hash}-${logIndex}`,
+    hash: transfer.hash,
     kind: outgoing ? "sent" : "received",
-    counterparty,
-    amount: fromDecimalString(outgoing ? `-${magnitude}` : magnitude, "USD"),
+    counterparty: (outgoing ? transfer.to : transfer.from) ?? "",
+    amount: usdcUnitsToMoney(signed),
     // A transfer that made it on-chain is settled; pending states live in the
     // p2p.me order flow, not here.
     status: "delivered",
     occurredAt: new Date(transfer.metadata?.blockTimestamp ?? Date.now()),
+    units: signed,
+    ...(self ? { self } : {}),
+  };
+  return {
+    entry,
+    block: BigInt(transfer.blockNum),
+    logIndex,
+    // Money sent to yourself leaves the balance where it was.
+    units: self ? 0n : signed,
   };
 }
 
 /**
- * Reads settled USDC transfers on Base. It knows nothing about p2p.me order
- * states — a send in progress is tracked by that flow until it lands here.
+ * Reads settled USDC transfers on Base a page at a time, with the balance
+ * after each one. It knows nothing about p2p.me order states — a send in
+ * progress is tracked by that flow until it lands here.
  */
 export const alchemyActivityProvider: ActivityProvider = {
-  async list(address: string): Promise<ActivityEntry[]> {
-    const [sent, received] = await Promise.all([
-      getAssetTransfers(address, "from"),
-      getAssetTransfers(address, "to"),
-    ]);
+  async feed(address: string) {
+    const own = address.toLowerCase();
+    const toBlock = (await alchemyClient().getBlockNumber()) - SETTLE_BLOCKS;
+    const balance = await alchemyClient().readContract({
+      address: USDC_ADDRESS_BASE,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [address as Address],
+      blockNumber: toBlock,
+    });
 
-    return [...sent.map((t) => toEntry(t, true)), ...received.map((t) => toEntry(t, false))].sort(
-      (a, b) => b.occurredAt.getTime() - a.occurredAt.getTime()
-    );
+    const loader =
+      (direction: "from" | "to"): PageLoader =>
+      async (cursor): Promise<Page> => {
+        const { transfers, pageKey } = await getAssetTransfers(address, direction, toBlock, cursor);
+        const moves =
+          direction === "from"
+            ? transfers.map((t) => toMove(t, true, t.to?.toLowerCase() === own))
+            : // A transfer to yourself shows up in both lists; keep it once.
+              transfers.filter((t) => t.from.toLowerCase() !== own).map((t) => toMove(t, false, false));
+        return { moves, next: pageKey };
+      };
+
+    return new ActivityFeed([loader("from"), loader("to")], balance);
   },
 };

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   findActiveWithdrawal,
   getWithdrawal,
+  isIntentTransferHash,
   isOwnIntentAddress,
   isWithdrawalSettled,
   saveWithdrawal,
@@ -156,6 +157,25 @@ describe("isOwnIntentAddress", () => {
     storage.setItem("ruma-intent-deposits", "null");
     storage.setItem("ruma-intent-withdrawals", "[1]");
     expect(isOwnIntentAddress(storage, ADDR)).toBe(false);
+  });
+});
+
+describe("isIntentTransferHash", () => {
+  it("matches a withdrawal's transfer or a top-up's arrival, ignoring case", () => {
+    const storage = memoryStorage();
+    storage.setItem("ruma-intent-withdrawals", JSON.stringify({ a: { transferTxHash: "0xAAA1" } }));
+    storage.setItem("ruma-intent-deposits", JSON.stringify({ b: { destinationTxHash: "0xbbb2" } }));
+    expect(isIntentTransferHash(storage, "0xaaa1")).toBe(true);
+    expect(isIntentTransferHash(storage, "0xBBB2")).toBe(true);
+    expect(isIntentTransferHash(storage, "0xccc3")).toBe(false);
+    expect(isIntentTransferHash(storage, "")).toBe(false);
+  });
+
+  it("tolerates garbage storage", () => {
+    const storage = memoryStorage();
+    storage.setItem("ruma-intent-withdrawals", "{not json");
+    storage.setItem("ruma-intent-deposits", "[1]");
+    expect(isIntentTransferHash(storage, "0xaaa1")).toBe(false);
   });
 });
 
