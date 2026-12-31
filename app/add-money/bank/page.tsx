@@ -16,7 +16,9 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
 import { useDeposit } from "@/lib/deposit/deposit-context";
-import { buildDepositQuote, localCurrencyForCountry } from "@/lib/deposit/quote";
+import { buildDepositQuote, localCurrencyForCountry, usdcToBuy } from "@/lib/deposit/quote";
+import { suggestedDraft } from "@/lib/links/pending-link";
+import { usePendingTopUp } from "@/lib/links/use-reminder";
 import { useRate } from "@/lib/money/rates";
 import { p2pBuyRateProvider, p2pBuyCountryOverrideRate } from "@/lib/money/p2p-prices";
 import { convert } from "@/lib/money/money";
@@ -33,7 +35,9 @@ export default function AddMoneyBankAmountStep() {
   const { country, loaded } = useResidency();
   const { user } = usePrivy();
 
-  const [draft, setDraft] = useState("");
+  // Null until they type.
+  const [typed, setTyped] = useState<string | null>(null);
+  const topUp = usePendingTopUp();
 
   const currency = country ? localCurrencyForCountry(country) : "USD";
   // When p2p.me bills its small-order fee, Ruma drops its minimum.
@@ -68,6 +72,8 @@ export default function AddMoneyBankAmountStep() {
     );
   }
 
+  const suggested = topUp && rate !== null ? suggestedDraft(usdcToBuy(topUp.suggested, p2pFees), rate, currency) : "";
+  const draft = typed ?? suggested;
   const local = toMoney(draft, currency);
   const usdc = local.amount > 0n && rate !== null ? convert(local, 1 / rate, "USD") : null;
   // The limit is only known once read; if the read fails, the contract stays the final word.
@@ -138,9 +144,9 @@ export default function AddMoneyBankAmountStep() {
         <Keypad
           decimalSeparator={separator}
           backspaceLabel={t("common.back")}
-          onDigit={(digit) => setDraft(appendDigit(draft, digit))}
-          onDecimal={() => setDraft(appendDecimal(draft))}
-          onBackspace={() => setDraft(backspace(draft))}
+          onDigit={(digit) => setTyped(appendDigit(draft, digit))}
+          onDecimal={() => setTyped(appendDecimal(draft))}
+          onBackspace={() => setTyped(backspace(draft))}
         />
       </div>
     </Screen>

@@ -45,7 +45,13 @@ const FINAL_ERRORS = new Map<string, "missing" | "disabled" | "blocked" | "tampe
 ]);
 
 /** Room for the gas, whoever ends up covering it. */
-const GAS_ROOM = 100_000n;
+export const GAS_ROOM = 100_000n;
+
+/** What a balance lacks for the link, and what to add. Null when it is enough. */
+export function shortfall(units: bigint, balance: bigint): { missing: bigint; suggested: bigint } | null {
+  const missing = units - balance;
+  return missing > 0n ? { missing, suggested: missing + GAS_ROOM } : null;
+}
 
 /** The one place that decides what `/p/[id]` shows. */
 export function linkScreen({ link, error, sending, sent, signedIn, wallet, balance, clockOffset, now }: LinkScreenInput): LinkScreen {
@@ -69,8 +75,8 @@ export function linkScreen({ link, error, sending, sent, signedIn, wallet, balan
   if (!signedIn || !wallet) return { kind: "guest", link };
   if (wallet.toLowerCase() === link.address.toLowerCase()) return { kind: "owner", link };
   if (balance === null) return { kind: "loading" };
-  const missing = BigInt(link.units) - balance;
-  return missing > 0n ? { kind: "short", link, missing, suggested: missing + GAS_ROOM } : { kind: "ready", link };
+  const short = shortfall(BigInt(link.units), balance);
+  return short ? { kind: "short", link, ...short } : { kind: "ready", link };
 }
 
 const DELAYS_S = [3, 5, 10, 20, 30];

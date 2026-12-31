@@ -8,6 +8,9 @@ import clsx from "clsx";
 import { usePrivy, useLoginWithEmail, useLoginWithPasskey, useSignupWithPasskey } from "@privy-io/react-auth";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useResidency } from "@/lib/settings/residency-context";
+import { FLAGS } from "@/lib/flags";
+import { afterSignIn, forgetUnlessResuming } from "@/lib/links/pending-link";
+import { deviceStorage } from "@/lib/links/pending-send";
 import { Button } from "@/components/ui/button";
 import { RumiSticker } from "@/components/onboarding/stickers";
 import { Input } from "@/components/ui/input";
@@ -20,7 +23,7 @@ const RESEND_SECONDS = 30;
 export default function LoginMethodStep() {
   const { t } = useI18n();
   const router = useRouter();
-  const { authenticated } = usePrivy();
+  const { ready, authenticated } = usePrivy();
   const { sendCode, loginWithCode, state: emailState } = useLoginWithEmail();
   const { loginWithPasskey, state: passkeyState } = useLoginWithPasskey();
   const { signupWithPasskey, state: signupPasskeyState } = useSignupWithPasskey();
@@ -39,10 +42,15 @@ export default function LoginMethodStep() {
   }, [resendIn]);
 
   useEffect(() => {
+    // Whoever signs in next may not be who left a link halfway on this phone.
+    if (FLAGS.requestLinks && ready && !authenticated) forgetUnlessResuming(deviceStorage());
+  }, [ready, authenticated]);
+
+  useEffect(() => {
     // Wait on `residencyLoaded` so a returning user with a country already
     // saved isn't bounced through the country step on every login.
     if (!authenticated || !residencyLoaded) return;
-    router.replace(country ? "/home" : "/onboarding/country");
+    router.replace(country ? afterSignIn() : "/onboarding/country");
   }, [authenticated, residencyLoaded, country, router]);
 
   // Sign-in and sign-up are separate actions: a local flag can't tell whether

@@ -16,9 +16,14 @@ import { useContacts } from "@/lib/contacts/contacts-context";
 import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { linkUrl } from "@/lib/links/client";
+import { forgetLink, markResumed, pendingLinkFor, rememberLink } from "@/lib/links/pending-link";
+import { deviceStorage } from "@/lib/links/pending-send";
 import type { LinkState, SendNotice } from "@/lib/links/link-session";
 import { useLink } from "@/lib/links/use-link";
 import { useMoney } from "@/lib/money/money-context";
+
+/** Screens of a link this person can no longer send to. */
+const OVER = ["completed", "expired", "cancelled", "missing", "blocked", "tampered", "owner"];
 
 /** `/p/[id]`: what the person sees when they open a request link. */
 export function LinkPage({ id }: { id: string }) {
@@ -44,6 +49,14 @@ function LinkView(props: { id: string; wallet: Address | null; signedIn: boolean
     if (shown !== "loading" && shown !== "sending") content.current?.focus();
   }, [shown]);
 
+  const { id, signedIn } = props;
+  const over = state.done !== null || typeof state.sent === "number" || OVER.includes(screen.kind);
+  useEffect(() => {
+    if (over) forgetLink(deviceStorage(), id);
+    // Not before the session: a guest may still go back and forth to sign up.
+    else if (signedIn) markResumed(deviceStorage(), id);
+  }, [over, id, signedIn]);
+
   return (
     <>
       {/* Here before its text, or it wouldn't be read out. */}
@@ -66,12 +79,23 @@ function LinkContent({ id, link }: { id: string; link: ReturnType<typeof useLink
 
   const goHome = () => router.replace("/home");
   const askAgain = () => router.replace("/receive");
+  /** Saves the way back before leaving for another screen. */
+  const remember = (options: { resume: boolean; suggested?: bigint }) => {
+    if (state.link?.status !== "open") return;
+    rememberLink(deviceStorage(), pendingLinkFor(id, state.link, { ...options, now: Date.now(), clockOffset: state.clockOffset }));
+  };
   const open = {
     id,
     balance,
     notice: noticeText(state.notice),
-    onAdd: () => router.push("/add-money"),
-    onContinue: () => router.push("/onboarding"),
+    onAdd: () => {
+      remember({ resume: false, suggested: screen.kind === "short" ? screen.suggested : undefined });
+      router.push("/add-money");
+    },
+    onContinue: () => {
+      remember({ resume: true });
+      router.push("/onboarding");
+    },
   };
 
   if (done) return <LinkDone id={id} done={done} onDone={goHome} />;

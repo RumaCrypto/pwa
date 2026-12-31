@@ -38,6 +38,7 @@ import { useUsername } from "@/lib/settings/use-username";
 import { emailName } from "@/lib/settings/username";
 import { NameSheet } from "@/components/settings/name-sheet";
 import { OwnWalletBanner } from "@/components/cashflow/own-wallet-banner";
+import { PendingLinkBanner } from "@/components/links/pending-link-banner";
 import { BalanceCard } from "@/components/home/balance-card";
 import { useBalanceHidden, useCardBackground } from "@/lib/settings/home-card-settings";
 
@@ -226,6 +227,7 @@ export default function HomePage() {
       </Carousel>
 
       <OwnWalletBanner />
+      <PendingLinkBanner />
 
       <SectionTitle className="mt-8">{t("home.sendTo")}</SectionTitle>
       <div className="-mx-6 flex gap-4 overflow-x-auto px-6 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

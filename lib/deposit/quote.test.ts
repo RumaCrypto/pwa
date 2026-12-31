@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildDepositQuote, localCurrencyForCountry } from "./quote";
-import { fromNumber } from "@/lib/money/money";
+import { buildDepositQuote, localCurrencyForCountry, usdcToBuy } from "./quote";
+import { fromMinor, fromNumber } from "@/lib/money/money";
 
 vi.mock("@/lib/fees/ramp-fee", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/fees/ramp-fee")>()),
@@ -23,6 +23,28 @@ describe("buildDepositQuote", () => {
     expect(quote.usdc.amount).toBe(0n);
     expect(quote.fee.amount).toBe(0n);
   });
+});
+
+describe("usdcToBuy", () => {
+  const p2pFees = { smallOrderThreshold: 10_000_000n, smallOrderFixedFeeBuy: 50_000n, smallOrderFixedFeeSell: 0n, smallOrderFixedFeePay: 0n };
+
+  it("adds what the fees take, so the needed amount is left", () => {
+    expect(usdcToBuy(12_100_000n, null)).toBe(12_200_000n);
+    expect(usdcToBuy(200_000_000n, null)).toBe(201_010_000n);
+    // Here p2p.me's small-order fee replaces Ruma's minimum.
+    expect(usdcToBuy(5_000_000n, p2pFees)).toBe(5_080_000n);
+  });
+
+  it.each([null, p2pFees])("never leaves less, at any amount", (fees) => {
+    for (let needed = 10_000n; needed <= 501_000_000n; needed += 370_000n) {
+      const usdc = usdcToBuy(needed, fees);
+      const { fee } = buildDepositQuote(fromMinor(usdc / 10_000n, "USD"), 1, "EC", fees);
+      const fixed = fees && usdc <= fees.smallOrderThreshold ? fees.smallOrderFixedFeeBuy : 0n;
+      expect(usdc - fee.amount * 10_000n - fixed).toBeGreaterThanOrEqual(needed);
+    }
+  });
+
+  it("rounds up to the cent", () => expect(usdcToBuy(12_100_001n, null)).toBe(12_210_000n));
 });
 
 describe("localCurrencyForCountry", () => {
