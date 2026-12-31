@@ -6,7 +6,7 @@ import type { LinkApi } from "./client";
 import type { PublicLink } from "./rules";
 import { saveSent } from "./pending-send";
 import { nextCheckDelay, type OpenLink, type Sent, type Unresolved } from "./screen-state";
-import { LinkSendError, type SendResult } from "./send-link";
+import { LinkSendError, quietly, rememberPaid, type SendResult } from "./send-link";
 
 /** A transfer confirmed on Base. */
 export interface DoneSend {
@@ -88,19 +88,16 @@ export function createLinkSession(deps: SessionDeps) {
     timer = setTimeout(() => check({ verify: true }), nextCheckDelay(checks++));
   };
 
-  /** Shows the end first: neither storing nor telling the server can hide it. */
-  const finish = (done: DoneSend, from: Address) => {
+  /** Shows the end first: neither storing nor telling the server can hide it. False when this device couldn't store it. */
+  const finish = (done: DoneSend, from: Address): boolean => {
     set({ done, active: null, sending: null, sent: done.paidAt, notice: null });
-    try {
-      if (storage) saveSent(storage, from, id, done.paidAt);
-    } catch {
-      // This tab still remembers it.
-    }
+    const marked = quietly(() => (storage ? (saveSent(storage, from, id, done.paidAt), true) : false)) ?? false;
     try {
       deps.record(done);
     } catch (error) {
       console.error("Could not store the transfer", error);
     }
+    return marked;
   };
 
   /** Closed links carry no address, so the person's own list tells. */
@@ -133,9 +130,10 @@ export function createLinkSession(deps: SessionDeps) {
       set({ sending: result.send ?? sending ?? "running", active: null, notice: null });
     } else if (result.kind === "paid") {
       const { send, txHash, paidAt } = result;
-      finish({ txHash, paidAt, address: send.address, units: BigInt(send.units), name: send.name, networkCost: send.networkCost }, send.wallet);
+      const marked = finish({ txHash, paidAt, address: send.address, units: BigInt(send.units), name: send.name, networkCost: send.networkCost }, send.wallet);
       void api.verify(id, txHash).catch(() => {});
-      forget(send, storage);
+      if (marked) forget(send, storage);
+      else rememberPaid(send, { kind: "paid", txHash, paidAt });
       return;
     } else {
       const sent = sentFromHere(id, wallet, storage);
@@ -143,7 +141,7 @@ export function createLinkSession(deps: SessionDeps) {
       let reason: SendNotice | null = typeof sent === "number" ? null : result.notSent ? { kind: "notSent" } : notice;
       if (result.kind === "read") {
         const own = await isOwn(result.link);
-        if (reason && result.link.status === "completed") {
+        if (reason && reason.kind !== "byOther" && result.link.status === "completed") {
           const from = wallet ?? (sending && sending !== "running" ? sending.wallet : null);
           // This wallet may have completed it from another device.
           const used = from && (await usedBy(from, id, deps.chain).catch(() => null));
@@ -208,7 +206,7 @@ export function createLinkSession(deps: SessionDeps) {
         if (result.kind === "short") return void check({ fresh: true, notice: null });
         if (result.kind === "paid") {
           const { txHash, paidAt, networkCost } = result;
-          return finish({ txHash, paidAt, address: link.address, units: BigInt(link.units), name: link.name, networkCost }, wallet!);
+          return void finish({ txHash, paidAt, address: link.address, units: BigInt(link.units), name: link.name, networkCost }, wallet!);
         }
         set({ active: null, sending: "running" });
         void check();

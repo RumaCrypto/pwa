@@ -123,7 +123,8 @@ describe("a send without a result is always confirming", () => {
 
 describe("a link this device already sent to", () => {
   const sent = NOW / 1_000 - 60;
-  it.each([["open", {}], ["past its expiry", { now: open.expiresAt + 1 }], ["without a session", { signedIn: false, wallet: null }], ["with no balance", { balance: 0n }]])(
+  const closed = (status: "expired" | "cancelled"): PublicLink => ({ status, name: "Mario", units: "20000000", pending: false, serverNow: NOW });
+  it.each([["open", {}], ["past its expiry", { now: open.expiresAt + 1 }], ["without a session", { signedIn: false, wallet: null }], ["with no balance", { balance: 0n }], ["expired", { link: closed("expired") }], ["cancelled", { link: closed("cancelled") }]])(
     "is completed, never offered: %s", (_, input) =>
       expect(screen({ sent, ...input })).toEqual({ kind: "completed", name: "Mario", units: 20_000_000n, completedAt: sent * 1_000 }));
   it("only claims the money didn't move when it is known", () => {

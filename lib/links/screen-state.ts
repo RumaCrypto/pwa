@@ -61,9 +61,9 @@ export function linkScreen({ link, error, sending, sent, signedIn, wallet, balan
   if (link.status === "blocked") return { kind: "blocked" };
   const { name } = link;
   if (link.status === "completed") return { kind: "completed", name, units: BigInt(link.units), completedAt: link.completedAt };
-  if (link.status !== "open") return { kind: link.status, name };
-  // The server may not know yet; a second send would only fail.
+  // The server may not know yet, whatever it says; a second send would only fail.
   if (typeof sent === "number") return { kind: "completed", name, units: BigInt(link.units), completedAt: sent * 1_000 };
+  if (link.status !== "open") return { kind: link.status, name };
   if (now + clockOffset >= link.expiresAt) return { kind: "expired", name };
 
   if (!signedIn || !wallet) return { kind: "guest", link };

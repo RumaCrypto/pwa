@@ -67,6 +67,11 @@ export function forgetTabSend(wallet: Address, id: string): void {
   if (!isSending(wallet, id)) tabSends.delete(pendingSendKey(wallet, id));
 }
 
+/** For a send found paid later, when the device can't store that. */
+export function rememberPaid(send: PendingSend, result: Paid): void {
+  tabSends.set(pendingSendKey(send.wallet, send.id), { send, result });
+}
+
 /** Sends the link's exact transfer. Throws only when this send moved nothing; any doubt is "unknown". */
 export async function sendLink(link: LinkFields & { id: string }, wallet: Address, deps: SendDeps): Promise<SendResult> {
   const key = pendingSendKey(wallet, link.id);

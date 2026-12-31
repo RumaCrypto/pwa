@@ -31,7 +31,7 @@ const logs = [
 
 function phone() {
   const data = new Map<string, string>();
-  const net = { used: false, down: false, timestamp: HEAD.timestamp, blocked: false };
+  const net = { used: false, down: false, timestamp: HEAD.timestamp, blocked: false, full: false };
   const online = <T,>(value: () => T) => vi.fn(async () => {
     if (net.down) throw new Error("offline");
     return value();
@@ -46,7 +46,11 @@ function phone() {
     },
     key: (i: number) => [...data.keys()][i] ?? null,
     getItem: (key: string) => (guard(), data.get(key) ?? null),
-    setItem: (key: string, value: string) => (guard(), void data.set(key, value)),
+    setItem: (key: string, value: string) => {
+      guard();
+      if (net.full) throw new Error("QuotaExceededError");
+      data.set(key, value);
+    },
     removeItem: (key: string) => (guard(), void data.delete(key)),
   };
   const chain = {
@@ -65,11 +69,12 @@ function phone() {
   const attempt = vi.fn(async () => ({ validBefore: saved.validBefore, fromBlock: 990n }));
   const record = vi.fn<SessionDeps["record"]>();
   let answer: { sent(): void; failed(error: Error): void; signed(): void } = { sent() {}, failed() {}, signed() {} };
+  let show = () => {};
   /** A visit to the page; each one is another component, or another tab. */
   const visit = (signing = false) => {
     const session = createLinkSession({
       id: ID, wallet: ANA, signedIn: true, api, chain, storage, record,
-      page: { hidden: () => false, onChange: () => () => {} },
+      page: { hidden: () => false, onChange: (run) => ((show = run), () => {}) },
       send: () =>
         sendLink({ id: ID, ...fields }, ANA, {
           attempt, chain, storage,
@@ -90,7 +95,7 @@ function phone() {
     const stop = session.start();
     return { session, stop, state: session.getState, screen: () => screenOf(session.getState()) };
   };
-  return { visit, net, api, storage, data, record, attempt, answer: () => answer };
+  return { visit, show: () => show(), chain, net, api, storage, data, record, attempt, answer: () => answer };
 }
 
 const screenOf = ({ link, error, sending, sent }: LinkState) =>
@@ -303,6 +308,14 @@ describe("a link this device already completed", () => {
     expect(p.attempt).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["expired", "cancelled"] as const)("wins over a link that is now %s", async (status) => {
+    const p = await paid();
+    p.api.read.mockResolvedValue({ status, name: "Mario", units: "20000000", pending: false, serverNow: NOW });
+    const again = p.visit();
+    await settled();
+    expect(again.screen()).toBe("completed");
+  });
+
   it("can't rule it out when storage is blocked", async () => {
     const p = await paid();
     p.net.blocked = true;
@@ -310,6 +323,47 @@ describe("a link this device already completed", () => {
     const again = p.visit();
     await settled();
     expect(again.state().sent).toBe("unknown");
+  });
+});
+
+describe("a paid send that couldn't be marked", () => {
+  it.each(["this tab", "an earlier visit"])("is still known in the tab when it was sent from %s", async (from) => {
+    const p = phone();
+    if (from === "an earlier visit") savePendingSend(p.storage, ANA, ID, saved);
+    const tab = p.visit();
+    await settled();
+    if (from === "this tab") {
+      void tab.session.send(open);
+      await settled();
+      p.answer().failed(new Error("fetch failed"));
+      await settled();
+    }
+    p.net.full = true;
+    p.net.used = true;
+    await after(10);
+    expect(tab.state().done).toMatchObject({ txHash: HASH });
+    tab.stop();
+
+    // Nothing else can tell: no saved copy, no Base, and a server that is behind.
+    p.data.clear();
+    p.net.down = true;
+    const again = p.visit();
+    await settled();
+    expect(again.screen()).toBe("completed");
+  });
+
+  it("keeps its saved copy, which settles the same way after a reload", async () => {
+    const p = phone();
+    savePendingSend(p.storage, ANA, ID, saved);
+    p.net.full = true;
+    p.net.used = true;
+    const tab = p.visit();
+    await settled();
+    tab.stop();
+    forgetTabSend(ANA, ID);
+    const again = p.visit();
+    await settled();
+    expect(again.state().done).toMatchObject({ txHash: HASH });
   });
 });
 
@@ -343,6 +397,18 @@ describe("someone else completes it first", () => {
     net.down = false;
     await after(3);
     expect(tab.state()).toMatchObject({ link: completed, sending: null, notice: { kind: "byOther" } });
+  });
+
+  it("asks Base only once, and never goes back to confirming", async () => {
+    const { tab, net, chain, show } = await tap(() => {});
+    expect(tab.state().notice).toEqual({ kind: "byOther" });
+    chain.authorizationUsed.mockClear();
+    net.down = true;
+    show();
+    await settled();
+    expect(tab.screen()).toBe("completed");
+    expect(tab.state().notice).toEqual({ kind: "byOther" });
+    expect(chain.authorizationUsed).not.toHaveBeenCalled();
   });
 
   it("keeps the plain notice when the link was blocked", async () => {
