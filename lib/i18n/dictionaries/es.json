@@ -726,6 +726,7 @@
   "cashflow.add.question": "¿Cómo pones el dinero?",
   "cashflow.add.bank": "Agregar desde el banco",
   "cashflow.add.bankHint": "Desde tu banco, a través de un comerciante de p2p.me. Llega en minutos.",
+  "cashflow.add.verifyFirst": "Primero verifica tu cuenta: por ahora tu límite aquí es $0.",
   "cashflow.add.cash": "Efectivo en un punto Ruma",
   "cashflow.add.cashHint": "Más de 900 puntos. Muestra tu código y entrega el efectivo.",
   "cashflow.add.wallet": "Agregar desde una wallet",

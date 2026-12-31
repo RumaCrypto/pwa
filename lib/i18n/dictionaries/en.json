@@ -726,6 +726,7 @@
   "cashflow.add.question": "How are you putting the money in?",
   "cashflow.add.bank": "Add from bank",
   "cashflow.add.bankHint": "From your bank, through a p2p.me merchant. Arrives in minutes.",
+  "cashflow.add.verifyFirst": "Verify your account first: for now your limit here is $0.",
   "cashflow.add.cash": "Cash at a Ruma point",
   "cashflow.add.cashHint": "Over 900 points. Show your code and hand over the cash.",
   "cashflow.add.wallet": "Add from a wallet",

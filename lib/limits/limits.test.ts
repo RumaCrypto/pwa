@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { LEVEL_THRESHOLDS, MAX_LEVEL, MAX_RP, levelForRp, rpFromBuyLimit } from "./limits";
+import { LEVEL_THRESHOLDS, MAX_LEVEL, MAX_RP, levelForRp, rpFromBuyLimit, mustVerifyToBuy } from "./limits";
+import { fromNumber } from "@/lib/money/money";
 
 describe("levelForRp", () => {
   it("is level 0 with no reputation", () => {
@@ -33,4 +34,15 @@ describe("rpFromBuyLimit", () => {
     expect(rpFromBuyLimit(600, 0)).toBe(0);
     expect(rpFromBuyLimit(600, Number.NaN)).toBe(0);
   });
+});
+
+describe("mustVerifyToBuy", () => {
+  const buy = (usdc: number) => ({ buy: fromNumber(usdc, "USD") });
+
+  it("asks to verify when the limit was read and is 0", () => expect(mustVerifyToBuy(buy(0))).toBe(true));
+  it("doesn't above 0, even by a cent", () => {
+    expect(mustVerifyToBuy(buy(0.01))).toBe(false);
+    expect(mustVerifyToBuy(buy(300))).toBe(false);
+  });
+  it("doesn't while loading or after a failed read: both have no limits", () => expect(mustVerifyToBuy(null)).toBe(false));
 });
