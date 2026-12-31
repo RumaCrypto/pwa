@@ -591,7 +591,7 @@
   "depositFlow.amount.continue": "Continue",
   "depositFlow.amount.limit.title": "You can add up to {amount}",
   "depositFlow.amount.limit.unknown": "Your purchase limit",
-  "depositFlow.amount.limit.subtitle": "Per purchase · verify to raise your limit",
+  "depositFlow.amount.limit.subtitle": "Verify to raise your limit",
   "depositFlow.amount.limit.exceeded": "This amount is over your deposit limit",
   "depositFlow.review.title": "Review your purchase",
   "depositFlow.review.paying": "You are paying",

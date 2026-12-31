@@ -113,7 +113,7 @@ export default function AddMoneyBankAmountStep() {
         <p className={clsx(hasFee && "invisible")}>{t("depositFlow.amount.hint")}</p>
       </div>
 
-      <div className="mt-8 text-center">
+      <div className="mt-4 text-center">
         <p style={typography.body3} className="text-text-tertiary">
           {t("depositFlow.amount.sending")}
         </p>
@@ -123,7 +123,7 @@ export default function AddMoneyBankAmountStep() {
         </p>
       </div>
 
-      <Card className="mt-5 flex items-center justify-between gap-3 px-4 py-4">
+      <Card className="mt-5 flex items-center justify-between gap-3 px-4 py-3">
         <p style={typography.heading4}>{t("depositFlow.amount.usdc")}</p>
         <p style={typography.heading4} className={error ? "text-danger" : undefined}>
           {loading ? t("sendFlow.step2.rateLoading") : error ? t("sendFlow.step2.rateError") : usdc ? format(usdc) : "—"}
@@ -131,20 +131,21 @@ export default function AddMoneyBankAmountStep() {
       </Card>
 
       <button onClick={() => router.push("/limits")} className="mt-3 block w-full text-left">
-        <Card className="flex items-center gap-3 px-4 py-4">
-          <div className="min-w-0 flex-1">
-            <p style={typography.heading4}>
-              {limitLoading
-                ? t("common.loading")
-                : limit
-                  ? t("depositFlow.amount.limit.title", { amount: format(limit) })
-                  : t("depositFlow.amount.limit.unknown")}
-            </p>
-            <p style={typography.body4} className={clsx("mt-0.5", overLimit ? "text-danger" : "text-text-secondary")}>
+        {/* Two short lines in every state: any more hides the last row of keys on a phone. */}
+        <Card className="px-4 py-3">
+          <p style={typography.heading4}>
+            {limitLoading
+              ? t("common.loading")
+              : limit
+                ? t("depositFlow.amount.limit.title", { amount: format(limit) })
+                : t("depositFlow.amount.limit.unknown")}
+          </p>
+          <div className="flex items-center justify-between gap-3">
+            <p style={typography.body5} className={overLimit ? "text-danger" : "text-text-secondary"}>
               {overLimit ? t("depositFlow.amount.limit.exceeded") : t("depositFlow.amount.limit.subtitle")}
             </p>
+            <Badge variant="dark">{t("home.limit.action")}</Badge>
           </div>
-          <Badge variant="dark">{t("home.limit.action")}</Badge>
         </Card>
       </button>
 

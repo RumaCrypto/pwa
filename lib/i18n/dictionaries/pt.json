@@ -591,7 +591,7 @@
   "depositFlow.amount.continue": "Continuar",
   "depositFlow.amount.limit.title": "Você pode adicionar até {amount}",
   "depositFlow.amount.limit.unknown": "Seu limite de compra",
-  "depositFlow.amount.limit.subtitle": "Por compra · verifique-se para aumentar seu limite.",
+  "depositFlow.amount.limit.subtitle": "Verifique-se para aumentar",
   "depositFlow.amount.limit.exceeded": "Este valor ultrapassa seu limite",
   "depositFlow.review.title": "Revise sua compra",
   "depositFlow.review.paying": "Você está pagando",
