@@ -107,9 +107,11 @@ export default function AddMoneyBankAmountStep() {
         </Button>
       }
     >
-      <p style={typography.body3} className="text-text-secondary">
-        {t("depositFlow.amount.hint")}
-      </p>
+      {/* One place for both, so the keypad doesn't move when the first one goes. */}
+      <div style={typography.body3} className="grid text-text-secondary *:col-start-1 *:row-start-1">
+        {hasFee && <p>{t("links.feeIncluded", { amount: formatLinkAmount(displayCents(left, "down"), language) })}</p>}
+        <p className={clsx(hasFee && "invisible")}>{t("depositFlow.amount.hint")}</p>
+      </div>
 
       <div className="mt-8 text-center">
         <p style={typography.body3} className="text-text-tertiary">
@@ -127,12 +129,6 @@ export default function AddMoneyBankAmountStep() {
           {loading ? t("sendFlow.step2.rateLoading") : error ? t("sendFlow.step2.rateError") : usdc ? format(usdc) : "—"}
         </p>
       </Card>
-
-      {hasFee && (
-        <p style={typography.body4} className="mt-2 px-4 text-text-secondary">
-          {t("links.feeIncluded", { amount: formatLinkAmount(displayCents(left, "down"), language) })}
-        </p>
-      )}
 
       <button onClick={() => router.push("/limits")} className="mt-3 block w-full text-left">
         <Card className="flex items-center gap-3 px-4 py-4">
