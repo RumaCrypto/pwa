@@ -10,6 +10,7 @@ import { LinkHero } from "@/components/links/link-hero";
 import { useLinkStatus } from "@/components/links/own-links";
 import { typography } from "@/constants/typography";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
+import { useCopy } from "@/hooks/use-copy";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { closedLink, type ClosedLink } from "@/lib/links/ask";
 import type { LinkApi } from "@/lib/links/client";
@@ -33,7 +34,7 @@ export function LinkReady({ api, id, url, amount, showQr, onClosed, onBack }: Li
   const { t } = useI18n();
   const statusOf = useLinkStatus();
   const [closed, setClosed] = useState<ClosedLink | null>(null);
-  const [copy, setCopy] = useState<"idle" | "done" | "failed">("idle");
+  const { state: copied, copy } = useCopy();
   const content = useRef<HTMLDivElement>(null);
   const shares = canShare();
 
@@ -53,16 +54,6 @@ export function LinkReady({ api, id, url, amount, showQr, onClosed, onBack }: Li
     check();
   }, [check]);
   useAutoRefresh(check, check, CHECK_MS);
-
-  const copyUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopy("done");
-      setTimeout(() => setCopy("idle"), 2000);
-    } catch {
-      setCopy("failed");
-    }
-  };
 
   if (closed) {
     return (
@@ -93,9 +84,9 @@ export function LinkReady({ api, id, url, amount, showQr, onClosed, onBack }: Li
               {t("receive.share")}
             </Button>
           )}
-          <Button variant={shares ? "secondary" : "primary"} onClick={copyUrl}>
+          <Button variant={shares ? "secondary" : "primary"} onClick={() => copy(url)}>
             <Copy size={18} aria-hidden />
-            <span aria-live="polite">{copy === "done" ? t("receive.copied") : t("receive.copy")}</span>
+            <span aria-live="polite">{copied === "done" ? t("receive.copied") : t("receive.copy")}</span>
           </Button>
         </div>
       }
@@ -118,7 +109,7 @@ export function LinkReady({ api, id, url, amount, showQr, onClosed, onBack }: Li
         <p style={typography.body4} className="mt-2 text-center text-text-tertiary">
           {t("links.ready.hint")}
         </p>
-        {copy === "failed" && (
+        {copied === "failed" && (
           <p role="alert" style={typography.body4} className="mt-3 text-center text-danger">
             {t("links.ready.copyFailed")}
           </p>

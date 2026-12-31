@@ -5,8 +5,9 @@ import { toViemAccount, usePrivy, useSign7702Authorization, useWallets } from "@
 import { createWalletClient, custom, isAddress, type Address, type Transport, type WalletClient } from "viem";
 import { DEFAULT_SETTLEMENT_NETWORK } from "@/constants/blockchain";
 import { FLAGS } from "@/lib/flags";
+import { isShortOfGas, type RpcTransaction } from "@/lib/gas/client";
 import { serializableOwner } from "@/lib/gas/pimlico/owner";
-import { createPimlicoSender, type GasCharge, type PimlicoOwner, type SendBatch } from "@/lib/gas/pimlico/sender";
+import { createPimlicoSender, needsDelegation, toAaCall, type GasCharge, type PimlicoOwner, type SendBatch } from "@/lib/gas/pimlico/sender";
 import { pimlicoTransport } from "@/lib/gas/pimlico/transport";
 import type { SignBuyFee } from "@/lib/fees/buy-fee-client";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
@@ -22,14 +23,16 @@ const DIAMOND_ADDRESS: Address | null = DIAMOND && isAddress(DIAMOND) ? DIAMOND 
  * was covered, so the caller can store the order's network cost.
  * `sendBatch` always goes through Pimlico, even for a wallet with ETH, so
  * several calls land atomically; null without Pimlico. `signTypedData` signs
- * as the wallet's owner key, which USDC checks for the buy fee.
+ * as the wallet's owner key, which USDC checks for the buy fee. `checkGas`
+ * throws NotEnoughUsdcForGas when a transaction would leave too little USDC
+ * for its gas; it never asks for a signature, so a new wallet isn't checked.
  */
 export function useP2pWalletClient() {
   const { user, getAccessToken } = usePrivy();
   const { wallets } = useWallets();
   const { signAuthorization } = useSign7702Authorization();
 
-  return useCallback(async (): Promise<{ walletClient: WalletClient; address: Address; gasCharges: () => GasCharge[]; sendBatch: SendBatch | null; signTypedData: SignBuyFee }> => {
+  return useCallback(async (): Promise<{ walletClient: WalletClient; address: Address; gasCharges: () => GasCharge[]; sendBatch: SendBatch | null; signTypedData: SignBuyFee; checkGas: ((tx: RpcTransaction) => Promise<void>) | null }> => {
     const address = user?.wallet?.address as Address | undefined;
     if (!address) throw new Error("No wallet connected");
 
@@ -70,6 +73,12 @@ export function useP2pWalletClient() {
 
     const walletClient = createWalletClient({ account: address, chain: DEFAULT_SETTLEMENT_NETWORK, transport });
     const signTypedData: SignBuyFee = async (typedData) => (await (ownerPromise ??= makeOwner())).signTypedData(typedData as never);
-    return { walletClient, address, gasCharges: () => [...charges], sendBatch, signTypedData };
+    const checkGas = send
+      ? async (tx: RpcTransaction) => {
+          if (!(await isShortOfGas(provider, address, tx)) || needsDelegation(await baseClient.getCode({ address }))) return;
+          await send.price([toAaCall(tx)]);
+        }
+      : null;
+    return { walletClient, address, gasCharges: () => [...charges], sendBatch, signTypedData, checkGas };
   }, [user?.wallet?.address, wallets, getAccessToken, signAuthorization]);
 }

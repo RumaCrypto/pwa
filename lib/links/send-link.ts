@@ -44,6 +44,8 @@ const MAX_VALIDITY_S = 15 * 60;
 /** Sends running in this tab, before storage knows about them. */
 const running = new Set<string>();
 
+export const isSending = (wallet: Address, id: string): boolean => running.has(pendingSendKey(wallet, id));
+
 /** Sends the link's exact transfer. Throws only when this send moved nothing; any doubt is "unknown". */
 export async function sendLink(link: LinkFields & { id: string }, wallet: Address, deps: SendDeps): Promise<SendResult> {
   const key = pendingSendKey(wallet, link.id);

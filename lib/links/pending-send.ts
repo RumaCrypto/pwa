@@ -16,8 +16,12 @@ export interface PendingSend {
 
 export type SendStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
+export type DeviceStorage = SendStorage & Pick<Storage, "key" | "length">;
+
+const PREFIX = "ruma:link-send:";
+
 /** Per wallet, so another account on this phone doesn't see it. */
-export const pendingSendKey = (wallet: Address, id: string) => `ruma:link-send:${wallet.toLowerCase()}:${id}`;
+export const pendingSendKey = (wallet: Address, id: string) => `${PREFIX}${wallet.toLowerCase()}:${id}`;
 
 const isDecimal = (value: unknown) => typeof value === "string" && /^\d+$/.test(value);
 
@@ -53,4 +57,14 @@ export function savePendingSend(storage: SendStorage, wallet: Address, id: strin
 
 export function clearPendingSend(storage: SendStorage, wallet: Address, id: string): void {
   storage.removeItem(pendingSendKey(wallet, id));
+}
+
+/** Any wallet's send for this link, for when nobody is signed in. */
+export function pendingSendOnDevice(storage: DeviceStorage, id: string): PendingSend | null {
+  for (let i = 0; i < storage.length; i++) {
+    const [wallet, linkId] = storage.key(i)?.startsWith(PREFIX) ? storage.key(i)!.slice(PREFIX.length).split(":") : [];
+    const send = linkId === id && readPendingSend(storage, wallet as Address, id);
+    if (send) return send;
+  }
+  return null;
 }

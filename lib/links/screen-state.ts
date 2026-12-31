@@ -1,0 +1,83 @@
+import type { Address } from "viem";
+import type { PendingSend } from "./pending-send";
+import type { PublicLink } from "./rules";
+
+export type OpenLink = Extract<PublicLink, { status: "open" }>;
+
+/** "running" is a send this tab hasn't saved yet. */
+export type Unresolved = PendingSend | "running";
+
+/** One member per kind, so a kind can be picked out of the union. */
+type Of<Kind extends string, Data = object> = Kind extends string ? { kind: Kind } & Data : never;
+
+export type LinkScreen =
+  | Of<"loading" | "unreachable" | "missing" | "disabled" | "blocked" | "tampered" | "confirming">
+  | Of<"expired" | "cancelled", { name: string }>
+  | Of<"completed", { name: string; units: bigint; completedAt: number }>
+  | Of<"owner" | "guest" | "ready", { link: OpenLink }>
+  | Of<"short", { link: OpenLink; missing: bigint; suggested: bigint }>;
+
+export interface LinkScreenInput {
+  link: PublicLink | null;
+  error: string | null;
+  sending: Unresolved | null;
+  /** Null while the session loads. */
+  signedIn: boolean | null;
+  wallet: Address | null;
+  /** Null until it is read. */
+  balance: bigint | null;
+  /** The server's clock minus the phone's, in ms. */
+  clockOffset: number;
+  now: number;
+}
+
+/** These say something about the link itself, so they beat what was read before. */
+const FINAL_ERRORS = new Map<string, "missing" | "disabled" | "blocked" | "tampered">([
+  ["not-found", "missing"],
+  ["disabled", "disabled"],
+  ["blocked", "blocked"],
+  ["tampered", "tampered"],
+]);
+
+/** Room for the gas, whoever ends up covering it. */
+const GAS_ROOM = 100_000n;
+
+/** The one place that decides what `/p/[id]` shows. */
+export function linkScreen({ link, error, sending, signedIn, wallet, balance, clockOffset, now }: LinkScreenInput): LinkScreen {
+  // Money may be moving: nothing else can be claimed.
+  if (sending) return { kind: "confirming" };
+  // Without a session we don't know yet whether a send is saved.
+  if (signedIn === null) return { kind: "loading" };
+
+  const final = error === null ? undefined : FINAL_ERRORS.get(error);
+  if (final) return { kind: final };
+  if (!link) return { kind: error === null ? "loading" : "unreachable" };
+
+  if (link.status === "blocked") return { kind: "blocked" };
+  const { name } = link;
+  if (link.status === "completed") return { kind: "completed", name, units: BigInt(link.units), completedAt: link.completedAt };
+  if (link.status !== "open") return { kind: link.status, name };
+  if (now + clockOffset >= link.expiresAt) return { kind: "expired", name };
+
+  if (!signedIn) return { kind: "guest", link };
+  if (!wallet) return { kind: "loading" };
+  if (wallet.toLowerCase() === link.address.toLowerCase()) return { kind: "owner", link };
+  if (balance === null) return { kind: "loading" };
+  const missing = BigInt(link.units) - balance;
+  return missing > 0n ? { kind: "short", link, missing, suggested: missing + GAS_ROOM } : { kind: "ready", link };
+}
+
+const DELAYS_S = [3, 5, 10, 20, 30];
+
+/** Ms to wait before check number `n`, counted from 0. */
+export function nextCheckDelay(n: number): number {
+  return DELAYS_S[Math.min(n, DELAYS_S.length - 1)] * 1_000;
+}
+
+const CENT = 10_000n;
+
+/** Units in whole cents: a balance goes down, what is missing goes up. */
+export function displayCents(units: bigint, towards: "down" | "up"): bigint {
+  const down = units - (units % CENT);
+  return towards === "up" && down < units ? down + CENT : down;
+}
