@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { RpcRequestError, decodeFunctionData, encodeEventTopics, encodeFunctionData, erc20Abi, maxUint256, pad, toHex, type Address, type Hex } from "viem";
 import { base, optimism } from "viem/chains";
+import { transferWithAuthorizationData } from "@/lib/fees/buy-fee-authorization";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import type { GasMode } from "./gas-mode";
 import { usdcTransferredBy } from "./erc20";
@@ -21,6 +22,15 @@ import {
   type GasLimits,
   type PrepareDeps,
 } from "./sender";
+
+/** A transfer `from` signed, as a request link sends it. */
+const signedTransfer = (from: Address, value: bigint): AaCall => ({
+  to: USDC_ADDRESS_BASE,
+  value: 0n,
+  data: transferWithAuthorizationData({
+    from, to: "0x2222222222222222222222222222222222222222", value, validAfter: 0n, validBefore: 1n, nonce: pad("0x1"), signature: "0x1234",
+  }),
+});
 
 type PrepareArgs = { calls: AaCall[]; authorization?: { chainId: number; nonce: number } };
 /** Records every bundler `prepareUserOperation`; `failWhen` makes a matching one fail simulation. */
@@ -274,6 +284,13 @@ describe("prepareGasOperation", () => {
     expect(prepareCalls).toHaveLength(1); // the estimate pass only
   });
 
+  it("sets aside what the owner's signed transfer moves", async () => {
+    const owner: Address = "0x1111111111111111111111111111111111111111";
+    const { deps } = fakeDeps({ modes: ["erc20"], owner, balance: vi.fn(async () => 1_000_000n) });
+    await expect(prepareGasOperation(deps, [signedTransfer(owner, 1_000_000n)])).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+    await expect(prepareGasOperation(deps, [signedTransfer(RECIPIENT, 1_000_000n)])).resolves.toMatchObject({ mode: "erc20" });
+  });
+
   it("refuses before signing when the erc20 estimate fails on a low balance", async () => {
     const { deps } = fakeDeps({
       modes: ["erc20"],
@@ -450,6 +467,25 @@ describe("createPimlicoSender", () => {
     const approve = decodeFunctionData({ abi: erc20Abi, data: probe.calls[0].data });
     expect(approve.functionName).toBe("approve");
     expect(approve.args).toEqual([PAYMASTER, maxUint256]);
+  });
+
+  it("knows a signed transfer spends the wallet's own USDC", async () => {
+    bundlerStub.request = async ({ method }: { method: string }) =>
+      method === "ruma_getGasMode"
+        ? { mode: "erc20" }
+        : { quotes: [{ paymaster: PAYMASTER, exchangeRate: toHex(3_000_000_000n), postOpGas: toHex(30_000n) }] };
+    bundlerStub.failWhen = () => false;
+    const sender = createPimlicoSender({
+      owner: { address: OWNER } as never,
+      client: { getCode: async () => "0x", getTransactionCount: async () => 7, readContract: async () => 1_000_000n } as never,
+      chain: base,
+      gasToken: USDC_ADDRESS_BASE,
+      rpcUrl: "http://localhost/api/aa/rpc",
+      getToken: async () => null,
+      signAuthorization: async ({ chainId, nonce }) => ({ chainId, nonce, r: "0x01", s: "0x02", yParity: 0 }) as never,
+      diamond: null,
+    });
+    await expect(sender([signedTransfer(OWNER, 1_000_000n)])).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
   });
 
   it("reports pricing before it finds the wallet short of gas", async () => {

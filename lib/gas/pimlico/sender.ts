@@ -116,6 +116,8 @@ export type PreparedOp = GasEstimate & { maxFeePerGas: bigint; maxPriorityFeePer
 
 export interface PrepareDeps<Op extends PreparedOp = PreparedOp> {
   diamond: Address | null;
+  /** The wallet that sends: a transfer it signed counts as its spending. */
+  owner?: Address;
   /** The ERC-20 gas is paid in, in erc20 mode. */
   token: Address;
   /** The token needs its approval reset to 0 first (USDT on Ethereum). */
@@ -167,7 +169,7 @@ export async function prepareGasOperation<Op extends PreparedOp>(
 
 /** What the wallet's gas token holds besides what `calls` move. */
 async function usdcLeft<Op extends PreparedOp>(deps: PrepareDeps<Op>, calls: AaCall[]): Promise<bigint> {
-  return (await deps.balance()) - usdcTransferredBy(calls, deps.token);
+  return (await deps.balance()) - usdcTransferredBy(calls, deps.token, deps.owner);
 }
 
 /**
@@ -349,6 +351,7 @@ export function createPimlicoSender<C extends Chain>(deps: {
       return await use(
         {
           diamond,
+          owner: owner.address,
           token: gasToken,
           resetApproval: deps.resetApproval,
           getMode: async (c) => {

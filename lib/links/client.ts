@@ -115,6 +115,7 @@ export function createLinkApi(getToken: GetToken, fetcher: typeof fetch = (...ar
       const { validBefore, fromBlock } = await call<{ validBefore?: unknown; fromBlock?: unknown }>(linkPath(id, "/attempt"), {
         session: true,
         body: { wallet },
+        ms: CHAIN_CALL_MS,
       });
       if (typeof validBefore !== "number" || typeof fromBlock !== "string" || !/^\d+$/.test(fromBlock)) throw new LinkApiError("unavailable");
       return { validBefore, fromBlock: BigInt(fromBlock) };
