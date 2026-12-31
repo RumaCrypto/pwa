@@ -113,6 +113,26 @@ describe("link routes", () => {
     expect(redis.get).not.toHaveBeenCalled();
   });
 
+  it("ask Redis once for a robot that repeats a preview, and alert once; the page always asks", async () => {
+    vi.useFakeTimers();
+    redis.url = "redis://unused";
+    const altered = [ID, Object.entries({ userId: "u", units: "x" }).flat(), 0, [], 1];
+    const run = vi.fn(async () => altered);
+    redis.get = async () => ({ eval: run, exists: async () => 0, multi: () => ({ incr: () => ({ pExpire: () => ({ exec: async () => [1] }) }) }) });
+    const s = await server();
+    expect(await Promise.all([s.preview(ID), s.preview(ID)])).toEqual([null, null]);
+    await s.preview(ID);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledTimes(1);
+    for (let i = 2; i < 4; i++) {
+      await expectAnswer(s.read(), 409, { error: "tampered" });
+      expect(run).toHaveBeenCalledTimes(i);
+    }
+    await vi.advanceTimersByTimeAsync(5_000);
+    await s.preview(ID);
+    expect(run).toHaveBeenCalledTimes(4);
+  });
+
   it("have no preview when Redis refuses the connection", async () => {
     redis.url = "redis://unused";
     redis.get = () => Promise.reject(new Error("ECONNREFUSED"));

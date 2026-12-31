@@ -4,6 +4,7 @@ import { base } from "viem/chains";
 import { FLAGS } from "../flags";
 import { guardRequest } from "../intents/guard";
 import { userOwnsEmbeddedWallet, verifyPrivyToken } from "../intents/privy-server";
+import { createBriefMemory } from "./brief-memory";
 import { baseLinkChain } from "./chain";
 import { within } from "./deadline";
 import { isLinkId } from "./fingerprint";
@@ -94,9 +95,15 @@ export async function linkUserRoute(
   return respondWith((deps) => run(deps, userId), allow && ((limiters) => allow(limiters, userId)));
 }
 
-/** What the chat preview may say. Never throws, and all its steps share one wait. */
+const previews = createBriefMemory<Promise<LinkPreviewData | null>>(5_000, 500);
+
+/** What the chat preview may say. Never throws. A robot that repeats it costs one read every few seconds. */
 export async function readPreview(id: string): Promise<LinkPreviewData | null> {
-  if (!FLAGS.requestLinks || !isLinkId(id)) return null;
+  return FLAGS.requestLinks && isLinkId(id) ? previews(id, () => loadPreview(id)) : null;
+}
+
+/** All its steps share one wait. */
+async function loadPreview(id: string): Promise<LinkPreviewData | null> {
   const read = async () => {
     const deps = await linkDeps();
     return deps && previewLink(id, deps);

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { keepPage } from "@/lib/offline-pages";
 
 /**
  * Keeps the pages opened by tap for offline use, as the service worker only sees whole loads.
@@ -9,13 +10,6 @@ import { usePathname } from "next/navigation";
  */
 export function KeepPages() {
   const pathname = usePathname();
-  useEffect(() => void keep(pathname).catch(() => {}), [pathname]);
+  useEffect(() => void keepPage(pathname).catch(() => {}), [pathname]);
   return null;
-}
-
-/** The service worker saves what passes through it, under sw.ts's rules. */
-async function keep(path: string): Promise<void> {
-  if (path.startsWith("/p/") || !navigator.serviceWorker?.controller || !navigator.onLine) return;
-  const pages = await caches.open("others");
-  if (!(await pages.match(path))) await fetch(path);
 }

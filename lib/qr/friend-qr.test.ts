@@ -59,6 +59,7 @@ describe("parseLinkQr", () => {
     ["the link", URL],
     ["spaces around", ` ${URL}\n`],
     ["a trailing slash", `${URL}/`],
+    ["the domain in capitals", URL.replace(ORIGIN, ORIGIN.toUpperCase())],
     ["what other apps add", `${URL}?utm_source=chat#top`],
   ])("reads %s", (_, raw) => {
     expect(parseLinkQr(raw, ORIGIN)).toBe(ID);
