@@ -29,12 +29,29 @@ describe("linkName", () => {
     "https://x",
     "0x4f2a91",
     "a\u202Eb",
+    "\u3164",
+    "Ru\u3164ma",
+    "a\u034Fb",
+    "Ruma2",
+    "Ruma24",
   ])("rejects %j", (bad) => {
     expect(linkName(bad)).toEqual({ ok: false, reason: "not-allowed" });
   });
 
-  it.each(["Rumaldo", "J.R. Smith", "María José"])("accepts the real name %j", (name) => {
+  it.each(["Rumaldo", "J.R. Smith", "María José", "Ana ❤️", "Ana ❤︎"])("accepts the real name %j", (name) => {
     expect(linkName(name)).toEqual({ ok: true, name });
+  });
+});
+
+describe("linkName, edge cases", () => {
+  it("drops an emoji cut in half by the length limit", () => {
+    expect(linkName(`${"a".repeat(23)}😀`)).toEqual({ ok: true, name: "a".repeat(23) });
+    expect(linkName(`${"a".repeat(22)} 😀`)).toEqual({ ok: true, name: "a".repeat(22) });
+    expect(linkName(`${"a".repeat(22)}😀`)).toEqual({ ok: true, name: `${"a".repeat(22)}😀` });
+  });
+
+  it("treats a name with nothing visible as blank", () => {
+    expect(linkName("\uFE0F")).toEqual({ ok: false, reason: "empty" });
   });
 });
 

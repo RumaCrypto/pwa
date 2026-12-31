@@ -26,19 +26,23 @@ export type PublicLink =
 
 /** Names that pose as Ruma or its support, or carry a URL, address or hidden character. */
 const FORBIDDEN_NAMES = [
-  /(?<![\p{L}\p{N}])ruma(?![\p{L}\p{N}])/u,
+  /(?<!\p{L})ruma(?!\p{L})/u,
   /soporte|suporte|support/,
   /:\/\/|www\.|[\p{L}\p{N}-]\.\p{L}{2,}/u,
   /0x[0-9a-f]{4,}/,
   /\p{C}/u,
 ];
+/** Invisible characters, except the variation selectors common emoji use. */
+const INVISIBLE = /(?![\uFE0E\uFE0F])\p{Default_Ignorable_Code_Point}/u;
 
 export function linkName(raw: string): { ok: true; name: string } | { ok: false; reason: "empty" | "not-allowed" } {
-  const name = normalizeUsername(raw.normalize("NFC"));
+  // The length limit can cut an emoji in half: drop the loose half.
+  const name = normalizeUsername(raw.normalize("NFC"))?.replace(/[\uD800-\uDBFF]$/, "").trim();
   if (!name) return { ok: false, reason: "empty" };
   // Without accents or case, so "Sopórte" reads as "soporte".
   const folded = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
-  if (FORBIDDEN_NAMES.some((pattern) => pattern.test(folded))) return { ok: false, reason: "not-allowed" };
+  if (INVISIBLE.test(name) || FORBIDDEN_NAMES.some((pattern) => pattern.test(folded))) return { ok: false, reason: "not-allowed" };
+  if (!folded) return { ok: false, reason: "empty" };
   return { ok: true, name };
 }
 
