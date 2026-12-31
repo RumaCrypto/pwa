@@ -1,4 +1,5 @@
 // The operator's commands. Plain Node runs this: relative imports with extension, no TypeScript-only syntax.
+import { within } from "./deadline.ts";
 import { isLinkId } from "./fingerprint.ts";
 import {
   LINKS_AUDIT_KEY,
@@ -28,6 +29,14 @@ export interface AdminRedis {
 export interface AdminDeps {
   now(): number;
   fetcher: typeof fetch;
+  /** A line per link while a recheck runs. */
+  progress(line: string): void;
+}
+
+export interface AdminResult {
+  text: string;
+  /** False makes the script exit with an error. */
+  ok: boolean;
 }
 
 export const HELP = `Usage: REDIS_URL=... node scripts/links-admin.mjs <command>
@@ -41,6 +50,7 @@ export const HELP = `Usage: REDIS_URL=... node scripts/links-admin.mjs <command>
   disable | enable              switch request links off or on
   recheck --url <origin>        verify every link with attempts
 
+A userId looks like did:privy:abc123.
 Every command that changes something needs --by <who> --reason <why>.`;
 
 const CHANGES = new Map([
@@ -97,7 +107,8 @@ export function parseAdmin(args: string[]): AdminCommand | null {
   if (positional.length !== (needs ? 1 : 0)) return null;
   const target = positional[0] ?? "all";
   if (needs === "id" && !isLinkId(target)) return null;
-  if (needs === "user" && /\s/.test(target)) return null;
+  // Anything else would report success while the person stays as they were.
+  if (needs === "user" && !/^did:privy:[A-Za-z0-9]+$/.test(target)) return null;
 
   const origin = name === "recheck" ? originOf(flags.get("--url")!) : "";
   if (origin === null) return null;
@@ -115,50 +126,81 @@ const PAGE = 100;
 /** Between checks: stays well under the total cap. */
 const PAUSE_MS = 500;
 const VERIFY_TIMEOUT_MS = 70_000;
+const REDIS_MS = 4_000;
+
+/** Each command has its own end; one that ran out of time may still run later. */
+function bounded(redis: AdminRedis): AdminRedis {
+  const bound =
+    <A extends unknown[], R>(command: (...args: A) => Promise<R>) =>
+    (...args: A) =>
+      within(REDIS_MS, command.apply(redis, args));
+  return {
+    hGetAll: bound(redis.hGetAll),
+    hDel: bound(redis.hDel),
+    exists: bound(redis.exists),
+    set: bound(redis.set),
+    del: bound(redis.del),
+    rPush: bound(redis.rPush),
+    zRange: bound(redis.zRange),
+    zRem: bound(redis.zRem),
+    zCard: bound(redis.zCard),
+    scan: bound(redis.scan),
+    eval: bound(redis.eval),
+  };
+}
 
 const date = (ms: string | number | undefined) => {
   const at = new Date(Number(ms ?? NaN));
   return Number.isNaN(at.getTime()) ? "unreadable" : at.toISOString();
 };
 const yesNo = (value: boolean) => (value ? "yes" : "no");
-const notFound = (id: string) => `Link ${id} not found. Nothing changed.`;
+const done = (text: string): AdminResult => ({ text, ok: true });
+const refused = (text: string): AdminResult => ({ text, ok: false });
+const notFound = (id: string) => refused(`Link ${id} not found. Nothing changed.`);
 
-export async function runAdmin(args: string[], redis: AdminRedis, deps: AdminDeps): Promise<string> {
+export async function runAdmin(args: string[], client: AdminRedis, deps: AdminDeps): Promise<AdminResult> {
   const command = parseAdmin(args);
-  if (!command) return HELP;
+  if (!command) return refused(HELP);
+  const redis = bounded(client);
   const { name, target } = command;
   if (name === "show") return show(target, redis, deps.now());
-  if (name === "recheck") return recheck(command.origin, redis, deps.fetcher);
+  if (name === "recheck") return recheck(command.origin, redis, deps);
 
   if ((name === "block" || name === "unblock") && !(await redis.exists(linkKey(target)))) return notFound(target);
   // Before the change, so none goes unrecorded.
   const entry = { at: new Date(deps.now()).toISOString(), by: command.by, reason: command.reason, action: name, target };
   await redis.rPush(LINKS_AUDIT_KEY, JSON.stringify(entry));
 
+  // A valid id may still be the wrong one: the change is made, with a warning.
+  const links = CHANGES.get(name) === "user" ? await redis.zCard(linksKey(target)) : 0;
+  const warning = links === 0 ? "\nWARNING: this person has no links. Check the id." : "";
+
   switch (name) {
     case "block": {
-      const done = await redis.eval(BLOCK, { keys: [linkKey(target)], arguments: ["blocked", "1"] });
-      if (!done) return notFound(target);
-      return `Link ${target} blocked. This doesn't stop a signed transfer or return money.`;
+      const blocked = await redis.eval(BLOCK, { keys: [linkKey(target)], arguments: ["blocked", "1"] });
+      if (!blocked) return refused(`Link ${target} not found: it disappeared. The audit entry was already written.`);
+      return done(`Link ${target} blocked. This doesn't stop a signed transfer or return money.`);
     }
     case "unblock":
       // The store never writes the field on a link that isn't blocked.
       await redis.hDel(linkKey(target), "blocked");
-      return `Link ${target} unblocked.`;
+      return done(`Link ${target} unblocked.`);
     case "block-user":
       await redis.set(linkBlockedKey(target), "1");
-      return `Person ${target} blocked (${await redis.zCard(linksKey(target))} links). This doesn't stop a signed transfer or return money.`;
+      return done(`Person ${target} blocked (${links} links). This doesn't stop a signed transfer or return money.${warning}`);
     case "unblock-user":
       await redis.del(linkBlockedKey(target));
-      return `Person ${target} unblocked.`;
-    case "delete-user":
-      return `Deleted ${await deleteLinks(target, redis)} links of ${target}. A block on them stays. Transfers on Base can't be deleted.`;
+      return done(`Person ${target} unblocked.${warning}`);
+    case "delete-user": {
+      const deleted = await deleteLinks(target, redis);
+      return done(`Deleted ${deleted} links of ${target}. A block on them stays. Transfers on Base can't be deleted.${warning}`);
+    }
     case "disable":
       await redis.set(LINKS_DISABLED_KEY, "1");
-      return "Request links are off. Checks of pending transfers keep working.";
+      return done("Request links are off. Checks of pending transfers keep working.");
     default:
       await redis.del(LINKS_DISABLED_KEY);
-      return "Request links are on, unless REQUEST_LINKS_DISABLED is set on the server.";
+      return done("Request links are on, unless REQUEST_LINKS_DISABLED is set on the server.");
   }
 }
 
@@ -178,14 +220,14 @@ async function deleteLinks(userId: string, redis: AdminRedis): Promise<number> {
   }
 }
 
-async function show(id: string, redis: AdminRedis, now: number): Promise<string> {
+async function show(id: string, redis: AdminRedis, now: number): Promise<AdminResult> {
   const link = await redis.hGetAll(linkKey(id));
-  if (!link.userId) return `Link ${id} not found.`;
+  if (!link.userId) return refused(`Link ${id} not found.`);
   const ownerBlocked = (await redis.exists(linkBlockedKey(link.userId))) === 1;
   const attempts = Object.entries(await redis.hGetAll(linkAttemptsKey(id)));
   const expired = link.status === "open" && now >= Number(link.expiresAt);
 
-  return [
+  const lines = [
     `link ${id}`,
     `  owner:          ${link.userId}`,
     `  status:         ${expired ? "expired" : link.status}`,
@@ -193,6 +235,7 @@ async function show(id: string, redis: AdminRedis, now: number): Promise<string>
     `  created:        ${date(link.createdAt)}`,
     `  expires:        ${date(link.expiresAt)}`,
     ...(link.completedAt ? [`  completed:      ${date(link.completedAt)}`] : []),
+    ...(link.txHash ? [`  tx:             ${link.txHash}`] : []),
     `  link blocked:   ${yesNo(link.blocked === "1")}`,
     `  owner blocked:  ${yesNo(ownerBlocked)}`,
     `  attempts:       ${attempts.length}`,
@@ -201,7 +244,8 @@ async function show(id: string, redis: AdminRedis, now: number): Promise<string>
       const [, validBefore, createdAt] = value.split(":");
       return `    ${wallet}  started ${date(Number(createdAt) * 1_000)}  valid until ${date(Number(validBefore) * 1_000)}`;
     }),
-  ].join("\n");
+  ];
+  return done(lines.join("\n"));
 }
 
 async function idsWithAttempts(redis: AdminRedis): Promise<string[]> {
@@ -216,8 +260,10 @@ async function idsWithAttempts(redis: AdminRedis): Promise<string[]> {
   return [...ids].filter(isLinkId);
 }
 
-/** The link's status after the server checks it; throws when it couldn't. */
-async function verify(url: string, fetcher: typeof fetch): Promise<string> {
+type Outcome = "completed" | "not paid" | "still unknown";
+
+/** What the server's answer says about the link; throws when it couldn't check. */
+async function verify(url: string, fetcher: typeof fetch): Promise<Outcome | "blocked"> {
   const response = await fetcher(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -226,27 +272,37 @@ async function verify(url: string, fetcher: typeof fetch): Promise<string> {
     signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const status = ((await response.json()) as { link?: { status?: unknown } }).link?.status;
-  if (typeof status !== "string") throw new Error("unexpected answer");
-  return status;
+  // PublicLink: `pending` means an attempt is still undecided.
+  const link = ((await response.json()) as { link?: { status?: unknown; pending?: unknown } }).link;
+  if (link?.status === "completed" || link?.status === "blocked") return link.status;
+  if (typeof link?.status !== "string" || typeof link.pending !== "boolean") throw new Error("unexpected answer");
+  return link.pending ? "still unknown" : "not paid";
 }
 
-async function recheck(origin: string, redis: AdminRedis, fetcher: typeof fetch): Promise<string> {
-  const lines: string[] = [];
-  let completed = 0;
-  let pending = 0;
-  let failed = 0;
-  for (const [index, id] of (await idsWithAttempts(redis)).entries()) {
+/** A blocked link's answer hides the result: read what the check saved. */
+async function savedOutcome(id: string, redis: AdminRedis): Promise<Outcome> {
+  if ((await redis.hGetAll(linkKey(id))).status === "completed") return "completed";
+  return Object.keys(await redis.hGetAll(linkAttemptsKey(id))).length > 0 ? "still unknown" : "not paid";
+}
+
+async function recheck(origin: string, redis: AdminRedis, { fetcher, progress }: AdminDeps): Promise<AdminResult> {
+  const count = { completed: 0, "not paid": 0, "still unknown": 0, failed: 0 };
+  const ids = await idsWithAttempts(redis);
+  for (const [index, id] of ids.entries()) {
     if (index > 0) await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+    let line: string;
     try {
-      const status = await verify(`${origin}/api/links/${id}/verify`, fetcher);
-      if (status === "completed") completed += 1;
-      else pending += 1;
-      lines.push(`${id}  ${status}`);
+      const answer = await verify(`${origin}/api/links/${id}/verify`, fetcher);
+      const outcome = answer === "blocked" ? await savedOutcome(id, redis) : answer;
+      count[outcome] += 1;
+      line = answer === "blocked" ? `${outcome} (blocked)` : outcome;
     } catch (error) {
-      failed += 1;
-      lines.push(`${id}  failed: ${(error as Error).message}`);
+      count.failed += 1;
+      line = `failed: ${(error as Error).message}`;
     }
+    progress(`${index + 1}/${ids.length} ${id}  ${line}`);
   }
-  return [...lines, `${completed} completed, ${pending} pending, ${failed} failed`].join("\n");
+  const summary = Object.entries(count).map(([outcome, n]) => `${n} ${outcome}`).join(", ");
+  if (count["still unknown"] + count.failed === 0) return done(summary);
+  return refused(`${summary}\nRun it again until none is unknown or failed.`);
 }

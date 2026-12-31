@@ -37,7 +37,9 @@ async function main() {
   }
 
   try {
-    console.log(await runAdmin(args, client, { now: Date.now, fetcher: fetch }));
+    const { text, ok } = await runAdmin(args, client, { now: Date.now, fetcher: fetch, progress: console.error });
+    console.log(text);
+    if (!ok) process.exitCode = 1;
   } catch (error) {
     fail("Failed; it may be half done. Check, then run it again.", error);
   } finally {

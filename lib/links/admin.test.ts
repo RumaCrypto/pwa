@@ -95,7 +95,9 @@ function fakeRedis() {
 const noFetch = vi.fn(async () => {
   throw new Error("no network");
 }) as unknown as typeof fetch;
-const run = (redis: AdminRedis, args: string[], fetcher = noFetch) => runAdmin(args, redis, { now: () => NOW, fetcher });
+const exec = (redis: AdminRedis, args: string[], fetcher = noFetch, progress: (line: string) => void = () => {}) =>
+  runAdmin(args, redis, { now: () => NOW, fetcher, progress });
+const run = async (...params: Parameters<typeof exec>) => (await exec(...params)).text;
 
 const CHANGES = [
   { args: ["block", ID], action: "block", target: ID },
@@ -146,15 +148,45 @@ describe("changes", () => {
 
   it.each(["block", "unblock"])("%s of a missing link creates nothing", async (command) => {
     const db = fakeRedis();
-    expect(await run(db.redis, [command, ID, ...WHY])).toMatch(/not found/i);
+    const result = await exec(db.redis, [command, ID, ...WHY]);
+    expect(result).toEqual({ ok: false, text: expect.stringMatching(/not found.*nothing changed/i) });
     expect(db.data.size).toBe(0);
   });
 
   it("never creates a hash for a link that vanished after the check", async () => {
     const db = fakeRedis();
     db.redis.exists = async () => 1;
-    expect(await run(db.redis, ["block", ID, ...WHY])).toMatch(/not found/i);
+    const result = await exec(db.redis, ["block", ID, ...WHY]);
+    expect(result).toEqual({ ok: false, text: expect.stringMatching(/not found.*audit entry was already written/i) });
+    expect(result.text).not.toMatch(/nothing changed/i);
     expect(db.data.has(linkKey(ID))).toBe(false);
+  });
+
+  it.each(["block-user", "unblock-user", "delete-user"])("%s acts on a person without links, with a warning", async (command) => {
+    const db = fakeRedis();
+    const args = [command, USER, ...(command === "delete-user" ? ["--yes"] : []), ...WHY];
+    const result = await exec(db.redis, args);
+    expect(result).toEqual({ ok: true, text: expect.stringMatching(/WARNING: .*no links.*check the id/i) });
+    expect(db.audit()).toHaveLength(1);
+    db.addLink(ID);
+    expect(await run(db.redis, args)).not.toContain("WARNING");
+  });
+
+  it.each([["show", ID], ["block", ID, ...WHY]])("gives each Redis command its own time limit: %s", async (...args) => {
+    vi.useFakeTimers();
+    try {
+      const db = fakeRedis();
+      db.addLink(ID);
+      const never = () => new Promise<never>(() => {});
+      db.redis.hGetAll = never;
+      db.redis.rPush = never;
+      const failed = expect(run(db.redis, args)).rejects.toThrow(expect.objectContaining({ name: "DeadlineError" }));
+      await vi.advanceTimersByTimeAsync(5_000);
+      await failed;
+      expect(db.writes).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("blocks and unblocks a person, and switches links off and on", async () => {
@@ -206,6 +238,7 @@ describe("show", () => {
     expect(out).toContain(new Date(NOW + 6 * DAY).toISOString());
     expect(out).toContain(new Date(NOW + 600_000).toISOString());
     expect(out).toMatch(/link blocked:\s+no/);
+    expect(out).not.toContain("tx:");
     expect(out).not.toContain("Mario Secret");
     expect(db.writes).toEqual([]);
   });
@@ -220,6 +253,13 @@ describe("show", () => {
     expect(out).toMatch(/owner blocked:\s+yes/);
   });
 
+  it("shows the transaction of a completed link", async () => {
+    const db = fakeRedis();
+    const txHash = `0x${"ab".repeat(32)}`;
+    db.addLink(ID, { status: "completed", completedAt: String(NOW), txHash });
+    expect(await run(db.redis, ["show", ID])).toContain(txHash);
+  });
+
   it("still shows a link whose data is damaged", async () => {
     const db = fakeRedis();
     db.addLink(ID, { units: "x", createdAt: "y" });
@@ -227,7 +267,7 @@ describe("show", () => {
   });
 
   it("says when there is no such link", async () => {
-    expect(await run(fakeRedis().redis, ["show", ID])).toMatch(/not found/i);
+    expect(await exec(fakeRedis().redis, ["show", ID])).toEqual({ ok: false, text: expect.stringMatching(/not found/i) });
   });
 });
 
@@ -238,25 +278,87 @@ describe("recheck", () => {
       if (reply instanceof Error) throw reply;
       return reply;
     });
-  const link = (status: string) => Response.json({ link: { status } });
-
-  it("verifies each link with attempts and goes on after a failure", async () => {
+  /** As publicLink answers: completed has no `pending`, blocked has neither. */
+  const link = (status: "open" | "expired" | "cancelled" | "completed" | "blocked", pending = false) => {
+    const basics = { name: "Mario", units: "20050000", serverNow: NOW };
+    if (status === "blocked") return Response.json({ link: { status, serverNow: NOW } });
+    if (status === "completed") return Response.json({ link: { ...basics, status, completedAt: NOW } });
+    return Response.json({ link: { ...basics, status, pending } });
+  };
+  const seed = (digits: string[]) => {
     const db = fakeRedis();
-    const ids = ["5", "6", "7", "8"].map((digit) => digit.repeat(22));
+    const ids = digits.map((digit) => digit.repeat(22));
     for (const id of ids) {
       db.addLink(id);
       db.addAttempt(id);
     }
+    return { db, ids };
+  };
+  const recheck = ["recheck", "--url", "https://ruma.example/"];
+
+  it("verifies each link with attempts, goes on after a failure and counts what it learned", async () => {
+    const { db, ids } = seed(["5", "6", "7", "8", "9"]);
     db.addLink(OTHER);
-    const fetcher = answering(link("completed"), new Error("down"), new Response("no", { status: 503 }), link("open"));
-    const out = await run(db.redis, ["recheck", "--url", "https://ruma.example/"], fetcher as typeof fetch);
+    const fetcher = answering(link("completed"), new Error("down"), new Response("no", { status: 503 }), link("open", true), link("expired"));
+    const progress: string[] = [];
+    const result = await exec(db.redis, recheck, fetcher as typeof fetch, (line) => progress.push(line));
     expect((fetcher.mock.calls as unknown as [string, RequestInit][]).map(([url]) => url)).toEqual(
       ids.map((id) => `https://ruma.example/api/links/${id}/verify`),
     );
     expect(fetcher).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ method: "POST", body: "{}" }));
-    expect(out).toContain("1 completed, 1 pending, 2 failed");
+    expect(result.ok).toBe(false);
+    expect(result.text).toContain("1 completed, 1 not paid, 1 still unknown, 2 failed");
+    expect(result.text).toMatch(/run it again/i);
+    expect(progress).toEqual([
+      `1/5 ${ids[0]}  completed`,
+      `2/5 ${ids[1]}  failed: down`,
+      `3/5 ${ids[2]}  failed: HTTP 503`,
+      `4/5 ${ids[3]}  still unknown`,
+      `5/5 ${ids[4]}  not paid`,
+    ]);
     expect(db.writes).toEqual([]);
   }, 10_000);
+
+  it("succeeds when nothing is left to check", async () => {
+    const { db } = seed(["5", "6"]);
+    const result = await exec(db.redis, recheck, answering(link("completed"), link("cancelled")) as typeof fetch);
+    expect(result).toEqual({ ok: true, text: "1 completed, 1 not paid, 0 still unknown, 0 failed" });
+  });
+
+  it("reports each link as it goes, before the next call", async () => {
+    const { db } = seed(["5", "6"]);
+    const events: string[] = [];
+    const fetcher = vi.fn(async () => {
+      events.push("call");
+      return link("completed");
+    });
+    await exec(db.redis, recheck, fetcher as typeof fetch, () => events.push("line"));
+    expect(events).toEqual(["call", "line", "call", "line"]);
+  });
+
+  it("reads a blocked link from Redis after the call", async () => {
+    const { db, ids } = seed(["5", "6", "7"]);
+    // What the server saved while checking: a payment, a dead attempt, nothing.
+    const saved = [
+      () => db.hash(linkKey(ids[0]))!.set("status", "completed"),
+      () => db.data.delete(linkAttemptsKey(ids[1])),
+      () => {},
+    ];
+    const fetcher = vi.fn(async () => {
+      saved.shift()!();
+      return link("blocked");
+    });
+    const progress: string[] = [];
+    const result = await exec(db.redis, recheck, fetcher as typeof fetch, (line) => progress.push(line));
+    expect(result.text).toContain("1 completed, 1 not paid, 1 still unknown, 0 failed");
+    expect(progress[0]).toContain("completed (blocked)");
+  }, 10_000);
+
+  it.each([{}, { link: { status: "open" } }, { link: { pending: false } }])("counts an answer it can't read as failed: %j", async (body) => {
+    const { db } = seed(["5"]);
+    const result = await exec(db.redis, recheck, answering(Response.json(body)) as typeof fetch);
+    expect(result).toEqual({ ok: false, text: expect.stringContaining("1 failed") });
+  });
 
   it.each(["http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000"])("accepts %s", async (origin) => {
     expect(await run(fakeRedis().redis, ["recheck", "--url", origin])).toContain("0 completed");
@@ -284,6 +386,14 @@ describe("bad input", () => {
     ["block", ID, "--yes", ...WHY],
     ["block", ID, "--by", "bob", ...WHY],
     ["block-user", ...WHY],
+    ...["block-user", "unblock-user", "delete-user"].flatMap((command) =>
+      [ID, WALLET, "ana@example.com", "", "did:privy:", "did:privy:a b", `https://ruma.example/p/${ID}`].map((target) => [
+        command,
+        target,
+        ...(command === "delete-user" ? ["--yes"] : []),
+        ...WHY,
+      ]),
+    ),
     ["disable", ID, ...WHY],
     ["recheck"],
     ["toString"],
@@ -337,6 +447,7 @@ describe("the script", () => {
     expect(code).toBe(1);
     expect(connections).toBe(1);
     expect(out).toContain(host);
+    expect(out).toContain("Couldn't connect to Redis.");
     expect(out).not.toContain("s3cret");
     expect(out).not.toContain("user:");
   }, 20_000);
