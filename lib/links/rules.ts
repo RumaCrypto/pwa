@@ -1,0 +1,76 @@
+import type { Address, Hex } from "viem";
+import { LOCALES, type Language } from "../i18n/languages";
+import { normalizeUsername } from "../settings/username";
+import type { LinkFields } from "./fingerprint";
+
+export type LinkStatus = "open" | "completed" | "cancelled";
+
+/** Times are in ms. */
+export interface LinkRecord extends LinkFields {
+  id: string;
+  userId: string;
+  language: Language;
+  createdAt: number;
+  expiresAt: number;
+  status: LinkStatus;
+  txHash?: Hex;
+  completedAt?: number;
+  blocked: boolean;
+}
+
+export type PublicLink =
+  | { status: "open"; name: string; units: string; address: Address; salt: Hex; expiresAt: number; pending: boolean; serverNow: number }
+  | { status: "expired" | "cancelled"; name: string; units: string; pending: boolean; serverNow: number }
+  | { status: "completed"; name: string; units: string; completedAt: number; serverNow: number }
+  | { status: "blocked"; serverNow: number };
+
+/** Names that pose as Ruma or its support, or carry a URL, address or hidden character. */
+const FORBIDDEN_NAMES = [
+  /(?<![\p{L}\p{N}])ruma(?![\p{L}\p{N}])/u,
+  /soporte|suporte|support/,
+  /:\/\/|www\.|[\p{L}\p{N}-]\.\p{L}{2,}/u,
+  /0x[0-9a-f]{4,}/,
+  /\p{C}/u,
+];
+
+export function linkName(raw: string): { ok: true; name: string } | { ok: false; reason: "empty" | "not-allowed" } {
+  const name = normalizeUsername(raw.normalize("NFC"));
+  if (!name) return { ok: false, reason: "empty" };
+  // Without accents or case, so "Sopórte" reads as "soporte".
+  const folded = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+  if (FORBIDDEN_NAMES.some((pattern) => pattern.test(folded))) return { ok: false, reason: "not-allowed" };
+  return { ok: true, name };
+}
+
+/** USDC units from a decimal string: $1 to $500, in whole cents. */
+export function linkUnits(raw: unknown): bigint | null {
+  if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
+  const units = BigInt(raw);
+  const valid = units >= 1_000_000n && units <= 500_000_000n && units % 10_000n === 0n;
+  return valid ? units : null;
+}
+
+/** What anyone holding the URL may see. Destination data goes out only while the link is open. */
+export function publicLink(
+  record: LinkRecord,
+  { now, ownerBlocked, pending }: { now: number; ownerBlocked: boolean; pending: boolean },
+): PublicLink {
+  if (record.blocked || ownerBlocked) return { status: "blocked", serverNow: now };
+
+  const basics = { name: record.name, units: record.units.toString(), serverNow: now };
+  if (record.status === "completed") return { ...basics, status: "completed", completedAt: record.completedAt! };
+  if (record.status === "cancelled") return { ...basics, status: "cancelled", pending };
+  if (now >= record.expiresAt) return { ...basics, status: "expired", pending };
+
+  const { address, salt, expiresAt } = record;
+  return { ...basics, status: "open", address, salt, expiresAt, pending };
+}
+
+export function formatLinkAmount(units: bigint, language: Language): string {
+  const decimals = units % 1_000_000n === 0n ? 0 : 2;
+  const format = new Intl.NumberFormat(LOCALES[language], {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+  return `$${format.format(Number(units) / 1e6)}`;
+}
