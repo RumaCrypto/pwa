@@ -113,6 +113,13 @@ describe("openingRead", () => {
     expect(read.mock.calls).toEqual([["a", true], ["a", true], ["a", false], ["a", false], ["b", true]]);
   });
 
+  it("counts two reads at once as one", async () => {
+    const read = vi.fn<ReturnType<typeof api>["read"]>(async () => open);
+    const first = openingRead(read);
+    await Promise.all([first("c"), first("c")]);
+    expect(read.mock.calls).toEqual([["c", true], ["c", false]]);
+  });
+
   it("travels in the query", async () => {
     const fetcher = answers(200, { link: open });
     await api(fetcher).read(draft.id, true);

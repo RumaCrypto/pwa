@@ -228,9 +228,11 @@ describe("delete-user", () => {
 describe("show", () => {
   it("prints the link without the owner's name and writes nothing", async () => {
     const db = fakeRedis();
-    db.addLink(ID);
+    const recipient = "0x4F2A00000000000000000000000000000000091B";
+    db.addLink(ID, { address: recipient });
     db.addAttempt(ID);
     const out = await run(db.redis, ["show", ID]);
+    expect(out).toMatch(new RegExp(`recipient: +${recipient}\\n`));
     expect(out).toContain("open");
     expect(out).toContain("20.05");
     expect(out).toContain(USER);

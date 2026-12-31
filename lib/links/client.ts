@@ -138,8 +138,13 @@ const opened = new Set<string>();
 /** Marks the first read that works as the opening, so the page's later checks don't count. */
 export function openingRead(read: LinkApi["read"]): (id: string) => Promise<PublicLink> {
   return async (id) => {
-    const link = await read(id, !opened.has(id));
+    const opening = !opened.has(id);
     opened.add(id);
-    return link;
+    try {
+      return await read(id, opening);
+    } catch (error) {
+      if (opening) opened.delete(id);
+      throw error;
+    }
   };
 }

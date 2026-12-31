@@ -92,13 +92,15 @@ function settle(id: string, record: LinkRecord, attempts: LinkAttempt[], deps: L
 
 async function settleOne(id: string, record: LinkRecord, attempt: LinkAttempt, deps: LinkDeps): Promise<Outcome> {
   const link = shortId(id);
+  const took = stopwatch();
   try {
     const result = await watch(deps.log, "chain_error", { op: "resolve", link }, () =>
       resolveAttempt(deps.chain, { id, address: record.address, units: record.units }, attempt),
     );
+    const ms = took();
     if (result.kind === "pending") return null;
-    if (result.kind === "paid") await complete(id, result, [attempt], deps);
-    else if (await deps.store.dropAttempt(id, attempt)) deps.log("dropped", { link });
+    if (result.kind === "paid") await complete(id, result, [attempt], ms, deps);
+    else if (await deps.store.dropAttempt(id, attempt)) deps.log("dropped", { link, ms });
     return result.kind;
   } catch (error) {
     logFailure(deps.log, error, id);
@@ -106,12 +108,12 @@ async function settleOne(id: string, record: LinkRecord, attempt: LinkAttempt, d
   }
 }
 
-/** Logs only if this call is the one that completed it. */
-async function complete(id: string, paid: { txHash: Hex; paidAt: number }, [attempt, ...others]: LinkAttempt[], deps: LinkDeps): Promise<void> {
+/** Logs only if this call is the one that completed it. `ms`: what the check on Base took. */
+async function complete(id: string, paid: { txHash: Hex; paidAt: number }, [attempt, ...others]: LinkAttempt[], ms: number, deps: LinkDeps): Promise<void> {
   if (!(await deps.store.complete(id, paid))) return;
   // With several, which one paid isn't known. Never negative: an earlier attempt of the same wallet may have paid.
   const seconds = others.length === 0 ? { seconds: Math.max(0, paid.paidAt - attempt.createdAt) } : {};
-  deps.log("completed", { link: shortId(id), ...seconds });
+  deps.log("completed", { link: shortId(id), ...seconds, ms });
 }
 
 export function createLink(body: unknown, userId: string, deps: LinkDeps): Promise<HandlerResult> {
@@ -248,13 +250,14 @@ export function verifyLink(id: string, body: unknown, deps: LinkDeps): Promise<H
 
 /** Like `settle`, for the transaction the phone reported. */
 async function settleHash(id: string, record: LinkRecord, attempts: LinkAttempt[], hash: Hex, deps: LinkDeps): Promise<"paid" | "mismatch" | null> {
+  const took = stopwatch();
   try {
     const link = { id, address: record.address, units: record.units };
     const result = await watch(deps.log, "chain_error", { op: "hash", link: shortId(id) }, () =>
       checkHash(deps.chain, link, attempts.map((attempt) => attempt.wallet), hash),
     );
     if (result.kind === "unseen") return null;
-    if (result.kind === "paid") await complete(id, result, attempts, deps);
+    if (result.kind === "paid") await complete(id, result, attempts, took(), deps);
     return result.kind;
   } catch (error) {
     logFailure(deps.log, error, id);

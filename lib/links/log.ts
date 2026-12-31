@@ -20,7 +20,7 @@ export interface LogFields {
   op?: LogStep;
   limit?: keyof LinkLimits | "pending";
   error?: SafeText;
-  /** How long the server took. */
+  /** How long the server took; in completed and dropped, only its check on Base. */
   ms?: number;
   /** From the attempt to its transfer. */
   seconds?: number;
@@ -61,7 +61,10 @@ export class LoggedError extends Error {
   override name = "LoggedError";
 }
 
-/** Runs one step; if it fails, logs it once, however many steps it is inside of. */
+/**
+ * Runs one step; if it fails, logs it once, however many steps it is inside of.
+ * A step still running when an outer one runs out of time may log its own failure later.
+ */
 export async function watch<T>(
   log: LinkLog,
   event: "redis_error" | "chain_error",

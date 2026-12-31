@@ -685,7 +685,7 @@ describe("events", () => {
     await verifyLink(id, null, s.deps);
     now += 5_000;
     await verifyLink(id, { hash: HASH }, s.deps);
-    expect(since(s)).toEqual([line(id, "completed", { seconds: 7 })]);
+    expect(since(s)).toEqual([line(id, "completed", { seconds: 7 }, true)]);
   });
 
   it.each([1, 2])("completed: by hash, with the seconds only if one wallet tried (%i)", async (wallets) => {
@@ -697,7 +697,7 @@ describe("events", () => {
     now += 4_000;
     s.chain.pay(id, ANA);
     await verifyLink(id, { hash: HASH }, s.deps);
-    expect(since(s)).toEqual([line(id, "completed", wallets === 1 ? { seconds: 4 } : {})]);
+    expect(since(s)).toEqual([line(id, "completed", wallets === 1 ? { seconds: 4 } : {}, true)]);
   });
 
   it("completed: not from a request that found it already written", async () => {
@@ -722,10 +722,10 @@ describe("events", () => {
     since(s);
     now += 700_000;
     await attempt(s, id);
-    expect(since(s)).toEqual([line(id, "dropped"), line(id, "attempt", {}, true)]);
+    expect(since(s)).toEqual([line(id, "dropped", {}, true), line(id, "attempt", {}, true)]);
     now += 700_000;
     for (let i = 0; i < 2; i++, now += 5_000) await verifyLink(id, null, s.deps);
-    expect(since(s)).toEqual([line(id, "dropped")]);
+    expect(since(s)).toEqual([line(id, "dropped", {}, true)]);
   });
 
   it("cancelled: once, and never for a link that ended another way", async () => {

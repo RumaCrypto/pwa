@@ -230,6 +230,7 @@ async function show(id: string, redis: AdminRedis, now: number): Promise<AdminRe
   const lines = [
     `link ${id}`,
     `  owner:          ${link.userId}`,
+    `  recipient:      ${link.address ?? "unreadable"}`,
     `  status:         ${expired ? "expired" : link.status}`,
     `  amount:         ${/^\d+$/.test(link.units) ? `${(Number(link.units) / 1e6).toFixed(2)} USDC` : "unreadable"}`,
     `  created:        ${date(link.createdAt)}`,
