@@ -3,7 +3,7 @@ import type { Address } from "viem";
 import { LinkApiError, type LinkApi } from "./client";
 import { readPendingLink, rememberLink, type PendingLink } from "./pending-link";
 import { savePendingSend, saveSent } from "./pending-send";
-import { checkReminder } from "./reminder";
+import { checkReminder, visibleTopUp, type Reminder } from "./reminder";
 import type { PublicLink } from "./rules";
 
 const ID = "WeAf6ZoWeAf6ZoWeAf6Zo1";
@@ -106,4 +106,26 @@ it("leaves a newer link alone", async () => {
   });
   await s.check();
   expect(s.left()?.id).toBe(OTHER);
+});
+
+describe("whether to say what is missing", () => {
+  const saved = { ...pending, suggested: "12100000" };
+  const reminder: Reminder = { kind: "pending", pending: saved, address: MARIO };
+  const show = (over: object = {}) => visibleTopUp({ saved, reminder, balance: 8_000_000n, failed: false, ...over });
+  const text = { name: "Mario", missing: 12_000_000n, suggested: 12_100_000n };
+
+  it("says it for an open link", () => expect(show()).toEqual(text));
+  it("says it even if the link couldn't be read again", () => expect(show({ reminder: "unknown" })).toEqual(text));
+  it("uses what was saved when the balance can't be read", () => expect(show({ balance: null, failed: true })).toEqual(text));
+  it("keeps the last balance when a refresh fails", () =>
+    expect(show({ balance: 15_000_000n, failed: true })).toMatchObject({ missing: 5_000_000n }));
+
+  it.each<[string, object]>([
+    ["nothing saved", { saved: null }],
+    ["the link not read yet", { reminder: null }],
+    ["the balance not read yet", { balance: null }],
+    ["a link that is gone", { reminder: "gone" }],
+    ["a send without a result", { reminder: { ...reminder, kind: "confirming" } }],
+    ["enough balance", { balance: 20_000_000n }],
+  ])("says nothing with %s", (_, over) => expect(show(over)).toBeNull());
 });

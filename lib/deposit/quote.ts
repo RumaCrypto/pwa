@@ -26,14 +26,20 @@ const buyFee = (usdc: Money, p2pFees: FeeConfig | null) =>
   // The server checks the signed fee against this same rule.
   rampFeeOn(usdc, RAMP_FEE, { waiveMinimum: waivesMinimum(usdc, "buy", p2pFees) });
 
+/** USDC units left of a purchase once Ruma's fee and p2p.me's small-order fee are taken. */
+export function leftAfterFees(usdc: Money, p2pFees: FeeConfig | null): bigint {
+  const units = toUsdcUnits(usdc);
+  const fixed = p2pFees && units <= p2pFees.smallOrderThreshold ? p2pFees.smallOrderFixedFeeBuy : 0n;
+  return units - toUsdcUnits(buyFee(usdc, p2pFees)) - fixed;
+}
+
 /** USDC units to buy so that at least `needed` is left after the fees, in whole cents. */
 export function usdcToBuy(needed: bigint, p2pFees: FeeConfig | null): bigint {
   let usdc = needed;
   for (;;) {
     const cents = (usdc + CENT - 1n) / CENT;
     usdc = cents * CENT;
-    const fixed = p2pFees && usdc <= p2pFees.smallOrderThreshold ? p2pFees.smallOrderFixedFeeBuy : 0n;
-    const left = usdc - toUsdcUnits(buyFee(fromMinor(cents, "USD"), p2pFees)) - fixed;
+    const left = leftAfterFees(fromMinor(cents, "USD"), p2pFees);
     if (left >= needed) return usdc;
     usdc += needed - left;
   }

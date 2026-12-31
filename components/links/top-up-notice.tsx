@@ -20,8 +20,9 @@ function Notice() {
   if (!topUp) return null;
   // The same two figures as on the link's page.
   const above = (units: bigint) => formatLinkAmount(displayCents(units, "up"), language);
+  const title = topUp.missing > 0n ? t("links.topUp", { amount: above(topUp.missing), name: topUp.name }) : t("gas.insufficientFunds");
   return (
-    <Callout title={t("links.topUp", { amount: above(topUp.missing), name: topUp.name })} className="mb-6 wrap-anywhere">
+    <Callout title={title} className="mb-6 wrap-anywhere">
       {t("links.topUpHint", { amount: above(topUp.suggested) })}
     </Callout>
   );

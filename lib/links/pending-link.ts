@@ -17,6 +17,8 @@ export interface PendingLink {
   resume: boolean;
   /** USDC units to add. */
   suggested?: string;
+  /** USDC units to have on top of the link's amount, when only the gas was missing. */
+  gas?: string;
 }
 
 /** Null when the browser blocks it. Nothing here throws: without storage there is just no reminder. */
@@ -33,15 +35,17 @@ function safely<T>(run: () => T): T | null {
   }
 }
 
+const isAmount = (value: unknown) => value === undefined || (typeof value === "string" && /^[1-9]\d{0,11}$/.test(value));
+
 /** What is saved, only if every field is valid. */
 function parse(storage: LinkStorage): PendingLink | null {
   const link = safely(() => JSON.parse(storage?.getItem(KEY) ?? "null") as Partial<PendingLink> | null);
   if (!link || !isLinkId(link.id) || typeof link.name !== "string" || typeof link.resume !== "boolean") return null;
-  const { id, name, units, until, resume, suggested } = link;
+  const { id, name, units, until, resume, suggested, gas } = link;
   const named = linkName(name);
   if (!named.ok || named.name !== name || linkUnits(units) === null || !Number.isSafeInteger(until)) return null;
-  if (suggested !== undefined && !(typeof suggested === "string" && /^[1-9]\d{0,11}$/.test(suggested))) return null;
-  return { id, name, units: units!, until: until!, resume, ...(suggested && { suggested }) };
+  if (!isAmount(suggested) || !isAmount(gas)) return null;
+  return { id, name, units: units!, until: until!, resume, ...(suggested && { suggested }), ...(gas && { gas }) };
 }
 
 /** Holds one link: the last. */
@@ -87,16 +91,36 @@ export function afterSignIn(): string {
 export function pendingLinkFor(
   id: string,
   { name, units, expiresAt }: OpenLink,
-  { now, clockOffset, resume, suggested }: { now: number; clockOffset: number; resume: boolean; suggested?: bigint },
+  { now, clockOffset, resume, suggested, gas }: { now: number; clockOffset: number; resume: boolean; suggested?: bigint; gas?: bigint },
 ): PendingLink {
   const until = Math.min(now + DAY_MS, expiresAt - clockOffset);
-  return { id, name, units, until, resume, ...(suggested && { suggested: suggested.toString() }) };
+  return { id, name, units, until, resume, ...(suggested && { suggested: suggested.toString() }), ...(gas && { gas: gas.toString() }) };
 }
 
-/** What is missing with today's balance, or as it was saved when that can't be read. */
-export function topUpFor({ units, suggested }: PendingLink, balance: bigint | null): { missing: bigint; suggested: bigint } | null {
-  if (balance !== null) return shortfall(BigInt(units), balance);
+/** What to add when the balance covers the link but not its gas. */
+export function gasTopUp(units: bigint, balance: bigint | null, needed: bigint): { gas: bigint; suggested: bigint } {
+  const gas = needed > GAS_ROOM ? needed : GAS_ROOM;
+  const rest = balance === null ? gas : units + gas - balance;
+  // A balance that changed meanwhile still gets a suggestion.
+  return { gas, suggested: rest > 0n ? rest : gas };
+}
+
+/** `missing` is 0 when only the gas is. */
+export interface TopUp {
+  missing: bigint;
+  suggested: bigint;
+}
+
+/** What to add with today's balance, or as it was saved when that can't be read. */
+export function topUpFor({ units, suggested, gas }: PendingLink, balance: bigint | null): TopUp | null {
+  if (balance !== null) {
+    const short = shortfall(BigInt(units), balance);
+    if (short || !gas) return short;
+    const rest = BigInt(units) + BigInt(gas) - balance;
+    return rest > 0n ? { missing: 0n, suggested: rest } : null;
+  }
   const saved = BigInt(suggested ?? 0);
+  if (gas) return saved > 0n ? { missing: 0n, suggested: saved } : null;
   return saved > GAS_ROOM ? { missing: saved - GAS_ROOM, suggested: saved } : null;
 }
 

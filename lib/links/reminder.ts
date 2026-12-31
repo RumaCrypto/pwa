@@ -1,7 +1,7 @@
 import type { Address } from "viem";
 import { sentFromHere, unresolvedSend } from "./check-link";
 import { LinkApiError, type LinkApi } from "./client";
-import { forgetLink, readPendingLink, type PendingLink } from "./pending-link";
+import { forgetLink, readPendingLink, topUpFor, type PendingLink, type TopUp } from "./pending-link";
 import type { DeviceStorage } from "./pending-send";
 
 /**
@@ -37,4 +37,22 @@ export async function checkReminder(wallet: Address, { api, storage, now }: Remi
   // Closed by the person, or replaced, while reading.
   if (readPendingLink(storage, now())?.id !== id) return "gone";
   return { kind: unresolvedSend(id, wallet, storage) ? "confirming" : "pending", pending, address: link.address };
+}
+
+interface TopUpInput {
+  saved: PendingLink | null;
+  /** Null until the link is read again. */
+  reminder: Reminder | null;
+  balance: bigint | null;
+  /** The last balance read failed. */
+  failed: boolean;
+}
+
+/** What to say while adding money. They have just come from the link, so a failed read doesn't hide it. */
+export function visibleTopUp({ saved, reminder, balance, failed }: TopUpInput): ({ name: string } & TopUp) | null {
+  if (!saved || !reminder || reminder === "gone" || (balance === null && !failed)) return null;
+  // Its money may already be on the way.
+  if (reminder !== "unknown" && reminder.kind === "confirming") return null;
+  const topUp = topUpFor(saved, balance);
+  return topUp && { name: saved.name, ...topUp };
 }

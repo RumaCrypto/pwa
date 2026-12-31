@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildDepositQuote, localCurrencyForCountry, usdcToBuy } from "./quote";
+import { buildDepositQuote, leftAfterFees, localCurrencyForCountry, usdcToBuy } from "./quote";
 import { fromMinor, fromNumber } from "@/lib/money/money";
 
 vi.mock("@/lib/fees/ramp-fee", async (importOriginal) => ({
@@ -42,6 +42,12 @@ describe("usdcToBuy", () => {
       const fixed = fees && usdc <= fees.smallOrderThreshold ? fees.smallOrderFixedFeeBuy : 0n;
       expect(usdc - fee.amount * 10_000n - fixed).toBeGreaterThanOrEqual(needed);
     }
+  });
+
+  it("says what stays of an amount, whatever it is", () => {
+    expect(leftAfterFees(fromMinor(1_220n, "USD"), null)).toBe(12_100_000n);
+    expect(leftAfterFees(fromMinor(20_101n, "USD"), null)).toBe(200_000_000n);
+    expect(leftAfterFees(fromMinor(508n, "USD"), p2pFees)).toBe(5_000_000n);
   });
 
   it("rounds up to the cent", () => expect(usdcToBuy(12_100_001n, null)).toBe(12_210_000n));

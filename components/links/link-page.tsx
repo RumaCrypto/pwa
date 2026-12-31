@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import type { Address } from "viem";
@@ -16,26 +16,26 @@ import { useContacts } from "@/lib/contacts/contacts-context";
 import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { linkUrl } from "@/lib/links/client";
-import { forgetLink, markResumed, pendingLinkFor, rememberLink } from "@/lib/links/pending-link";
+import { afterSignIn, forgetLink, gasTopUp, markResumed, pendingLinkFor, rememberLink } from "@/lib/links/pending-link";
 import { deviceStorage } from "@/lib/links/pending-send";
 import type { LinkState, SendNotice } from "@/lib/links/link-session";
+import { isOver } from "@/lib/links/screen-state";
 import { useLink } from "@/lib/links/use-link";
 import { useMoney } from "@/lib/money/money-context";
-
-/** Screens of a link this person can no longer send to. */
-const OVER = ["completed", "expired", "cancelled", "missing", "blocked", "tampered", "owner"];
 
 /** `/p/[id]`: what the person sees when they open a request link. */
 export function LinkPage({ id }: { id: string }) {
   const { ready, authenticated, user } = usePrivy();
   const signedIn = ready ? authenticated : null;
   const wallet = signedIn ? ((user?.wallet?.address as Address | undefined) ?? null) : null;
+  // Before opening it clears that. Kept here: a new account gets its wallet, and another view, a moment later.
+  const [resumed] = useState(() => afterSignIn() === `/p/${id}`);
   // Another account starts over: nothing of the previous one stays on screen.
-  return <LinkView key={`${signedIn}:${user?.id}:${wallet}`} id={id} wallet={wallet} signedIn={signedIn} />;
+  return <LinkView key={`${signedIn}:${user?.id}:${wallet}`} id={id} wallet={wallet} signedIn={signedIn} resumed={resumed} />;
 }
 
 /** Keeps screen readers with the screen: they hear what changed, and the focus follows. */
-function LinkView(props: { id: string; wallet: Address | null; signedIn: boolean | null }) {
+function LinkView(props: { id: string; wallet: Address | null; signedIn: boolean | null; resumed: boolean }) {
   const { t } = useI18n();
   const link = useLink(props.id, props.wallet, props.signedIn);
   const { state, screen } = link;
@@ -50,7 +50,7 @@ function LinkView(props: { id: string; wallet: Address | null; signedIn: boolean
   }, [shown]);
 
   const { id, signedIn } = props;
-  const over = state.done !== null || typeof state.sent === "number" || OVER.includes(screen.kind);
+  const over = isOver({ kind: screen.kind, done: state.done !== null, sent: state.sent });
   useEffect(() => {
     if (over) forgetLink(deviceStorage(), id);
     // Not before the session: a guest may still go back and forth to sign up.
@@ -64,13 +64,13 @@ function LinkView(props: { id: string; wallet: Address | null; signedIn: boolean
         {shown === "confirming" && t("links.confirming")}
       </p>
       <div ref={content} tabIndex={-1} className="flex flex-1 flex-col outline-none">
-        <LinkContent id={props.id} link={link} />
+        <LinkContent id={props.id} link={link} resumed={props.resumed} />
       </div>
     </>
   );
 }
 
-function LinkContent({ id, link }: { id: string; link: ReturnType<typeof useLink> }) {
+function LinkContent({ id, link, resumed }: { id: string; link: ReturnType<typeof useLink>; resumed: boolean }) {
   const router = useRouter();
   const noticeText = useNoticeText();
   const transferOf = useTransfer();
@@ -80,7 +80,7 @@ function LinkContent({ id, link }: { id: string; link: ReturnType<typeof useLink
   const goHome = () => router.replace("/home");
   const askAgain = () => router.replace("/receive");
   /** Saves the way back before leaving for another screen. */
-  const remember = (options: { resume: boolean; suggested?: bigint }) => {
+  const remember = (options: { resume: boolean; suggested?: bigint; gas?: bigint }) => {
     if (state.link?.status !== "open") return;
     rememberLink(deviceStorage(), pendingLinkFor(id, state.link, { ...options, now: Date.now(), clockOffset: state.clockOffset }));
   };
@@ -89,7 +89,9 @@ function LinkContent({ id, link }: { id: string; link: ReturnType<typeof useLink
     balance,
     notice: noticeText(state.notice),
     onAdd: () => {
-      remember({ resume: false, suggested: screen.kind === "short" ? screen.suggested : undefined });
+      if (screen.kind === "short") remember({ resume: false, suggested: screen.suggested });
+      else if (screen.kind === "ready" && state.notice?.kind === "gas")
+        remember({ resume: false, ...gasTopUp(BigInt(screen.link.units), balance, state.notice.cause.neededUsdc) });
       router.push("/add-money");
     },
     onContinue: () => {
@@ -117,8 +119,8 @@ function LinkContent({ id, link }: { id: string; link: ReturnType<typeof useLink
           link={screen.link}
           url={linkUrl(window.location.origin, id)}
           onCancel={session.cancel}
-          // Opened from a chat there is nowhere to go back to.
-          onBack={() => (window.history.length > 1 ? router.back() : askAgain())}
+          // After signing in, back would be the welcome screen. Opened from a chat there is nowhere to go back to.
+          onBack={() => (resumed ? goHome() : window.history.length > 1 ? router.back() : askAgain())}
         />
       );
     case "completed":

@@ -8,11 +8,12 @@ import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { FLAGS } from "@/lib/flags";
 import { createLinkApi } from "./client";
-import { forgetLink, readPendingLink, topUpFor } from "./pending-link";
+import { forgetLink, readPendingLink } from "./pending-link";
 import { deviceStorage } from "./pending-send";
-import { checkReminder, type Reminder } from "./reminder";
+import { checkReminder, visibleTopUp, type Reminder } from "./reminder";
 
 const CHECK_MS = 60_000;
+const BALANCE_MS = 15_000;
 // Reading a link needs no session.
 const api = createLinkApi(async () => null);
 
@@ -44,16 +45,12 @@ export function useReminder() {
 }
 
 /** What this person still needs to add for the link they left halfway. */
-export function usePendingTopUp(): { name: string; missing: bigint; suggested: bigint } | null {
+export function usePendingTopUp() {
   const { user } = usePrivy();
   const { reminder } = useReminder();
-  // They have just come from the link, so a failed read doesn't hide it.
   const [saved] = useState(() => (FLAGS.requestLinks ? readPendingLink(deviceStorage(), Date.now()) : null));
-  const { units, error } = useUsdcBalance(saved ? user?.wallet?.address : undefined);
-
-  if (!saved || !reminder || reminder === "gone" || (units === null && !error)) return null;
-  // Its money may already be on the way.
-  if (reminder !== "unknown" && reminder.kind === "confirming") return null;
-  const topUp = topUpFor(saved, units);
-  return topUp && { name: saved.name, ...topUp };
+  const { units, error, refetch } = useUsdcBalance(saved ? user?.wallet?.address : undefined);
+  // The money may arrive while they are here.
+  useAutoRefresh(refetch, refetch, BALANCE_MS);
+  return visibleTopUp({ saved, reminder, balance: units, failed: error });
 }

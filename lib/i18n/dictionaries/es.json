@@ -1253,6 +1253,7 @@
   "links.pendingClose": "Quitar este aviso",
   "links.topUp": "Te faltan {amount} para enviarle a {name}",
   "links.topUpHint": "Te sugerimos agregar {amount}",
+  "links.feeIncluded": "Incluye la comisión de compra. Te quedan {amount}",
   "links.guest": "Necesitas una cuenta de Ruma. Crearla es gratis",
   "links.continue": "Continuar con Ruma",
   "links.report": "Reportar enlace",

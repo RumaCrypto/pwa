@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Address } from "viem";
 import type { PendingSend } from "./pending-send";
 import type { PublicLink } from "./rules";
-import { displayCents, linkScreen, nextCheckDelay, type LinkScreenInput, type OpenLink } from "./screen-state";
+import { displayCents, isOver, linkScreen, nextCheckDelay, type LinkScreenInput, type OpenLink } from "./screen-state";
 
 const MARIO = "0x1111111111111111111111111111111111111111" as Address;
 const ANA = "0x2222222222222222222222222222222222222222" as Address;
@@ -150,4 +150,16 @@ describe("displayCents", () => {
     expect(displayCents(1n, "up")).toBe(10_000n);
     expect(displayCents(110_000n, "up")).toBe(110_000n);
   });
+});
+
+describe("whether the link is over for this person", () => {
+  const over = (input: Partial<Parameters<typeof isOver>[0]> = {}) => isOver({ kind: "ready", done: false, sent: null, ...input });
+
+  it.each(["completed", "expired", "cancelled", "missing", "blocked", "tampered", "owner"] as const)("%s", (kind) => expect(over({ kind })).toBe(true));
+  it.each(["loading", "guest", "ready", "short", "confirming", "disabled", "unreachable"] as const)("not %s", (kind) => expect(over({ kind })).toBe(false));
+  it("once sent, whatever the screen says", () => {
+    expect(over({ done: true })).toBe(true);
+    expect(over({ kind: "unreachable", sent: 5 })).toBe(true);
+  });
+  it("not when it can't be known", () => expect(over({ sent: "unknown" })).toBe(false));
 });

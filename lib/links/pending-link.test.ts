@@ -8,6 +8,7 @@ import {
   afterSignIn,
   forgetLink,
   forgetUnlessResuming,
+  gasTopUp,
   markResumed,
   pendingLinkFor,
   readPendingLink,
@@ -69,6 +70,7 @@ const BAD: [string, string][] = [
   ["resume as text", JSON.stringify({ ...saved, resume: "yes" })],
   ["an unreadable suggestion", JSON.stringify({ ...saved, suggested: "12.1" })],
   ["a zero suggestion", JSON.stringify({ ...saved, suggested: "0" })],
+  ["an unreadable gas cost", JSON.stringify({ ...saved, gas: "-1" })],
   ["an endless suggestion", JSON.stringify({ ...saved, suggested: "9".repeat(40) })],
 ];
 
@@ -234,6 +236,32 @@ describe("what is missing now", () => {
   it("falls back to what was saved when the balance can't be read", () =>
     expect(topUpFor(saved, null)).toEqual({ missing: 12_000_000n, suggested: 12_100_000n }));
   it("is unknown without either", () => expect(topUpFor({ ...saved, suggested: undefined }, null)).toBeNull());
+});
+
+describe("the balance covers the link but not its gas", () => {
+  const units = 20_000_000n;
+  const gasLink = (balance: bigint | null, needed: bigint): PendingLink => {
+    const { gas, suggested } = gasTopUp(units, balance, needed);
+    return { ...saved, gas: gas.toString(), suggested: suggested.toString() };
+  };
+
+  it("suggests the usual room for it, and nothing is missing for the link itself", () =>
+    expect(topUpFor(gasLink(units, 30_000n), units)).toEqual({ missing: 0n, suggested: 100_000n }));
+  it("suggests only the rest when part of it is there", () =>
+    expect(topUpFor(gasLink(20_040_000n, 90_000n), 20_040_000n)).toEqual({ missing: 0n, suggested: 60_000n }));
+  it("suggests more when the gas costs more than the room", () =>
+    expect(topUpFor(gasLink(20_150_000n, 250_000n), 20_150_000n)).toEqual({ missing: 0n, suggested: 100_000n }));
+  it("ends once the money arrives", () => expect(topUpFor(gasLink(units, 30_000n), 20_100_000n)).toBeNull());
+  it("is a normal shortfall if the balance drops", () =>
+    expect(topUpFor(gasLink(units, 30_000n), 15_000_000n)).toEqual({ missing: 5_000_000n, suggested: 5_100_000n }));
+  it("uses what was saved when the balance can't be read", () =>
+    expect(topUpFor(gasLink(units, 30_000n), null)).toEqual({ missing: 0n, suggested: 100_000n }));
+  it("survives storage", () => {
+    const { storage } = memory();
+    const link = gasLink(null, 30_000n);
+    rememberLink(storage, link);
+    expect(readPendingLink(storage, NOW)).toEqual(link);
+  });
 });
 
 describe("the suggested amount in local currency", () => {

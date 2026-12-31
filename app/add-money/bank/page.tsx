@@ -16,8 +16,10 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
 import { useDeposit } from "@/lib/deposit/deposit-context";
-import { buildDepositQuote, localCurrencyForCountry, usdcToBuy } from "@/lib/deposit/quote";
+import { buildDepositQuote, leftAfterFees, localCurrencyForCountry, usdcToBuy } from "@/lib/deposit/quote";
 import { suggestedDraft } from "@/lib/links/pending-link";
+import { formatLinkAmount } from "@/lib/links/rules";
+import { displayCents } from "@/lib/links/screen-state";
 import { usePendingTopUp } from "@/lib/links/use-reminder";
 import { useRate } from "@/lib/money/rates";
 import { p2pBuyRateProvider, p2pBuyCountryOverrideRate } from "@/lib/money/p2p-prices";
@@ -25,6 +27,7 @@ import { convert } from "@/lib/money/money";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
 import { useResidency } from "@/lib/settings/residency-context";
 import { useTxLimits } from "@/hooks/use-tx-limits";
+import { toUsdcUnits } from "@/lib/fees/ramp-fee";
 import { useP2pFees } from "@/lib/fees/use-p2p-fees";
 
 export default function AddMoneyBankAmountStep() {
@@ -35,7 +38,7 @@ export default function AddMoneyBankAmountStep() {
   const { country, loaded } = useResidency();
   const { user } = usePrivy();
 
-  // Null until they type.
+  // Null until they type: the first key replaces the suggestion, and backspace edits it.
   const [typed, setTyped] = useState<string | null>(null);
   const topUp = usePendingTopUp();
 
@@ -76,6 +79,9 @@ export default function AddMoneyBankAmountStep() {
   const draft = typed ?? suggested;
   const local = toMoney(draft, currency);
   const usdc = local.amount > 0n && rate !== null ? convert(local, 1 / rate, "USD") : null;
+  // Explains why it is more than what they were told to add.
+  const left = typed === null && usdc ? leftAfterFees(usdc, p2pFees) : null;
+  const hasFee = left !== null && usdc !== null && left < toUsdcUnits(usdc);
   // The limit is only known once read; if the read fails, the contract stays the final word.
   const overLimit = usdc !== null && limit !== null && usdc.amount > limit.amount;
   const ready = local.amount > 0n && rate !== null && !limitLoading && !overLimit;
@@ -122,6 +128,12 @@ export default function AddMoneyBankAmountStep() {
         </p>
       </Card>
 
+      {hasFee && (
+        <p style={typography.body4} className="mt-2 px-4 text-text-secondary">
+          {t("links.feeIncluded", { amount: formatLinkAmount(displayCents(left, "down"), language) })}
+        </p>
+      )}
+
       <button onClick={() => router.push("/limits")} className="mt-3 block w-full text-left">
         <Card className="flex items-center gap-3 px-4 py-4">
           <div className="min-w-0 flex-1">
@@ -144,8 +156,8 @@ export default function AddMoneyBankAmountStep() {
         <Keypad
           decimalSeparator={separator}
           backspaceLabel={t("common.back")}
-          onDigit={(digit) => setTyped(appendDigit(draft, digit))}
-          onDecimal={() => setTyped(appendDecimal(draft))}
+          onDigit={(digit) => setTyped(appendDigit(typed ?? "", digit))}
+          onDecimal={() => setTyped(appendDecimal(typed ?? ""))}
           onBackspace={() => setTyped(backspace(draft))}
         />
       </div>

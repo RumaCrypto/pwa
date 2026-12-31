@@ -79,6 +79,13 @@ export function linkScreen({ link, error, sending, sent, signedIn, wallet, balan
   return short ? { kind: "short", link, ...short } : { kind: "ready", link };
 }
 
+const OVER = new Set<LinkScreen["kind"]>(["completed", "expired", "cancelled", "missing", "blocked", "tampered", "owner"]);
+
+/** Whether this person can no longer send to the link, so there is nothing to come back to. */
+export function isOver({ kind, done, sent }: { kind: LinkScreen["kind"]; done: boolean; sent: Sent }): boolean {
+  return done || typeof sent === "number" || OVER.has(kind);
+}
+
 const DELAYS_S = [3, 5, 10, 20, 30];
 
 /** Ms to wait before check number `n`, counted from 0. */
