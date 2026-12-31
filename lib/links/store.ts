@@ -45,12 +45,13 @@ export interface LinkStore {
   disabled(): Promise<boolean>;
 }
 
-let sharedMemory: LinkStore | undefined;
+// On globalThis because in dev, pages and API routes are bundled apart.
+const shared = globalThis as typeof globalThis & { rumaLinkStore?: LinkStore };
 
 /** Redis when REDIS_URL is set; memory only for local work; null in production without Redis. */
 export async function getLinkStore(env: Record<string, string | undefined> = process.env): Promise<LinkStore | null> {
   const url = redisUrl(env);
   if (url) return createRedisLinkStore(await getRedis(url));
   if (env.VERCEL_ENV === "production") return null;
-  return (sharedMemory ??= createMemoryLinkStore());
+  return (shared.rumaLinkStore ??= createMemoryLinkStore());
 }

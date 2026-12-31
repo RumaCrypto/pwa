@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getAddress, type Address, type Hex } from "viem";
 import { createClient } from "redis";
 import { newSalt } from "./fingerprint";
@@ -370,5 +370,13 @@ describe("getLinkStore", () => {
     expect(store).not.toBeNull();
     expect(await getLinkStore({})).toBe(store);
     expect(await getLinkStore({ VERCEL_ENV: "production" })).toBeNull();
+  });
+
+  it("shares the memory store between separately bundled copies", async () => {
+    const store = await getLinkStore({});
+    vi.resetModules();
+    const copy = await import("./store");
+    expect(copy.getLinkStore).not.toBe(getLinkStore);
+    expect(await copy.getLinkStore({})).toBe(store);
   });
 });

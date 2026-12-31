@@ -21,8 +21,8 @@ import {
 
 // Typed so a new flag has to be accounted for here rather than defaulting
 // silently; these suites only vary cashPoints.
-const on: Flags = { cashPoints: true, card: false, multichainDeposits: false, gasPimlico: false, ownWalletDeposits: false };
-const off: Flags = { cashPoints: false, card: false, multichainDeposits: false, gasPimlico: false, ownWalletDeposits: false };
+const on: Flags = { cashPoints: true, card: false, multichainDeposits: false, gasPimlico: false, ownWalletDeposits: false, requestLinks: false, payQrBlockedCountries: [] };
+const off: Flags = { cashPoints: false, card: false, multichainDeposits: false, gasPimlico: false, ownWalletDeposits: false, requestLinks: false, payQrBlockedCountries: [] };
 
 describe("payoutKindsFor", () => {
   it("hides cash payout while no Ruma points exist", () => {

@@ -20,6 +20,16 @@ const withSerwist = withSerwistInit({
 /** @type {import("next").NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // A request link's URL is all it takes to open it: keep it out of referrers and search engines.
+  headers: async () => [
+    {
+      source: "/p/:path*",
+      headers: [
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "X-Robots-Tag", value: "noindex" },
+      ],
+    },
+  ],
 };
 
 export default withSerwist(nextConfig);

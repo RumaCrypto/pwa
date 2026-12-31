@@ -26,6 +26,11 @@ const serwist = new Serwist({
       matcher: ({ sameOrigin, url }) => sameOrigin && url.pathname.startsWith("/api/intents/"),
       handler: new NetworkOnly(),
     },
+    // A request link's state is live: an old copy could offer a link that is already closed.
+    {
+      matcher: ({ sameOrigin, url }) => sameOrigin && /^\/(p|api\/links)(\/|$)/.test(url.pathname),
+      handler: new NetworkOnly(),
+    },
     ...defaultCache,
   ],
   fallbacks: {
