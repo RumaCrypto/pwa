@@ -1,0 +1,57 @@
+import { TransactionReceiptNotFoundError, parseAbi, type Address, type Hex, type Log } from "viem";
+import { USDC_ADDRESS_BASE } from "../usdc";
+import type { baseClient } from "../viem";
+
+export const USDC_AUTHORIZATION_ABI = parseAbi([
+  "function authorizationState(address authorizer, bytes32 nonce) view returns (bool)",
+  "event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce)",
+]);
+
+/** What a link needs to read from Base. Times are in seconds; a network failure always throws. */
+export interface LinkChain {
+  head(): Promise<{ number: bigint; timestamp: number }>;
+  /** Also true when the authorization was cancelled. */
+  authorizationUsed(wallet: Address, nonce: Hex, atBlock: bigint): Promise<boolean>;
+  /** Both ends included. */
+  usedLogs(wallet: Address, nonce: Hex, from: bigint, to: bigint): Promise<{ txHash: Hex }[]>;
+  /** Null only when the network doesn't know the transaction. */
+  receipt(hash: Hex): Promise<{ status: "success" | "reverted"; blockNumber: bigint; logs: Log[] } | null>;
+  timestampOf(block: bigint): Promise<number>;
+}
+
+export function baseLinkChain(client: Pick<typeof baseClient, "getBlock" | "readContract" | "getLogs" | "getTransactionReceipt">): LinkChain {
+  return {
+    async head() {
+      const { number, timestamp } = await client.getBlock();
+      return { number, timestamp: Number(timestamp) };
+    },
+    authorizationUsed: (wallet, nonce, atBlock) =>
+      client.readContract({
+        address: USDC_ADDRESS_BASE,
+        abi: USDC_AUTHORIZATION_ABI,
+        functionName: "authorizationState",
+        args: [wallet, nonce],
+        blockNumber: atBlock,
+      }),
+    async usedLogs(wallet, nonce, from, to) {
+      const logs = await client.getLogs({
+        address: USDC_ADDRESS_BASE,
+        event: USDC_AUTHORIZATION_ABI[1],
+        args: { authorizer: wallet, nonce },
+        fromBlock: from,
+        toBlock: to,
+      });
+      return logs.map(({ transactionHash }) => ({ txHash: transactionHash }));
+    },
+    async receipt(hash) {
+      try {
+        const { status, blockNumber, logs } = await client.getTransactionReceipt({ hash });
+        return { status, blockNumber, logs };
+      } catch (error) {
+        if (error instanceof TransactionReceiptNotFoundError) return null;
+        throw error;
+      }
+    },
+    timestampOf: async (block) => Number((await client.getBlock({ blockNumber: block })).timestamp),
+  };
+}
