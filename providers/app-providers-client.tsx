@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
+import { KeepPages } from "@/components/keep-pages";
 
 // Privy touches browser-only globals (Document, window) at module-eval time
 // deep in its dependency tree (WalletConnect, ...) — SSR-evaluating it
@@ -14,5 +15,10 @@ const AppProviders = dynamic(() => import("./app-providers").then((m) => m.AppPr
 });
 
 export function AppProvidersClient({ children }: { children: ReactNode }) {
-  return <AppProviders>{children}</AppProviders>;
+  return (
+    <>
+      <KeepPages />
+      <AppProviders>{children}</AppProviders>
+    </>
+  );
 }
