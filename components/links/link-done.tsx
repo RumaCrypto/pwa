@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { UserPlus } from "lucide-react";
-import type { Address } from "viem";
 
 import { NetworkCostRow } from "@/components/cashflow/network-cost-row";
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
@@ -27,14 +26,12 @@ import { useUsername } from "@/lib/settings/use-username";
 interface LinkDoneProps {
   /** The link's id. */
   id: string;
-  /** The account on screen; without one the receipt isn't kept for later. */
-  wallet: Address | null;
   done: DoneSend;
   onDone: () => void;
 }
 
 /** The transfer is confirmed on Base. */
-export function LinkDone({ id, wallet, done, onDone }: LinkDoneProps) {
+export function LinkDone({ id, done, onDone }: LinkDoneProps) {
   const { t, language } = useI18n();
   const { contacts, loaded } = useContacts();
   const [saving, setSaving] = useState(false);
@@ -45,9 +42,8 @@ export function LinkDone({ id, wallet, done, onDone }: LinkDoneProps) {
     const { txHash, units, name, paidAt, networkCost } = done;
     return { linkId: id, txHash, units: units.toString(), from: receiptSender(username), to: name, paidAt, networkCost };
   }, [id, done, username]);
-  useEffect(() => {
-    if (wallet) saveReceipt(deviceStorage(), wallet, receipt);
-  }, [wallet, receipt]);
+  // Under the sender's wallet: only that account finds it in its activity.
+  useEffect(() => saveReceipt(deviceStorage(), done.wallet, receipt), [done.wallet, receipt]);
 
   return (
     <LinkResult

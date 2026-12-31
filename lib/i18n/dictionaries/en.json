@@ -428,7 +428,7 @@
   "activity.detail.to": "To",
   "activity.detail.copyAddress": "Copy address",
   "activity.detail.balanceAfter": "Balance after",
-  "activity.detail.viewReceipt": "View receipt on Basescan",
+  "activity.detail.viewReceipt": "View on Basescan",
   "activity.detail.saveContact": "Save contact",
   "activity.detail.notFoundTitle": "We couldn't find this transaction",
   "activity.detail.notFoundBody": "It may be an older one. Go back home to see your recent activity.",

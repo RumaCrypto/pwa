@@ -428,7 +428,7 @@
   "activity.detail.to": "Para",
   "activity.detail.copyAddress": "Copiar dirección",
   "activity.detail.balanceAfter": "Saldo después",
-  "activity.detail.viewReceipt": "Ver comprobante en Basescan",
+  "activity.detail.viewReceipt": "Ver en Basescan",
   "activity.detail.saveContact": "Guardar contacto",
   "activity.detail.notFoundTitle": "No encontramos este movimiento",
   "activity.detail.notFoundBody": "Puede que sea antiguo. Vuelve al inicio para ver tu actividad reciente.",

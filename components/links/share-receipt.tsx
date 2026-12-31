@@ -39,28 +39,31 @@ export function ShareReceipt({ data }: { data: ReceiptData }) {
   }, [data, t, language, attempt]);
   useEffect(() => () => clearTimeout(savedTimer.current), []);
 
-  if (image === "failed") {
-    return (
-      <>
-        <p role="alert" style={typography.body4} className="text-center text-balance text-text-tertiary">
-          {t("receipt.failed")}
-        </p>
-        <Button onClick={() => setAttempt(attempt + 1)}>{t("links.own.retry")}</Button>
-      </>
-    );
-  }
-
-  const share = async () => {
+  const failed = image === "failed";
+  const tap = async () => {
+    if (failed) return setAttempt(attempt + 1);
     if (!image || (await shareReceipt(image)) !== "downloaded") return;
     clearTimeout(savedTimer.current);
     setSaved(true);
     savedTimer.current = setTimeout(() => setSaved(false), SAVED_MS);
   };
+  const progress = !image ? t("receipt.preparing") : saved ? t("receipt.saved") : null;
 
   return (
-    <Button onClick={share} disabled={!image}>
-      <Share2 size={18} aria-hidden />
-      <span aria-live="polite">{t(!image ? "receipt.preparing" : saved ? "receipt.saved" : "receipt.share")}</span>
-    </Button>
+    <>
+      {failed && (
+        <p role="alert" style={typography.body4} className="text-center text-balance text-text-tertiary">
+          {t("receipt.failed")}
+        </p>
+      )}
+      {/* Always the same button, and never `disabled`: both would lose the focus after a retry. */}
+      <Button onClick={tap} aria-disabled={!image} className={image ? undefined : "opacity-50"}>
+        {!failed && <Share2 size={18} aria-hidden />}
+        {failed ? t("links.own.retry") : (progress ?? t("receipt.share"))}
+      </Button>
+      <p role="status" className="sr-only">
+        {progress}
+      </p>
+    </>
   );
 }

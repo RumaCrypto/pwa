@@ -3,6 +3,7 @@ import { RUMA_LOGO } from "@/constants/ruma-logo";
 import type { Translate } from "../i18n/i18n-context";
 import type { Language } from "../i18n/languages";
 import { linkUrl } from "../links/client";
+import { within } from "../links/deadline";
 import { QR_SIZE, fitText, receiptLayout, receiptText, wrapText, type ReceiptData } from "./receipt";
 
 const WIDTH = 1080;
@@ -26,10 +27,14 @@ interface DrawDeps {
   origin: string;
 }
 
-/** The receipt as a PNG, made on the phone. Rejects if any part can't be drawn. */
+/** Past this the image goes without them. */
+const FONT_MS = 4_000;
+const RUMI_MS = 6_000;
+
+/** The receipt as a PNG, made on the phone. A font or a mascot that doesn't load never stops it. */
 export async function drawReceipt(data: ReceiptData, { t, language, origin }: DrawDeps): Promise<Blob> {
   const text = receiptText(data, t, language);
-  const [family, rumi] = await Promise.all([loadFont(), loadImage(RUMI.src)]);
+  const [family, rumi] = await Promise.all([loadFont(JSON.stringify(text)), loadRumi()]);
 
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
@@ -45,7 +50,7 @@ export async function drawReceipt(data: ReceiptData, { t, language, origin }: Dr
   drawBackground(ctx);
   drawLogo(ctx);
   drawCard(ctx, layout.cardBottom, layout.divider);
-  drawRumi(ctx, rumi);
+  if (rumi) drawRumi(ctx, rumi);
   drawBadge(ctx, pen, text.badge);
   pen.write(text.amount, LEFT, layout.amount.baseline, { size: layout.amount.size, weight: 700, color: NAVY, spacing: -0.045 });
 
@@ -78,21 +83,20 @@ export async function drawReceipt(data: ReceiptData, { t, language, origin }: Dr
   }
 }
 
-/** Next renames Geist, so its family comes from the page. The body's own font covers what Geist lacks. */
-async function loadFont(): Promise<string> {
-  const geist = getComputedStyle(document.documentElement).getPropertyValue("--font-geist-sans").trim();
-  const family = [geist, getComputedStyle(document.body).fontFamily].filter(Boolean).join(", ");
-  await document.fonts.ready;
+/** Next renames Geist, so its family comes from the page. The body's font covers what it lacks. */
+async function loadFont(text: string): Promise<string> {
+  // Without its fallback, the phone's Arial: it has no real bold, and loading it fails where there is none.
+  const geist = getComputedStyle(document.documentElement).getPropertyValue("--font-geist-sans").split(",")[0].trim();
   // The page may not use it, and a canvas doesn't wait for it.
-  await Promise.all([400, 600, 700].map((weight) => document.fonts.load(`${weight} 40px ${family}`)));
-  return family;
+  const load = async (weight: number) => document.fonts.load(`${weight} 40px ${geist}`, text);
+  if (geist) await within(FONT_MS, Promise.allSettled([400, 600, 700].map(load))).catch(() => {});
+  return [geist, getComputedStyle(document.body).fontFamily].filter(Boolean).join(", ");
 }
 
-async function loadImage(src: string): Promise<HTMLImageElement> {
+async function loadRumi(): Promise<HTMLImageElement | null> {
   const image = new Image();
-  image.src = src;
-  await image.decode();
-  return image;
+  image.src = RUMI.src;
+  return within(RUMI_MS, image.decode()).then(() => image, () => null);
 }
 
 interface Style {

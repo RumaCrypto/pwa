@@ -21,7 +21,11 @@ export function LinkResult({ sticker, title, amount, rows, children, footer }: L
   return (
     <Screen footer={footer}>
       <div className="flex flex-1 flex-col justify-center">
-        <div className="flex h-[27dvh] max-h-56 justify-center">{sticker}</div>
+        {/* Takes the space that is free, so on short screens nothing is left under the buttons. */}
+        <div className="relative max-h-[min(27dvh,14rem)] min-h-20 flex-1 basis-20">
+          {/* Absolute, or Safari doesn't know the sticker's height. */}
+          <div className="absolute inset-0 flex justify-center">{sticker}</div>
+        </div>
         <h1 style={typography.heading1} className="mt-6 text-center text-balance wrap-anywhere">
           {title}
         </h1>

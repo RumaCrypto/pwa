@@ -26,7 +26,7 @@ const open: OpenLink = { status: "open", name: "Mario", units: "20050000", addre
 const completed: PublicLink = { status: "completed", name: "Mario", units: "20050000", completedAt: NOW, serverNow: NOW };
 const saved: PendingSend = { id: ID, wallet: ANA, address: MARIO, units: "20050000", name: "Mario", fromBlock: "9", validBefore: 2_600, networkCost: "paid:900" };
 const PAID = { kind: "paid", txHash: HASH, paidAt: 2_002 } as const;
-const done = { txHash: HASH, address: MARIO, units: 20_050_000n, name: "Mario", paidAt: 2_002 };
+const done = { txHash: HASH, wallet: ANA, address: MARIO, units: 20_050_000n, name: "Mario", paidAt: 2_002 };
 
 function setup({ pending, ...over }: { wallet?: Address | null; signedIn?: boolean; pending?: PendingSend } = {}) {
   const data = new Map<string, string>();
@@ -166,6 +166,14 @@ describe("the owner", () => {
     session.start();
     await settled();
     expect(state()).toMatchObject({ link: completed, own: true });
+  });
+
+  it("says whose wallet sent it when it is found paid without a session", async () => {
+    const { session, state } = setup({ wallet: null, signedIn: false, pending: saved });
+    settle.mockResolvedValue(PAID);
+    session.start();
+    await settled();
+    expect(state().done).toEqual({ ...done, networkCost: "paid:900" });
   });
 
   it("isn't looked for without a session, and a failed list hides nothing", async () => {

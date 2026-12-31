@@ -51,13 +51,13 @@ function LinkView(props: { id: string; wallet: Address | null; signedIn: boolean
         {shown === "confirming" && t("links.confirming")}
       </p>
       <div ref={content} tabIndex={-1} className="flex flex-1 flex-col outline-none">
-        <LinkContent id={props.id} wallet={props.wallet} link={link} />
+        <LinkContent id={props.id} link={link} />
       </div>
     </>
   );
 }
 
-function LinkContent({ id, wallet, link }: { id: string; wallet: Address | null; link: ReturnType<typeof useLink> }) {
+function LinkContent({ id, link }: { id: string; link: ReturnType<typeof useLink> }) {
   const router = useRouter();
   const noticeText = useNoticeText();
   const transferOf = useTransfer();
@@ -74,7 +74,7 @@ function LinkContent({ id, wallet, link }: { id: string; wallet: Address | null;
     onContinue: () => router.push("/onboarding"),
   };
 
-  if (done) return <LinkDone id={id} wallet={wallet} done={done} onDone={goHome} />;
+  if (done) return <LinkDone id={id} done={done} onDone={goHome} />;
   // The link being sent stays on screen even if it expires meanwhile.
   if (active) return <LinkOpen {...open} screen={{ kind: "ready", link: active }} sending onSend={() => {}} />;
 

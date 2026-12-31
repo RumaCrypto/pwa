@@ -11,6 +11,8 @@ import { LinkSendError, quietly, rememberPaid, type SendResult } from "./send-li
 /** A transfer confirmed on Base. */
 export interface DoneSend {
   txHash: Hex;
+  /** Who sent it, even if nobody is signed in. */
+  wallet: Address;
   address: Address;
   units: bigint;
   /** The name on the link. */
@@ -89,9 +91,9 @@ export function createLinkSession(deps: SessionDeps) {
   };
 
   /** Shows the end first: neither storing nor telling the server can hide it. False when this device couldn't store it. */
-  const finish = (done: DoneSend, from: Address): boolean => {
+  const finish = (done: DoneSend): boolean => {
     set({ done, active: null, sending: null, sent: done.paidAt, notice: null });
-    const marked = quietly(() => (storage ? (saveSent(storage, from, id, done.paidAt), true) : false)) ?? false;
+    const marked = quietly(() => (storage ? (saveSent(storage, done.wallet, id, done.paidAt), true) : false)) ?? false;
     try {
       deps.record(done);
     } catch (error) {
@@ -130,7 +132,7 @@ export function createLinkSession(deps: SessionDeps) {
       set({ sending: result.send ?? sending ?? "running", active: null, notice: null });
     } else if (result.kind === "paid") {
       const { send, txHash, paidAt } = result;
-      const marked = finish({ txHash, paidAt, address: send.address, units: BigInt(send.units), name: send.name, networkCost: send.networkCost }, send.wallet);
+      const marked = finish({ txHash, paidAt, wallet: send.wallet, address: send.address, units: BigInt(send.units), name: send.name, networkCost: send.networkCost });
       void api.verify(id, txHash).catch(() => {});
       if (marked) forget(send, storage);
       else rememberPaid(send, { kind: "paid", txHash, paidAt });
@@ -206,7 +208,7 @@ export function createLinkSession(deps: SessionDeps) {
         if (result.kind === "short") return void check({ fresh: true, notice: null });
         if (result.kind === "paid") {
           const { txHash, paidAt, networkCost } = result;
-          return void finish({ txHash, paidAt, address: link.address, units: BigInt(link.units), name: link.name, networkCost }, wallet!);
+          return void finish({ txHash, paidAt, wallet: wallet!, address: link.address, units: BigInt(link.units), name: link.name, networkCost });
         }
         set({ active: null, sending: "running" });
         void check();
