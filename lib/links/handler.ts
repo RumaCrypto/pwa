@@ -1,6 +1,7 @@
 import { getAddress, isAddress, isAddressEqual, type Address, type Hex } from "viem";
 import { isLanguage } from "../i18n/languages";
 import type { LinkChain } from "./chain";
+import { within } from "./deadline";
 import { isLinkId, matchesLinkId } from "./fingerprint";
 import type { LinkLimits } from "./limits";
 import { errorKind, shortId, type LogFields } from "./log";
@@ -60,8 +61,8 @@ const isBytes32 = (value: unknown): value is Hex => typeof value === "string" &&
 const fieldsOf = (body: unknown) => (body ?? {}) as Record<string, unknown>;
 
 /** Whether the stored data still matches its id; alerts when it doesn't. */
-function intact(id: string, { record }: LinkSnapshot, deps: LinkDeps): boolean {
-  if (matchesLinkId(id, record)) return true;
+function intact(id: string, { record, unreadable }: LinkSnapshot, deps: LinkDeps): boolean {
+  if (!unreadable && matchesLinkId(id, record)) return true;
   deps.log("tampered", { link: shortId(id) });
   return false;
 }
@@ -213,13 +214,18 @@ async function settleHash(id: string, record: LinkRecord, attempts: LinkAttempt[
   }
 }
 
+const CANCEL_CHECK_MS = 20_000;
+
 /** Cancels even if Base doesn't answer: a payment found later still completes the link. */
 export function cancelLink(id: string, userId: string, deps: LinkDeps): Promise<HandlerResult> {
   return answer(deps, id, async () => {
     const snapshot = await load(id, deps);
     if (snapshot.record.userId !== userId) return failure(404, "not-found");
     if (isOpen(snapshot) && snapshot.attempts.length > 0 && (await deps.allowVerify())) {
-      await settle(id, snapshot.record, snapshot.attempts, deps);
+      // Out of time is like Base not answering; `settle` itself never throws.
+      await within(CANCEL_CHECK_MS, settle(id, snapshot.record, snapshot.attempts, deps)).catch((error: unknown) =>
+        deps.log("attempt_unresolved", { link: shortId(id), error: errorKind(error) }),
+      );
     }
     await deps.store.cancel(id, userId);
     return ok({ link: shown(await load(id, deps)) });

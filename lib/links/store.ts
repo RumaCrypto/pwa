@@ -15,7 +15,10 @@ export interface LinkAttempt {
 export type NewLink = Pick<LinkRecord, "id" | "userId" | "address" | "units" | "name" | "salt" | "language">;
 
 export interface LinkSnapshot {
+  /** Its `id` is the one looked up, whatever the stored data says. */
   record: LinkRecord;
+  /** The stored data was altered and can't be parsed: don't use the rest. */
+  unreadable?: true;
   ownerBlocked: boolean;
   attempts: LinkAttempt[];
   /** The store's clock, in ms. */

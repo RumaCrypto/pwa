@@ -5,16 +5,36 @@ import { FLAGS } from "../flags";
 import { guardRequest } from "../intents/guard";
 import { userOwnsEmbeddedWallet, verifyPrivyToken } from "../intents/privy-server";
 import { baseLinkChain } from "./chain";
+import { within } from "./deadline";
 import { failure, type HandlerResult, type LinkDeps } from "./handler";
 import { createLinkLimiters, linksDisabled, readLinkLimits, type LinkLimiters } from "./limits";
 import { errorKind, logLink } from "./log";
-import { getLinkStore } from "./store";
+import { getLinkStore, type LinkStore } from "./store";
 
 const limits = readLinkLimits();
 let limiters: Promise<LinkLimiters> | undefined;
 const linkLimiters = () => (limiters ??= createLinkLimiters(limits));
 
-// A short timeout, so a silent node doesn't use up the whole request.
+/** node-redis retries a lost connection forever, so each wait on Redis has its own end. */
+const REDIS_MS = 4_000;
+
+/** A command that ran out of time may still run later: every one is safe to repeat. */
+function bounded(store: LinkStore): LinkStore {
+  const bound = <A extends unknown[], R>(command: (...args: A) => Promise<R>) => (...args: A) => within(REDIS_MS, command(...args));
+  return {
+    create: bound(store.create),
+    get: bound(store.get),
+    list: bound(store.list),
+    addAttempt: bound(store.addAttempt),
+    dropAttempt: bound(store.dropAttempt),
+    cancel: bound(store.cancel),
+    complete: bound(store.complete),
+    claimVerify: bound(store.claimVerify),
+    disabled: bound(store.disabled),
+  };
+}
+
+// Each call waits up to 5 s, three times. A check makes many calls, so this does not bound a request.
 const chain = baseLinkChain(
   createPublicClient({
     chain: base,
@@ -24,15 +44,15 @@ const chain = baseLinkChain(
 
 /** The handlers' real dependencies; null in production without Redis. */
 export async function linkDeps(): Promise<LinkDeps | null> {
-  const store = await getLinkStore();
+  const store = await within(REDIS_MS, getLinkStore());
   if (!store) return null;
   return {
-    store,
+    store: bounded(store),
     chain,
     limits,
     envDisabled: linksDisabled(),
     ownsWallet: userOwnsEmbeddedWallet,
-    allowVerify: async () => (await linkLimiters()).verify(),
+    allowVerify: async () => within(REDIS_MS, (await linkLimiters()).verify()),
     log: logLink,
   };
 }
@@ -44,7 +64,7 @@ type Allow = (limiters: LinkLimiters) => Promise<boolean>;
 
 async function respondWith(run: (deps: LinkDeps) => Promise<HandlerResult>, allow?: Allow): Promise<Response> {
   try {
-    if (allow && !(await allow(await linkLimiters()))) return respond(failure(429, "rate-limited"));
+    if (allow && !(await within(REDIS_MS, allow(await linkLimiters())))) return respond(failure(429, "rate-limited"));
     const deps = await linkDeps();
     return respond(deps ? await run(deps) : failure(503, "unavailable"));
   } catch (error) {
@@ -75,4 +95,3 @@ export async function linkUserRoute(
 
 /** The body as JSON; null when it isn't. */
 export const jsonOf = (request: Request): Promise<unknown> => request.json().catch(() => null);
-export const ipOf = (request: Request) => request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";

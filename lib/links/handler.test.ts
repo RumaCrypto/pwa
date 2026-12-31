@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, getAddress, type Address, type Hex, type Log } from "viem";
 import { USDC_ADDRESS_BASE } from "../usdc";
 import { AUTHORIZATION_USED, type LinkChain } from "./chain";
+import { DeadlineError } from "./deadline";
 import { linkIdFor, linkNonce, newSalt } from "./fingerprint";
 import { cancelLink, createLink, listLinks, readLink, registerAttempt, verifyLink, type LinkDeps } from "./handler";
 import { DAY_MS, LINK_TTL_MS } from "./keys";
@@ -236,6 +237,19 @@ describe("readLink and listLinks", () => {
     expect(s.chain.calls()).toBe(calls);
     expect(console.error).toHaveBeenCalledTimes(4);
     expect(JSON.parse(vi.mocked(console.error).mock.calls[0][0])).toEqual({ tag: "links", event: "tampered", alert: true, link: id.slice(0, 6) });
+  });
+
+  it("treats an unreadable link as altered, without hiding the others", async () => {
+    const s = setup();
+    const [first, second] = [await created(s), await created(s)];
+    const { get, list } = s.store;
+    const mark = (each: LinkSnapshot): LinkSnapshot => (each.record.id === first ? { ...each, unreadable: true } : each);
+    s.store.get = async (id) => mark((await get(id))!);
+    s.store.list = async (userId) => (await list(userId)).map(mark);
+    expect(await readLink(first, s.deps)).toEqual(fail(409, "tampered"));
+    expect(await listLinks(OWNER, s.deps)).toMatchObject({ status: 200, body: { links: [{ id: second }] } });
+    expect(console.error).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(console.error).mock.lastCall![0]).toContain('"alert":true');
   });
 
   it("lists nothing for someone without links", async () => {
@@ -515,6 +529,25 @@ describe("cancelLink", () => {
     expect(await verifyLink(id, null, s.deps)).toMatchObject({ body: { link: { status: "completed" } } });
   });
 
+  it("cancels after 20 seconds when Base never answers", async () => {
+    const s = setup();
+    const id = await created(s);
+    await attempt(s, id);
+    s.chain.head.mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      let done = false;
+      const answer = cancelLink(id, OWNER, s.deps).finally(() => (done = true));
+      await vi.advanceTimersByTimeAsync(19_900);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await answer).toMatchObject({ status: 200, body: { link: { status: "cancelled", pending: true } } });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("cancels without checking over the total cap", async () => {
     const s = setup({ allowVerify: async () => false });
     const id = await created(s);
@@ -572,6 +605,33 @@ describe("failures and logs", () => {
     }
     expect(console.error).toHaveBeenCalledTimes(6);
     for (const secret of [OWNER, id, "redis ", "privy "]) expect(logged()).not.toContain(secret);
+  });
+
+  it("are safe to repeat when Redis did the work but its answer was lost", async () => {
+    const s = setup({ limits: { ...LIMITS, open: 1 } });
+    const loseAnswer = (method: "create" | "addAttempt" | "complete") => {
+      const run = s.store[method] as (...args: unknown[]) => Promise<unknown>;
+      vi.spyOn(s.store, method).mockImplementationOnce(async (...args: unknown[]) => {
+        await run(...args);
+        throw new DeadlineError();
+      });
+    };
+    const body = draft();
+    loseAnswer("create");
+    expect(await createLink(body, OWNER, s.deps)).toEqual(fail(503, "unavailable"));
+    expect((await createLink(body, OWNER, s.deps)).status).toBe(200);
+
+    loseAnswer("addAttempt");
+    expect(await attempt(s, body.id)).toEqual(fail(503, "unavailable"));
+    now += 1_000;
+    expect(await attempt(s, body.id)).toEqual({ status: 200, body: { validBefore: seconds() + 600, fromBlock: "1000" } });
+    expect((await s.store.get(body.id))?.attempts).toHaveLength(1);
+
+    s.chain.pay(body.id, ANA);
+    loseAnswer("complete");
+    for (let i = 0; i < 2; i++) {
+      expect(await verifyLink(body.id, { hash: HASH }, s.deps)).toMatchObject({ status: 200, body: { link: { status: "completed", completedAt: now } } });
+    }
   });
 
   it("never log a name, address, user or full id", async () => {

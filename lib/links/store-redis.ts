@@ -56,7 +56,7 @@ redis.call('PEXPIREAT', KEYS[2], int(expiresAt + ${DELETE_AFTER_MS}))
 return 'created'
 `;
 
-/** A link as { fields, owner blocked (0 or 1), attempts, now }; false when missing. */
+/** A link as { id, fields, owner blocked (0 or 1), attempts, now }; false when missing. */
 const SNAPSHOT = `${CLOCK}
 local function snapshot(id)
   local key = '${linkKey("")}' .. id
@@ -64,7 +64,7 @@ local function snapshot(id)
   if not userId then return false end
   local blocked = 0
   if isBlocked(userId) then blocked = 1 end
-  return { redis.call('HGETALL', key), blocked, redis.call('HGETALL', '${linkAttemptsKey("' .. id .. '")}'), now }
+  return { id, redis.call('HGETALL', key), blocked, redis.call('HGETALL', '${linkAttemptsKey("' .. id .. '")}'), now }
 end
 `;
 
@@ -131,7 +131,7 @@ redis.call('HSET', KEYS[1], 'status', 'completed', 'txHash', ARGV[1], 'completed
 return 1
 `;
 
-type Snapshot = [fields: string[], ownerBlocked: number, attempts: string[], now: number];
+type Snapshot = [id: string, fields: string[], ownerBlocked: number, attempts: string[], now: number];
 
 /** A flat [field, value, …] reply as pairs. */
 const pairs = (flat: string[]) => Array.from({ length: flat.length / 2 }, (_, i) => [flat[2 * i], flat[2 * i + 1]] as const);
@@ -141,13 +141,23 @@ function toAttempt(wallet: string, value: string): LinkAttempt {
   return { wallet: wallet as Address, fromBlock: BigInt(fromBlock), validBefore: Number(validBefore), createdAt: Number(createdAt) };
 }
 
-function toSnapshot([fields, ownerBlocked, attempts, now]: Snapshot): LinkSnapshot {
+const isNumber = (value: string | undefined) => /^\d+$/.test(value ?? "");
+const STATUSES: readonly string[] = ["open", "completed", "cancelled"] satisfies LinkStatus[];
+
+function toSnapshot([id, fields, ownerBlocked, attempts, now]: Snapshot): LinkSnapshot {
   const f: Record<string, string> = Object.fromEntries(pairs(fields));
+  const completed = f.status === "completed";
+  const tried = pairs(attempts);
+  const readable =
+    [f.units, f.createdAt, f.expiresAt, ...(completed ? [f.completedAt] : [])].every(isNumber) &&
+    STATUSES.includes(f.status) &&
+    tried.every(([, value]) => /^\d+:\d+:\d+$/.test(value));
+
   const record: LinkRecord = {
-    id: f.id,
+    id,
     userId: f.userId,
     address: f.address as Address,
-    units: BigInt(f.units),
+    units: readable ? BigInt(f.units) : 0n,
     name: f.name,
     salt: f.salt as Hex,
     language: f.language as Language,
@@ -155,9 +165,15 @@ function toSnapshot([fields, ownerBlocked, attempts, now]: Snapshot): LinkSnapsh
     expiresAt: Number(f.expiresAt),
     status: f.status as LinkStatus,
     blocked: f.blocked === "1",
-    ...(f.txHash ? { txHash: f.txHash as Hex, completedAt: Number(f.completedAt) } : {}),
+    ...(completed ? { txHash: f.txHash as Hex, completedAt: Number(f.completedAt) } : {}),
   };
-  return { record, ownerBlocked: ownerBlocked === 1, attempts: pairs(attempts).map(([wallet, value]) => toAttempt(wallet, value)), now };
+  return {
+    record,
+    ...(readable ? {} : { unreadable: true }),
+    ownerBlocked: ownerBlocked === 1,
+    attempts: readable ? tried.map(([wallet, value]) => toAttempt(wallet, value)) : [],
+    now,
+  };
 }
 
 export function createRedisLinkStore(redis: Pick<RedisClientType, "eval" | "set" | "exists">): LinkStore {

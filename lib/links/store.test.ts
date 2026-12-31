@@ -364,6 +364,36 @@ describe.skipIf(!TEST_URL)("link store cleanup, in Redis", () => {
   });
 });
 
+describe("reading altered data from Redis", () => {
+  const link = newLink();
+  const FIELDS = {
+    id: link.id, userId: link.userId, address: link.address, units: "20050000", name: link.name, salt: link.salt,
+    language: "es", createdAt: "1800000000000", expiresAt: "1800604800000", status: "open",
+  };
+  const reply = (change: Record<string, string> = {}, attempts: string[] = []) =>
+    [link.id, Object.entries({ ...FIELDS, ...change }).flat(), 0, attempts, 1_800_000_000_000];
+  const storeWith = (answer: unknown) => createRedisLinkStore({ eval: async () => answer } as never);
+
+  it.each<[string, Record<string, string>, string[]?]>([
+    ["units", { units: "abc" }],
+    ["no units", { units: "" }],
+    ["expiry", { expiresAt: "soon" }],
+    ["creation date", { createdAt: "-1" }],
+    ["status", { status: "opened" }],
+    ["completion without a date", { status: "completed" }],
+    ["attempt", {}, ["0xabc", "5:x:7"]],
+  ])("marks it unreadable: %s", async (_name, change, attempts) => {
+    expect(await storeWith(reply(change, attempts)).get(link.id)).toMatchObject({ unreadable: true, record: { id: link.id } });
+    const listed = await storeWith([reply(change, attempts), reply()]).list(link.userId);
+    expect(listed.map((each) => each.unreadable)).toEqual([true, undefined]);
+  });
+
+  it("identifies a link by the id it was looked up by", async () => {
+    expect((await storeWith(reply({ id: "other" })).get(link.id))!.record.id).toBe(link.id);
+    expect((await storeWith([reply({ id: "other" })]).list(link.userId))[0].record.id).toBe(link.id);
+  });
+});
+
 describe("getLinkStore", () => {
   it("uses memory locally, one for all callers, and nothing in production", async () => {
     const store = await getLinkStore({});
