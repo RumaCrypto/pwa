@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryLimiter } from "../intents/guard";
 import { createLinkLimiters, linksDisabled, readLinkLimits } from "./limits";
 
-const DEFAULTS = { open: 10, daily: 20, read: 30, ip: 600, attempt: 10, verify: 300 };
+const DEFAULTS = { open: 10, daily: 20, read: 30, ip: 600, attempt: 10, verify: 300, create: 20, list: 60, cancel: 20 };
 const linkId = (n: number) => `Uiz76cR6EAYKjFxn1L2${String(n).padStart(3, "0").replaceAll("0", "z")}`;
 
 describe("readLinkLimits", () => {

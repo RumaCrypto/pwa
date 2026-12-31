@@ -7,5 +7,9 @@ export const maxDuration = 60;
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return linkUserRoute(request, (deps, userId) => cancelLink(id, userId, deps));
+  return linkUserRoute(
+    request,
+    (deps, userId) => cancelLink(id, userId, deps),
+    (limiters, userId) => limiters.cancel(userId),
+  );
 }

@@ -6,6 +6,7 @@ import { DeadlineError } from "./deadline";
 import { linkIdFor, linkNonce, newSalt } from "./fingerprint";
 import { cancelLink, createLink, listLinks, previewLink, readLink, registerAttempt, verifyLink, type LinkDeps } from "./handler";
 import { DAY_MS, LINK_TTL_MS } from "./keys";
+import { readLinkLimits } from "./limits";
 import { logLink } from "./log";
 import type { LinkSnapshot } from "./store";
 import { createMemoryLinkStore } from "./store-memory";
@@ -18,7 +19,7 @@ const OWNER = "did:privy:mario";
 const PAYER = "did:privy:ana";
 const HASH: Hex = `0x${"ab".repeat(32)}`;
 const START = 1_800_000_000_000;
-const LIMITS = { open: 10, daily: 20, read: 30, ip: 600, attempt: 10, verify: 300 };
+const LIMITS = readLinkLimits({});
 
 let now: number;
 const seconds = () => Math.floor(now / 1_000);

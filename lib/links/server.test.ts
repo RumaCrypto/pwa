@@ -3,6 +3,7 @@ import { getAddress } from "viem";
 import { linkIdFor, newSalt } from "./fingerprint";
 
 const ID = "Uiz76cR6EAYKjFxn1L2UM4";
+const ownsWallet = vi.hoisted(() => vi.fn(async () => true));
 const redis = vi.hoisted(() => ({ url: null as string | null, get: () => Promise.resolve({}) as Promise<unknown> }));
 vi.mock("../redis", async (original) => ({
   ...(await original<typeof import("../redis")>()),
@@ -14,7 +15,7 @@ vi.mock("../intents/privy-server", () => ({
     if (token === "good") return { userId: "did:privy:1" };
     throw Object.assign(new Error("x"), token === "unchecked" ? { name: "SessionCheckUnavailable" } : {});
   },
-  userOwnsEmbeddedWallet: async () => true,
+  userOwnsEmbeddedWallet: ownsWallet,
 }));
 
 const never = () => new Promise<never>(() => {});
@@ -47,6 +48,7 @@ async function expectAnswer(answer: Response | Promise<Response>, status: number
 }
 
 beforeEach(() => {
+  ownsWallet.mockClear();
   redis.url = null;
   for (const name of ["VERCEL_ENV", "REQUEST_LINKS_DISABLED", "REQUEST_LINKS_LIMITS"]) vi.stubEnv(name, "");
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -87,6 +89,59 @@ describe("link routes", () => {
     await expectAnswer(s.read(), 429, { error: "rate-limited" });
     await expectAnswer(s.attempt("good"), 200, {});
     await expectAnswer(s.attempt("good"), 429, { error: "rate-limited" });
+  });
+
+  describe("as the app calls them", () => {
+    /** The real routes, on a fresh server. */
+    async function routes(limits = "") {
+      await server({ env: { REQUEST_LINKS_LIMITS: limits } });
+      const all = await import("@/app/api/links/route");
+      const { POST: cancel } = await import("@/app/api/links/[id]/cancel/route");
+      const { POST: verify } = await import("@/app/api/links/[id]/verify/route");
+      const params = { params: Promise.resolve({ id: ID }) };
+      const post = (headers: Record<string, string>, body: unknown = {}) =>
+        new Request("http://localhost/api/links", { method: "POST", headers, body: JSON.stringify(body) });
+      const signed = { authorization: "Bearer good" };
+      return {
+        create: () => {
+          const fields = { address: getAddress(`0x${"c3".repeat(20)}`), units: 20_000_000n, name: "Mario", salt: newSalt() };
+          return all.POST(post(signed, { ...fields, id: linkIdFor(fields), units: "20000000", language: "es" }));
+        },
+        list: () => all.GET(request("good")),
+        cancel: () => cancel(post(signed), params),
+        verify: (ip: string) => verify(post({ "x-forwarded-for": ip }), params),
+      };
+    }
+    let log: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => void (log = vi.spyOn(console, "log").mockImplementation(() => {})));
+
+    it.each(["create", "list", "cancel"] as const)("stop one person who repeats: %s, before asking Privy about the wallet", async (name) => {
+      const s = await routes(`${name}=2`);
+      for (let i = 0; i < 2; i++) expect((await s[name]()).status).not.toBe(429);
+      const asked = ownsWallet.mock.calls.length;
+      log.mockClear();
+      await expectAnswer(s[name](), 429, { error: "rate-limited" });
+      expect(ownsWallet).toHaveBeenCalledTimes(asked);
+      expect(log.mock.calls).toEqual([[`{"tag":"links","event":"limited","limit":"${name}"}`]]);
+    });
+
+    it("stop one IP that repeats checks, without using up its reads", async () => {
+      const s = await routes("ip=2");
+      for (let i = 0; i < 2; i++) await expectAnswer(s.verify("1.1.1.1"), 404, { error: "not-found" });
+      log.mockClear();
+      await expectAnswer(s.verify("1.1.1.1"), 429, { error: "rate-limited" });
+      expect(log.mock.calls).toEqual([['{"tag":"links","event":"limited","limit":"ip"}']]);
+      expect((await s.verify("2.2.2.2")).status).toBe(404);
+      const { GET } = await import("@/app/api/links/[id]/route");
+      const read = new Request(`http://localhost/api/links/${ID}`, { headers: { "x-forwarded-for": "1.1.1.1" } });
+      expect((await GET(read, { params: Promise.resolve({ id: ID }) })).status).toBe(404);
+    });
+
+    it("never stop normal use: two tabs that list every 10 seconds, and 500 checks a minute from one carrier", async () => {
+      const s = await routes();
+      for (let i = 0; i < 12; i++) expect((await s.list()).status).toBe(200);
+      for (let i = 0; i < 500; i++) expect((await s.verify("1.1.1.1")).status).toBe(404);
+    });
   });
 
   it("log each request a limit stops, the total cap on checks included", async () => {

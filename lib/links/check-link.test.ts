@@ -78,10 +78,10 @@ describe("without a saved send", () => {
     expect(deps.api.verify).not.toHaveBeenCalled();
   });
 
-  it("keeps what it read when that check fails", async () => {
+  it.each(["network", "rate-limited"])("keeps what it read when that check fails: %s", async (code) => {
     const { deps } = setup();
     deps.api.read.mockResolvedValue(link({ pending: true }));
-    deps.api.verify.mockRejectedValue(new LinkApiError("network"));
+    deps.api.verify.mockRejectedValue(new LinkApiError(code));
     expect(await check(ANA, deps)).toMatchObject({ kind: "read", link: link({ pending: true }) });
   });
 
