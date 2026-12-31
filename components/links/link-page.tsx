@@ -112,7 +112,7 @@ function LinkContent({ id, link, resumed }: { id: string; link: ReturnType<typeo
     case "ready":
     case "short":
     case "guest":
-      return <LinkOpen {...open} screen={screen} sending={false} onSend={() => session.send(screen.link)} />;
+      return <LinkOpen {...open} screen={screen} sending={false} checking={state.checking} onSend={() => session.send(screen.link)} />;
     case "owner":
       return (
         <LinkOwner

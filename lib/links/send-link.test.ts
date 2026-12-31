@@ -71,7 +71,6 @@ function setup(overrides: Partial<SendDeps> = {}) {
     waitReceipt: step("receipt", async (_hash: Hex): Promise<unknown> => undefined),
     networkCost: vi.fn((): string | undefined => "free"),
     storage,
-    report: step("report", async (_hash: Hex): Promise<unknown> => undefined),
   };
   const deps = { ...fakes, ...overrides } as typeof fakes;
   return { deps, chain, steps, data, saved: () => readPendingSend({ ...storage, getItem: (key) => data.get(key) ?? null }, ANA, link.id) };
@@ -97,9 +96,8 @@ describe("a send that works", () => {
   it("goes in order and ends paid, at the block's time", async () => {
     const { deps, steps, saved } = setup();
     expect(await sendLink(link, ANA, deps)).toEqual({ kind: "paid", txHash: HASH, paidAt: 2_002 });
-    expect(steps).toEqual(["attempt", "sign", "save", "submit", "save", "receipt", "report", "clear"]);
+    expect(steps).toEqual(["attempt", "sign", "save", "submit", "save", "receipt", "clear"]);
     expect(deps.attempt).toHaveBeenCalledWith(link.id, ANA);
-    expect(deps.report).toHaveBeenCalledWith(HASH);
     expect(saved()).toBeNull();
   });
 
@@ -143,15 +141,6 @@ describe("a send that works", () => {
     expect(saved()).toEqual({ ...pending, txHash: HASH, networkCost: "free" });
     const { args } = decodeFunctionData({ abi: TRANSFER_ABI, data: deps.submit.mock.calls[0][0] });
     expect([...data.values()].join()).not.toContain(args[6].slice(2));
-  });
-
-  it.each([
-    ["rejects", () => Promise.reject(new Error("offline"))],
-    ["throws", () => { throw new Error("offline"); }],
-    ["never answers", never],
-  ])("stays paid when the report %s", async (_, report) => {
-    const { deps } = setup({ report });
-    expect(await sendLink(link, ANA, deps)).toMatchObject({ kind: "paid" });
   });
 
   it("stays paid when the hash can't be saved or the saved send can't be cleared", async () => {
@@ -335,7 +324,6 @@ describe("after handing it to the wallet", () => {
     const { deps, saved } = setup({ submit: vi.fn(async () => Promise.reject(error())) });
     expect(await sendLink(link, ANA, deps)).toEqual({ kind: "unknown" });
     expect(saved()).toMatchObject({ id: link.id });
-    expect(deps.report).not.toHaveBeenCalled();
   });
 
   const receipt = (value: Awaited<ReturnType<LinkChain["receipt"]>>) => async () => value;
@@ -350,7 +338,6 @@ describe("after handing it to the wallet", () => {
     const { deps, chain, saved } = setup();
     expect(await sendLink(link, ANA, { ...deps, chain: { ...chain, ...broken } })).toEqual({ kind: "unknown" });
     expect(saved()).toMatchObject({ txHash: HASH });
-    expect(deps.report).not.toHaveBeenCalled();
   });
 });
 

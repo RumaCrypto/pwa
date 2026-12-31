@@ -18,6 +18,24 @@ export interface LinkChain {
   timestampOf(block: bigint): Promise<number>;
 }
 
+/** The same chain for `max` reads in all. Past them it fails, and a failure means "we don't know". */
+export function limitReads(chain: LinkChain, max: number): LinkChain {
+  let left = max;
+  const limited =
+    <A extends unknown[], R>(read: (...args: A) => Promise<R>) =>
+    async (...args: A) => {
+      if (left-- <= 0) throw new Error("Too many reads");
+      return read(...args);
+    };
+  return {
+    head: limited(chain.head),
+    authorizationUsed: limited(chain.authorizationUsed),
+    usedLogs: limited(chain.usedLogs),
+    receipt: limited(chain.receipt),
+    timestampOf: limited(chain.timestampOf),
+  };
+}
+
 export function baseLinkChain(client: Pick<typeof baseClient, "getBlock" | "readContract" | "getLogs" | "getTransactionReceipt">): LinkChain {
   return {
     async head() {

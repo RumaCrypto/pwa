@@ -1,6 +1,6 @@
 import { getAddress, isAddress, isAddressEqual, type Address, type Hex } from "viem";
 import { isLanguage, type Language } from "../i18n/languages";
-import type { LinkChain } from "./chain";
+import { limitReads, type LinkChain } from "./chain";
 import { within } from "./deadline";
 import { isLinkId, matchesLinkId } from "./fingerprint";
 import type { LinkLimits } from "./limits";
@@ -81,10 +81,12 @@ const isOpen = ({ record, now }: LinkSnapshot) => record.status === "open" && no
 const hasExpired = (attempt: LinkAttempt, now: number) => now / 1_000 > attempt.validBefore;
 
 type Outcome = "paid" | "dead" | null;
+type Head = Awaited<ReturnType<LinkChain["head"]>>;
 
 /**
  * Checks each attempt on Base by itself and saves what it learns: a payment
  * completes the link, a dead attempt goes. Null means "we don't know".
+ * "paid" holds even if saving it failed.
  */
 function settle(id: string, record: LinkRecord, attempts: LinkAttempt[], deps: LinkDeps): Promise<Outcome[]> {
   return Promise.all(attempts.map((attempt) => settleOne(id, record, attempt, deps)));
@@ -93,19 +95,38 @@ function settle(id: string, record: LinkRecord, attempts: LinkAttempt[], deps: L
 async function settleOne(id: string, record: LinkRecord, attempt: LinkAttempt, deps: LinkDeps): Promise<Outcome> {
   const link = shortId(id);
   const took = stopwatch();
+  let outcome: Outcome = null;
   try {
     const result = await watch(deps.log, "chain_error", { op: "resolve", link }, () =>
       resolveAttempt(deps.chain, { id, address: record.address, units: record.units }, attempt),
     );
     const ms = took();
     if (result.kind === "pending") return null;
+    outcome = result.kind;
     if (result.kind === "paid") await complete(id, result, [attempt], ms, deps);
     else if (await deps.store.dropAttempt(id, attempt)) deps.log("dropped", { link, ms });
-    return result.kind;
   } catch (error) {
     logFailure(deps.log, error, id);
-    return null;
   }
+  return outcome;
+}
+
+/** Whoever is sending waits for this. Finding a payment takes some 25 reads, one after another. */
+const OTHERS_CHECK_MS = 8_000;
+/** One per attempt, and room for four such searches. */
+const OTHERS_READS = 120;
+
+/**
+ * Whether another wallet's attempt already paid. Any doubt is "no": a signature
+ * someone never gave must not lock the link for everyone else.
+ */
+async function paidByOther(id: string, record: LinkRecord, others: LinkAttempt[], head: Head, deps: LinkDeps): Promise<boolean> {
+  if (others.length === 0 || !(await deps.allowVerify())) return false;
+  const chain = { ...limitReads(deps.chain, OTHERS_READS), head: async () => head };
+  const outcomes = await watch(deps.log, "chain_error", { op: "addAttempt", link: shortId(id) }, () =>
+    within(OTHERS_CHECK_MS, settle(id, record, others, { ...deps, chain })),
+  ).catch((): Outcome[] => []);
+  return outcomes.includes("paid");
 }
 
 /** Logs only if this call is the one that completed it. `ms`: what the check on Base took. */
@@ -209,12 +230,12 @@ export function registerAttempt(id: string, body: unknown, userId: string, deps:
       old = undefined;
     }
 
-    const { number: fromBlock } = await watch(deps.log, "chain_error", { op: "head", link }, () => deps.chain.head());
-    let added = await deps.store.addAttempt(id, { wallet, fromBlock });
-    if (!added.ok && added.reason === "full") {
-      await settle(id, record, attempts.filter((attempt) => hasExpired(attempt, now)), deps);
-      added = await deps.store.addAttempt(id, { wallet, fromBlock });
-    }
+    const head = await watch(deps.log, "chain_error", { op: "head", link }, () => deps.chain.head());
+    // This also makes room on a full link, by dropping the dead ones.
+    const others = attempts.filter((attempt) => attempt.wallet !== wallet);
+    if (await paidByOther(id, record, others, head, deps)) return failure(409, "closed");
+
+    const added = await deps.store.addAttempt(id, { wallet, fromBlock: head.number });
     // Asking again while an attempt lasts only renews it.
     if (added.ok && !old) deps.log("attempt", { link, ms: took() });
     if (added.ok) return ok({ validBefore: added.attempt.validBefore, fromBlock: added.attempt.fromBlock.toString() });

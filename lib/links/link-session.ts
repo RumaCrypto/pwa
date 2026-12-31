@@ -5,6 +5,7 @@ import { checkLink, forget, sentFromHere, unresolvedSend, usedBy, type CheckDeps
 import type { LinkApi } from "./client";
 import type { PublicLink } from "./rules";
 import { saveSent } from "./pending-send";
+import { reportPaid } from "./report-paid";
 import { nextCheckDelay, type OpenLink, type Sent, type Unresolved } from "./screen-state";
 import { LinkSendError, quietly, rememberPaid, type SendResult } from "./send-link";
 
@@ -31,6 +32,8 @@ export interface LinkState {
   clockOffset: number;
   sending: Unresolved | null;
   sent: Sent;
+  /** Someone else may have just completed it: the button waits for the first check. */
+  checking: boolean;
   /** The link being sent right now: its screen stays, locked. */
   active: OpenLink | null;
   done: DoneSend | null;
@@ -51,7 +54,10 @@ export interface SessionDeps extends Omit<CheckDeps, "api"> {
   page: { hidden(): boolean; onChange(run: () => void): () => void };
 }
 
-const INITIAL: LinkState = { link: null, error: null, clockOffset: 0, sending: null, sent: null, active: null, done: null, notice: null, own: null };
+const INITIAL: LinkState = { link: null, error: null, clockOffset: 0, sending: null, sent: null, checking: false, active: null, done: null, notice: null, own: null };
+
+/** The longest the button waits for that check; the server looks again when they tap it. */
+const CHECKING_MS = 5_000;
 
 const isPending = (link: PublicLink | null) => link !== null && "pending" in link && link.pending;
 
@@ -74,6 +80,9 @@ export function createLinkSession(deps: SessionDeps) {
   let turn = 0;
   let checks = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the button already waited, once per visit. */
+  let waited = false;
+  let waitTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
 
   const set = (patch: Partial<LinkState>) => {
@@ -90,6 +99,18 @@ export function createLinkSession(deps: SessionDeps) {
     timer = setTimeout(() => check({ verify: true }), nextCheckDelay(checks++));
   };
 
+  /** For a link with an attempt that isn't this device's. */
+  const checkNow = () => {
+    if (deps.page.hidden()) return;
+    if (!waited) {
+      waitTimer ??= setTimeout(() => {
+        waited = true;
+        set({ checking: false });
+      }, CHECKING_MS);
+    }
+    void check({ verify: true });
+  };
+
   /** Shows the end first: neither storing nor telling the server can hide it. False when this device couldn't store it. */
   const finish = (done: DoneSend): boolean => {
     set({ done, active: null, sending: null, sent: done.paidAt, notice: null });
@@ -99,6 +120,7 @@ export function createLinkSession(deps: SessionDeps) {
     } catch (error) {
       console.error("Could not store the transfer", error);
     }
+    void reportPaid(id, done.txHash, api.verify);
     return marked;
   };
 
@@ -110,8 +132,8 @@ export function createLinkSession(deps: SessionDeps) {
     return api.list().then((links) => links.some((each) => each.id === id), () => false);
   };
 
-  const applyLink = (link: PublicLink, own: boolean, notice: SendNotice | null) =>
-    set({ link, own, error: null, clockOffset: link.serverNow - Date.now(), sending: null, active: null, notice });
+  const applyLink = (link: PublicLink, own: boolean, notice: SendNotice | null, checking = false) =>
+    set({ link, own, error: null, clockOffset: link.serverNow - Date.now(), sending: null, checking, active: null, notice });
 
   /** `fresh`: a failed read drops the old link, so nothing is offered on old data. */
   async function check({ verify = false, fresh = false, notice = state.notice }: { verify?: boolean; fresh?: boolean; notice?: SendNotice | null } = {}) {
@@ -133,7 +155,6 @@ export function createLinkSession(deps: SessionDeps) {
     } else if (result.kind === "paid") {
       const { send, txHash, paidAt } = result;
       const marked = finish({ txHash, paidAt, wallet: send.wallet, address: send.address, units: BigInt(send.units), name: send.name, networkCost: send.networkCost });
-      void api.verify(id, txHash).catch(() => {});
       if (marked) forget(send, storage);
       else rememberPaid(send, { kind: "paid", txHash, paidAt });
       return;
@@ -155,10 +176,14 @@ export function createLinkSession(deps: SessionDeps) {
           reason = used ? null : { kind: "byOther" };
         }
         if (isStale()) return;
-        applyLink(result.link, own, reason);
+        if (verify) waited = true;
+        // After this person's own try, the pending one may be theirs.
+        const asks = !verify && !fresh && !result.notSent && wallet !== null && !own && isPending(result.link);
+        applyLink(result.link, own, reason, asks && !waited);
+        if (asks) return checkNow();
       } else {
         const drop = fresh || result.notSent || sending !== null;
-        set({ error: result.code, link: drop ? null : state.link, sending: null, active: null, notice: reason });
+        set({ error: result.code, link: drop ? null : state.link, sending: null, checking: false, active: null, notice: reason });
       }
     }
     schedule();
@@ -198,7 +223,7 @@ export function createLinkSession(deps: SessionDeps) {
 
     /** Locks at once, and unlocks only when nothing was sent and the link was read again. */
     async send(link: OpenLink): Promise<void> {
-      if (stopped || state.active || state.sending || state.done || typeof state.sent === "number" || state.error === "tampered") return;
+      if (stopped || state.active || state.sending || state.checking || state.done || typeof state.sent === "number" || state.error === "tampered") return;
       clearTimeout(timer);
       turn++;
       checks = 0;

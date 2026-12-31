@@ -56,7 +56,6 @@ export function useLink(id: string, wallet: Address | null, signedIn: boolean | 
           waitReceipt: (hash) => baseClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_MS }),
           networkCost: () => networkCostField(gasCharges),
           storage,
-          report: (hash) => api.verify(id, hash),
         }),
     });
 

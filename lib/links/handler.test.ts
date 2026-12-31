@@ -379,6 +379,98 @@ describe("registerAttempt", () => {
     expect((await s.store.get(id))?.attempts).toEqual(before);
   });
 
+  describe("with someone else's attempt", () => {
+    const BEA_USER = "did:privy:bea";
+    async function tried(overrides?: Partial<LinkDeps>) {
+      const s = setup(overrides);
+      const id = await created(s);
+      await attempt(s, id);
+      return { s, id };
+    }
+    const paidDaysAgo = async (overrides?: Partial<LinkDeps>) => {
+      const { s, id } = await tried(overrides);
+      now += 5_000;
+      s.chain.pay(id, ANA);
+      now += 3 * DAY_MS;
+      return { s, id };
+    };
+
+    it("closes when it was paid and the notice never arrived", async () => {
+      const { s, id } = await paidDaysAgo();
+      expect(await attempt(s, id, BEA_USER, BEA)).toEqual(fail(409, "closed"));
+      expect((await s.store.get(id))?.record).toMatchObject({ status: "completed", txHash: HASH, completedAt: START + 5_000 });
+    });
+
+    it("closes when it was paid and the server's node was behind at the notice", async () => {
+      const { s, id } = await tried();
+      now += 5_000;
+      s.chain.pay(id, ANA);
+      s.chain.receipt.mockResolvedValueOnce(null);
+      s.chain.head.mockResolvedValueOnce({ number: 1_000n, timestamp: seconds() - 5 });
+      expect(await verifyLink(id, { hash: HASH }, s.deps)).toMatchObject({ body: { link: { status: "open", pending: true } } });
+      now += 60_000;
+      expect(await attempt(s, id, BEA_USER, BEA)).toEqual(fail(409, "closed"));
+    });
+
+    it("closes even if saving the payment fails", async () => {
+      const { s, id } = await paidDaysAgo();
+      s.store.complete = async () => Promise.reject(new DeadlineError());
+      expect(await attempt(s, id, BEA_USER, BEA)).toEqual(fail(409, "closed"));
+    });
+
+    it("lets this person send while it is alive and unpaid", async () => {
+      const { s, id } = await tried();
+      now += 60_000;
+      expect(await attempt(s, id, BEA_USER, BEA)).toEqual({ status: 200, body: { validBefore: seconds() + 600, fromBlock: "1060" } });
+      expect((await s.store.get(id))?.attempts.map((each) => each.wallet)).toEqual([ANA, BEA]);
+    });
+
+    it("lets this person send when its check fails, or is over the total cap", async () => {
+      const { s, id } = await paidDaysAgo();
+      s.chain.authorizationUsed.mockRejectedValueOnce(new Error("rpc"));
+      expect((await attempt(s, id, BEA_USER, BEA)).status).toBe(200);
+
+      const capped = await paidDaysAgo({ allowVerify: async () => false });
+      expect((await attempt(capped.s, capped.id, BEA_USER, BEA)).status).toBe(200);
+      expect(capped.s.chain.authorizationUsed).not.toHaveBeenCalled();
+    });
+
+    it("waits 8 seconds for it at most", async () => {
+      const { s, id } = await tried();
+      s.chain.authorizationUsed.mockReturnValue(new Promise(() => {}));
+      vi.useFakeTimers();
+      try {
+        let done = false;
+        const answer = attempt(s, id, BEA_USER, BEA).finally(() => (done = true));
+        await vi.advanceTimersByTimeAsync(7_900);
+        expect(done).toBe(false);
+        await vi.advanceTimersByTimeAsync(200);
+        expect((await answer).status).toBe(200);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("reads Base a bounded number of times, however many there are", async () => {
+      const others = Array.from({ length: 19 }, (_, i) => wallet((0x10 + i).toString(16)));
+      const crowd = async (spent: boolean) => {
+        const s = setup();
+        const id = await created(s);
+        for (const other of others) {
+          await s.store.addAttempt(id, { wallet: other, fromBlock: 1_000n });
+          // Used for another amount: each one takes a search.
+          if (spent) s.chain.pay(id, other, { units: 1n, hash: `0x${other.slice(2, 4).repeat(32)}` });
+        }
+        now += 3 * DAY_MS;
+        expect((await attempt(s, id)).status).toBe(200);
+        return s.chain.calls();
+      };
+      expect(await crowd(false)).toBe(20);
+      expect(await crowd(true)).toBeLessThanOrEqual(121);
+    });
+  });
+
   describe("on a full link", () => {
     const others = Array.from({ length: 20 }, (_, i) => wallet((0x10 + i).toString(16)));
     async function full() {
@@ -388,10 +480,9 @@ describe("registerAttempt", () => {
       return { s, id };
     }
 
-    it("is busy while the attempts are alive, without asking Base about them", async () => {
+    it("is busy while the attempts are alive", async () => {
       const { s, id } = await full();
       expect(await attempt(s, id)).toEqual(fail(409, "busy"));
-      expect(s.chain.authorizationUsed).not.toHaveBeenCalled();
     });
 
     it("makes room by dropping the dead ones, even if one check fails", async () => {
@@ -434,6 +525,19 @@ describe("verifyLink", () => {
     s.chain.pay(id, ANA);
     now += LINK_TTL_MS;
     expect(await verifyLink(id, {}, s.deps)).toMatchObject({ status: 200, body: { link: { status: "completed", completedAt: START + 5_000 } } });
+  });
+
+  it("completes once with two notices at the same time, and the one that didn't check learns it later", async () => {
+    const s = setup();
+    const id = await created(s);
+    await attempt(s, id);
+    s.chain.pay(id, ANA);
+    const answers = await Promise.all([1, 2].map(() => verifyLink(id, { hash: HASH }, s.deps)));
+    expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+    expect(s.deps.log.mock.calls.filter(([event]) => event === "completed")).toHaveLength(1);
+    expect(s.chain.receipt).toHaveBeenCalledTimes(1);
+    now += 6_000;
+    expect(await verifyLink(id, { hash: HASH }, s.deps)).toMatchObject({ body: { link: { status: "completed" } } });
   });
 
   it("rejects a hash from a wallet without an attempt, and changes nothing", async () => {

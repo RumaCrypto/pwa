@@ -22,6 +22,8 @@ interface LinkOpenProps {
   /** Null without a session. */
   balance: bigint | null;
   sending: boolean;
+  /** Finding out whether someone else just completed it. */
+  checking?: boolean;
   /** Why the last try sent nothing. `add`: more balance would fix it. */
   notice: { text: string; add: boolean } | null;
   onSend: () => void;
@@ -30,7 +32,7 @@ interface LinkOpenProps {
 }
 
 /** Who asks, how much, to which account, and one button. */
-export function LinkOpen({ id, screen, balance, sending, notice, onSend, onAdd, onContinue }: LinkOpenProps) {
+export function LinkOpen({ id, screen, balance, sending, checking = false, notice, onSend, onAdd, onContinue }: LinkOpenProps) {
   const { t, language } = useI18n();
   const { contacts } = useContacts();
   const { link } = screen;
@@ -52,8 +54,10 @@ export function LinkOpen({ id, screen, balance, sending, notice, onSend, onAdd, 
           {screen.kind === "ready" && (
             // Side by side: stacked, they would cover the identity notice on short phones.
             <div className="flex gap-3">
-              <Button variant={notice?.add ? "secondary" : "primary"} onClick={onSend} disabled={sending}>
-                <span aria-live="polite">{sending ? t("withdrawFlow.wallet.sending") : t("links.send", { amount })}</span>
+              <Button variant={notice?.add ? "secondary" : "primary"} onClick={onSend} disabled={sending || checking}>
+                <span aria-live="polite">
+                  {sending ? t("withdrawFlow.wallet.sending") : checking ? t("links.checking") : t("links.send", { amount })}
+                </span>
               </Button>
               {notice?.add && <Button onClick={onAdd}>{t("home.card.add")}</Button>}
             </div>

@@ -1249,6 +1249,7 @@
   "links.inContacts": "Está nos seus contatos",
   "links.account": "Conta",
   "links.send": "Enviar {amount}",
+  "links.checking": "Verificando…",
   "links.short": "Faltam {amount}",
   "links.add": "Adicionar {amount}",
   "links.pending": "Você tem um envio pendente para {name} · {amount}",

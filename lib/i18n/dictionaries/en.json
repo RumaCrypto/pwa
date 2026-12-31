@@ -1249,6 +1249,7 @@
   "links.inContacts": "In your contacts",
   "links.account": "Account",
   "links.send": "Send {amount}",
+  "links.checking": "Checking…",
   "links.short": "You need {amount} more",
   "links.add": "Add {amount}",
   "links.pending": "You have a pending transfer to {name} · {amount}",

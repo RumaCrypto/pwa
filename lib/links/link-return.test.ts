@@ -89,7 +89,6 @@ function phone() {
             }),
           waitReceipt: async () => {},
           networkCost: () => "paid:900",
-          report: async () => {},
         }),
     });
     const stop = session.start();
@@ -285,6 +284,17 @@ describe("a link this device already completed", () => {
   it("never offers the button, even if the server still says open", async () => {
     const again = (await paid()).visit();
     await settled();
+    expect(again.screen()).toBe("completed");
+  });
+
+  it("tells a server that never heard of it, at once", async () => {
+    const p = await paid();
+    p.api.read.mockResolvedValue({ ...open, pending: true });
+    p.api.verify.mockClear().mockResolvedValue(completed);
+    const again = p.visit();
+    await settled();
+    expect(p.api.verify).toHaveBeenCalledTimes(1);
+    expect(again.state().link).toEqual(completed);
     expect(again.screen()).toBe("completed");
   });
 

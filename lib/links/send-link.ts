@@ -39,8 +39,6 @@ export interface SendDeps {
   waitReceipt(hash: Hex): Promise<unknown>;
   networkCost(): string | undefined;
   storage: SendStorage;
-  /** Tells the server; the result never waits for it. */
-  report(hash: Hex): Promise<unknown>;
 }
 
 /** The server gives 10 minutes. */
@@ -171,7 +169,6 @@ async function submit(pending: PendingSend, data: Hex, deps: SendDeps, onHash: (
     await deps.waitReceipt(txHash);
     const result = await checkHash(deps.chain, expected(pending), [wallet], txHash);
     if (result.kind !== "paid") return unknown();
-    void (async () => deps.report(txHash))().catch(() => {});
     clear();
     return result;
   } catch (error) {

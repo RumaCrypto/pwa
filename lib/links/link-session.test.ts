@@ -104,24 +104,24 @@ describe("opening", () => {
     expect(state().link).toEqual(open);
   });
 
-  it("checks a pending link after 3, 5 and 10 s, and stops when it completes", async () => {
+  it("checks a pending link at once, then after 3, 5 and 10 s, and stops when it completes", async () => {
     const { session, state, deps } = setup();
     deps.api.read.mockResolvedValue({ ...open, pending: true });
     deps.api.verify.mockResolvedValue({ ...open, pending: true });
     session.start();
     await settled();
-    expect(deps.api.verify).toHaveBeenCalledTimes(0);
+    expect(deps.api.verify).toHaveBeenCalledTimes(1);
     await after(3);
-    expect(deps.api.verify).toHaveBeenCalledTimes(1);
-    await after(4.9);
-    expect(deps.api.verify).toHaveBeenCalledTimes(1);
-    await after(0.1);
     expect(deps.api.verify).toHaveBeenCalledTimes(2);
+    await after(4.9);
+    expect(deps.api.verify).toHaveBeenCalledTimes(2);
+    await after(0.1);
+    expect(deps.api.verify).toHaveBeenCalledTimes(3);
     deps.api.verify.mockResolvedValue(completed);
     await after(10);
     expect(state().link).toEqual(completed);
     await after(300);
-    expect(deps.api.verify).toHaveBeenCalledTimes(3);
+    expect(deps.api.verify).toHaveBeenCalledTimes(4);
   });
 
   it("rests while the page is hidden and checks on return", async () => {
@@ -130,11 +130,12 @@ describe("opening", () => {
     session.start();
     await settled();
     show(false);
+    const before = deps.api.read.mock.calls.length;
     await after(600);
-    expect(deps.api.read).toHaveBeenCalledTimes(1);
+    expect(deps.api.read).toHaveBeenCalledTimes(before);
     show(true);
     await settled();
-    expect(deps.api.read).toHaveBeenCalledTimes(2);
+    expect(deps.api.read.mock.calls.length).toBeGreaterThan(before);
   });
 
   it("doesn't schedule a check that ends while hidden", async () => {
@@ -144,6 +145,131 @@ describe("opening", () => {
     show(false);
     await after(600);
     expect(deps.api.read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("opening a link someone else may have just completed", () => {
+  const pending: OpenLink = { ...open, pending: true };
+  const opening = async (over: Parameters<typeof setup>[0] = {}) => {
+    const all = setup(over);
+    all.deps.api.read.mockResolvedValue(pending);
+    let answer = (_: PublicLink) => {};
+    all.deps.api.verify.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    all.session.start();
+    await settled();
+    return { ...all, answer: (link: PublicLink) => (answer(link), settled()) };
+  };
+
+  it("asks Base at once and can't send until it answers", async () => {
+    const { session, state, deps, answer } = await opening();
+    expect(deps.api.verify).toHaveBeenCalledTimes(1);
+    expect(state()).toMatchObject({ link: pending, checking: true });
+    session.send(pending);
+    expect(deps.send).not.toHaveBeenCalled();
+    await answer(completed);
+    expect(state()).toMatchObject({ link: completed, checking: false });
+  });
+
+  it("can send once the answer is still open", async () => {
+    const { session, state, deps, answer } = await opening();
+    await answer(pending);
+    expect(state().checking).toBe(false);
+    session.send(pending);
+    expect(deps.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("can send after 5 seconds without an answer", async () => {
+    const { state } = await opening();
+    await after(4.9);
+    expect(state().checking).toBe(true);
+    await after(0.1);
+    expect(state().checking).toBe(false);
+  });
+
+  it("can send when the check fails", async () => {
+    const { session, state, deps } = setup();
+    deps.api.read.mockResolvedValue(pending);
+    deps.api.verify.mockRejectedValue(new LinkApiError("rate-limited"));
+    session.start();
+    await settled();
+    expect(state()).toMatchObject({ link: pending, checking: false });
+  });
+
+  it("waits once per visit: coming back to the page doesn't lock it again", async () => {
+    const { state, show, answer } = await opening();
+    await answer(pending);
+    show(false);
+    show(true);
+    await settled();
+    expect(state().checking).toBe(false);
+  });
+
+  it("waits when it was opened in the background, until it is seen", async () => {
+    const all = setup();
+    all.deps.api.read.mockResolvedValue(pending);
+    all.show(false);
+    all.session.start();
+    await after(60);
+    expect(all.state().checking).toBe(true);
+    expect(all.deps.api.verify).not.toHaveBeenCalled();
+    all.show(true);
+    await settled();
+    expect(all.deps.api.verify).toHaveBeenCalledTimes(1);
+    expect(all.state().checking).toBe(false);
+  });
+
+  it.each([["the owner", { wallet: MARIO }], ["a guest", { wallet: null, signedIn: false }]])("isn't for %s", async (_, over) => {
+    const { state, deps } = await opening(over);
+    expect(state().checking).toBe(false);
+    expect(deps.api.verify).not.toHaveBeenCalled();
+  });
+
+  it("isn't for the attempt this person just left unsigned", async () => {
+    const { session, state, deps } = setup();
+    session.start();
+    await settled();
+    deps.api.read.mockResolvedValue(pending);
+    deps.send.mockRejectedValue(new LinkSendError("rejected"));
+    session.send(open);
+    await settled();
+    expect(state()).toMatchObject({ checking: false, notice: { kind: "notSent" } });
+    expect(deps.api.verify).not.toHaveBeenCalled();
+  });
+});
+
+describe("telling the server", () => {
+  const paid = async (over: Parameters<typeof setup>[0] = {}) => {
+    const all = setup(over);
+    settle.mockResolvedValue(PAID);
+    all.deps.api.verify.mockResolvedValue({ ...open, pending: true });
+    const stop = all.session.start();
+    await settled();
+    if (!over.pending) await all.session.send(open);
+    await settled();
+    return { ...all, stop };
+  };
+
+  it.each([["right after sending", {}], ["after finding it paid", { pending: saved }]])("%s: again until it says completed", async (_, over) => {
+    const { state, deps } = await paid(over);
+    const shown = state();
+    expect(shown.done).not.toBeNull();
+    expect(deps.api.verify.mock.calls).toEqual([[ID, HASH]]);
+    deps.api.verify.mockRejectedValueOnce(new LinkApiError("network"));
+    await after(6);
+    expect(deps.api.verify).toHaveBeenCalledTimes(2);
+    deps.api.verify.mockResolvedValue(completed);
+    await after(12);
+    expect(deps.api.verify).toHaveBeenCalledTimes(3);
+    await after(600);
+    expect(deps.api.verify).toHaveBeenCalledTimes(3);
+    expect(state()).toBe(shown);
+  });
+
+  it("goes on after leaving the screen, and gives up after 5 tries", async () => {
+    const { deps, stop } = await paid();
+    stop();
+    await after(600);
+    expect(deps.api.verify).toHaveBeenCalledTimes(5);
   });
 });
 
