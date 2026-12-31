@@ -1220,6 +1220,7 @@
   "links.ready.qrHint": "Ask them to scan it with their phone's camera",
   "links.ready.qrLabel": "QR code of your link",
   "links.ready.copyFailed": "We couldn't copy it. Press and hold the link to copy it",
+  "links.ready.again": "Ask again",
   "links.own.title": "Your links",
   "links.own.open": "Open · Expires: {when}",
   "links.own.confirming": "Confirming a transfer",

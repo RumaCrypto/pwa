@@ -1220,6 +1220,7 @@
   "links.ready.qrHint": "Peça para escanear com a câmera do celular",
   "links.ready.qrLabel": "Código QR do seu link",
   "links.ready.copyFailed": "Não conseguimos copiar. Toque e segure o link para copiar",
+  "links.ready.again": "Pedir de novo",
   "links.own.title": "Seus links",
   "links.own.open": "Aberto · Vence: {when}",
   "links.own.confirming": "Confirmando um envio",

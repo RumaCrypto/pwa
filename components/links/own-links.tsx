@@ -9,7 +9,7 @@ import { typography } from "@/constants/typography";
 import { formatDayAndTime } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import type { OwnLink } from "@/lib/links/handler";
-import { formatLinkAmount } from "@/lib/links/rules";
+import { formatLinkAmount, type PublicLink } from "@/lib/links/rules";
 
 /** Every open link fits: there can be 10 at most. */
 const FIRST = 10;
@@ -37,7 +37,7 @@ export function OwnLinks({ links, failed, onRetry }: OwnLinksProps) {
           <p style={typography.body3} className="text-text-tertiary">
             {t("links.own.failed")}
           </p>
-          <button type="button" onClick={onRetry} style={typography.label3} className="shrink-0 py-2 text-primary active:opacity-70">
+          <button type="button" onClick={onRetry} style={typography.label3} className="-my-2 min-h-11 shrink-0 text-primary active:opacity-70">
             {t("links.own.retry")}
           </button>
         </Card>
@@ -53,7 +53,7 @@ export function OwnLinks({ links, failed, onRetry }: OwnLinksProps) {
           type="button"
           onClick={() => setAll(true)}
           style={typography.label3}
-          className="mx-auto mt-4 block px-4 py-2 text-primary active:opacity-70"
+          className="mx-auto mt-2 block min-h-11 px-4 text-primary active:opacity-70"
         >
           {t("links.own.more")}
         </button>
@@ -62,24 +62,29 @@ export function OwnLinks({ links, failed, onRetry }: OwnLinksProps) {
   );
 }
 
-function OwnLinkRow({ link }: { link: OwnLink }) {
-  const router = useRouter();
+/** A link's status in words, with its date when it has one. */
+export function useLinkStatus(): (link: PublicLink) => string {
   const { t, language } = useI18n();
   const when = (ms: number) => formatDayAndTime(new Date(ms), language);
-
-  const status = () => {
+  return (link) => {
     if ("pending" in link && link.pending) return t("links.own.confirming");
     if (link.status === "open") return t("links.own.open", { when: when(link.expiresAt) });
     if (link.status === "completed") return t("links.own.completed", { when: when(link.completedAt) });
     return t(`links.own.${link.status}`);
   };
+}
+
+function OwnLinkRow({ link }: { link: OwnLink }) {
+  const router = useRouter();
+  const { t, language } = useI18n();
+  const status = useLinkStatus();
 
   return (
     <ListRow
       chevron
       onClick={() => router.push(`/p/${link.id}`)}
       title={link.status === "blocked" ? t("links.own.blocked") : formatLinkAmount(BigInt(link.units), language)}
-      subtitle={link.status === "blocked" ? undefined : status()}
+      subtitle={link.status === "blocked" ? undefined : status(link)}
     />
   );
 }

@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
-import { sortOwnLinks } from "@/lib/links/ask";
+import { mayChange, sortOwnLinks } from "@/lib/links/ask";
 import type { LinkApi } from "@/lib/links/client";
 import type { OwnLink } from "@/lib/links/handler";
 
-const PENDING_POLL_MS = 30_000;
+const POLL_MS = 30_000;
 const isPending = (link: OwnLink) => "pending" in link && link.pending;
 
 /** The person's links, open first. Null until the first answer. */
@@ -40,9 +40,9 @@ export function useOwnLinks(api: LinkApi) {
   }, [reload]);
 
   const poll = useCallback(async () => {
-    if (links?.some(isPending)) await reload();
+    if (mayChange(links)) await reload();
   }, [links, reload]);
-  useAutoRefresh(poll, reload, PENDING_POLL_MS);
+  useAutoRefresh(poll, reload, POLL_MS);
 
   return { links, failed, reload };
 }

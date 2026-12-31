@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Address, Hex } from "viem";
 import { createLinkApi, draftLink, linkUrl, LinkApiError } from "./client";
 import { linkIdFor, matchesLinkId } from "./fingerprint";
@@ -162,5 +162,57 @@ describe("failures", () => {
   it("says network when the session could not be read", async () => {
     const run = createLinkApi(async () => Promise.reject(new Error("offline")), answers(200, { links: [] })).list();
     expect(await codeOf(run)).toBe("network");
+  });
+});
+
+describe("deadlines", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const never = () => new Promise<never>(() => {});
+  const stalled = () => vi.fn<typeof fetch>(never);
+
+  /** The code after `ms`, or "waiting". */
+  const codeAfter = async (ms: number, run: Promise<unknown>) => {
+    let code: unknown = "waiting";
+    void codeOf(run).then((result) => (code = result));
+    await vi.advanceTimersByTimeAsync(ms);
+    return code;
+  };
+
+  it("gives up on a session that never arrives, and sends nothing if it comes late", async () => {
+    let arrive = (_token: string) => {};
+    const fetcher = stalled();
+    const run = createLinkApi(() => new Promise((resolve) => (arrive = resolve)), fetcher).create(draft, "es");
+    expect(await codeAfter(10_000, run)).toBe("network");
+    arrive("token");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["create", 10_000, (it: ReturnType<typeof api>) => it.create(draft, "es")],
+    ["list", 10_000, (it: ReturnType<typeof api>) => it.list()],
+    ["read", 10_000, (it: ReturnType<typeof api>) => it.read(draft.id)],
+    ["attempt", 10_000, (it: ReturnType<typeof api>) => it.attempt(draft.id, OTHER)],
+    ["verify", 30_000, (it: ReturnType<typeof api>) => it.verify(draft.id)],
+    ["cancel", 30_000, (it: ReturnType<typeof api>) => it.cancel(draft.id)],
+  ] as const)("ends %s after %i ms and aborts it", async (_, ms, run) => {
+    const fetcher = stalled();
+    const result = run(api(fetcher));
+    expect(await codeAfter(ms - 1, result)).toBe("waiting");
+    const signal = fetcher.mock.calls[0][1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    expect(await codeAfter(1, result)).toBe("network");
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it.each([200, 503])("covers a %i whose body never ends", async (status) => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(new ReadableStream(), { status }));
+    expect(await codeAfter(10_000, api(fetcher).list())).toBe("network");
+  });
+
+  it("leaves no timer behind", async () => {
+    await api(answers(200, { links: [] })).list();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

@@ -1,34 +1,58 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, Share2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { QrCode } from "@/components/ui/qr-code";
 import { Screen } from "@/components/ui/screen";
 import { LinkHero } from "@/components/links/link-hero";
+import { useLinkStatus } from "@/components/links/own-links";
 import { typography } from "@/constants/typography";
+import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { closedLink, type ClosedLink } from "@/lib/links/ask";
+import type { LinkApi } from "@/lib/links/client";
+import { canShare, shareUrl } from "@/lib/links/share";
+
+const CHECK_MS = 10_000;
 
 interface LinkReadyProps {
+  api: LinkApi;
+  id: string;
   url: string;
   amount: string;
   showQr: boolean;
+  /** The link is no longer open, so it must not be offered again. */
+  onClosed: (id: string) => void;
   onBack: () => void;
 }
 
 /** A link already made: for its QR, or when the share menu didn't open by itself. */
-export function LinkReady({ url, amount, showQr, onBack }: LinkReadyProps) {
+export function LinkReady({ api, id, url, amount, showQr, onClosed, onBack }: LinkReadyProps) {
   const { t } = useI18n();
+  const statusOf = useLinkStatus();
+  const [closed, setClosed] = useState<ClosedLink | null>(null);
   const [copy, setCopy] = useState<"idle" | "done" | "failed">("idle");
   const content = useRef<HTMLDivElement>(null);
-  const canShare = typeof navigator.share === "function";
+  const shares = canShare();
 
-  // It replaces the form, so screen readers and scroll start here.
+  // Runs again when the link closes: the buttons that had the focus are gone.
   useEffect(() => {
     window.scrollTo(0, 0);
     content.current?.focus();
-  }, []);
+  }, [closed?.status]);
+
+  const check = useCallback(async () => {
+    const link = await closedLink(api, id);
+    if (!link) return;
+    onClosed(id);
+    setClosed(link);
+  }, [api, id, onClosed]);
+  useEffect(() => {
+    check();
+  }, [check]);
+  useAutoRefresh(check, check, CHECK_MS);
 
   const copyUrl = async () => {
     try {
@@ -40,6 +64,21 @@ export function LinkReady({ url, amount, showQr, onBack }: LinkReadyProps) {
     }
   };
 
+  if (closed) {
+    return (
+      <Screen
+        title={t("links.title")}
+        onBack={onBack}
+        backLabel={t("common.back")}
+        footer={<Button onClick={onBack}>{t("links.ready.again")}</Button>}
+      >
+        <div ref={content} tabIndex={-1} className="outline-none">
+          <LinkHero label={statusOf(closed)} amount={amount} />
+        </div>
+      </Screen>
+    );
+  }
+
   return (
     <Screen
       title={t("links.ready.title")}
@@ -47,14 +86,14 @@ export function LinkReady({ url, amount, showQr, onBack }: LinkReadyProps) {
       backLabel={t("common.back")}
       footer={
         <div className="flex flex-col gap-3">
-          {canShare && (
+          {shares && (
             // Copying is still there if the menu fails again.
-            <Button onClick={() => navigator.share({ url }).catch(() => {})}>
+            <Button onClick={() => shareUrl(url)}>
               <Share2 size={18} aria-hidden />
               {t("receive.share")}
             </Button>
           )}
-          <Button variant={canShare ? "secondary" : "primary"} onClick={copyUrl}>
+          <Button variant={shares ? "secondary" : "primary"} onClick={copyUrl}>
             <Copy size={18} aria-hidden />
             <span aria-live="polite">{copy === "done" ? t("receive.copied") : t("receive.copy")}</span>
           </Button>

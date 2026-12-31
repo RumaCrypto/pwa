@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Address, Hex } from "viem";
-import { amountFromQuery, askErrorKey, askUnits, keepDraft, shareFailure, sortOwnLinks } from "./ask";
+import { amountFromQuery, askErrorKey, askUnits, closedLink, keepDraft, mayChange, sortOwnLinks } from "./ask";
 import type { OwnLink } from "./handler";
+import type { PublicLink } from "./rules";
 
 const MARIO = "0x1111111111111111111111111111111111111111" as Address;
 const OTHER = "0x2222222222222222222222222222222222222222" as Address;
@@ -76,13 +77,48 @@ describe("askErrorKey", () => {
   ])("explains %s", (code, key) => expect(askErrorKey(code)).toBe(key));
 });
 
-describe("shareFailure", () => {
-  it("is quiet when the person closed the menu", () => {
-    expect(shareFailure(new DOMException("", "AbortError"))).toBe("cancelled");
+describe("closedLink", () => {
+  const link = (status: string, pending = false) => ({ status, pending }) as unknown as PublicLink;
+  const api = (read: () => Promise<PublicLink>, verify = vi.fn(async () => link("completed"))) => ({ read: vi.fn(read), verify });
+
+  it("says nothing while the link is open", async () => {
+    const it = api(async () => link("open"));
+    expect(await closedLink(it, "id")).toBeNull();
+    expect(it.verify).not.toHaveBeenCalled();
   });
-  it.each([new DOMException("", "NotAllowedError"), new TypeError("x"), "odd"])("offers the ready link after %s", (error) =>
-    expect(shareFailure(error)).toBe("blocked"),
-  );
+
+  it.each(["completed", "expired", "cancelled", "blocked"])("returns a link that is %s", async (status) => {
+    expect(await closedLink(api(async () => link(status)), "id")).toEqual(link(status));
+  });
+
+  it("changes nothing when the link can't be read", async () => {
+    expect(await closedLink(api(async () => Promise.reject(new Error("offline"))), "id")).toBeNull();
+  });
+
+  it("checks a pending transfer, which may have completed it", async () => {
+    const it = api(async () => link("open", true));
+    expect(await closedLink(it, "id")).toEqual(link("completed"));
+    expect(it.verify).toHaveBeenCalledWith("id");
+  });
+
+  it("keeps what it read when the transfer can't be checked", async () => {
+    const failing = vi.fn(async () => Promise.reject(new Error("offline")));
+    expect(await closedLink(api(async () => link("open", true), failing), "id")).toBeNull();
+    expect(await closedLink(api(async () => link("expired", true), failing), "id")).toEqual(link("expired", true));
+  });
+});
+
+describe("mayChange", () => {
+  const link = (status: string, pending = false) => ({ id: "a", status, pending }) as unknown as OwnLink;
+  it("is true while something can still happen to a link, or the list is unknown", () => {
+    expect(mayChange(null)).toBe(true);
+    expect(mayChange([link("completed"), link("open")])).toBe(true);
+    expect(mayChange([link("cancelled", true)])).toBe(true);
+  });
+  it("is false when all is settled", () => {
+    expect(mayChange([])).toBe(false);
+    expect(mayChange([link("completed"), link("expired")])).toBe(false);
+  });
 });
 
 describe("sortOwnLinks", () => {

@@ -1,6 +1,7 @@
 import { getAddress, type Address, type Hex } from "viem";
 import type { GetToken } from "../fees/buy-fee-client";
 import type { Language } from "../i18n/languages";
+import { within } from "./deadline";
 import { linkIdFor, matchesLinkId, newSalt, type LinkFields } from "./fingerprint";
 import type { LinkErrorCode, OwnLink } from "./handler";
 import { linkName, type PublicLink } from "./rules";
@@ -57,23 +58,40 @@ async function failureOf(response: Response): Promise<LinkApiError> {
   return new LinkApiError(typeof body?.error === "string" ? body.error : "unavailable");
 }
 
+const CALL_MS = 10_000;
+/** These wait for the server to ask Base. */
+const CHAIN_CALL_MS = 30_000;
+
 const linkPath = (id: string, action = "") => `/api/links/${encodeURIComponent(id)}${action}`;
 
 export function createLinkApi(getToken: GetToken, fetcher: typeof fetch = (...args) => fetch(...args)) {
-  async function call<T extends object>(path: string, { body, session = false }: { body?: object; session?: boolean } = {}): Promise<T> {
-    let response: Response;
+  /** The deadline covers the session, the answer and its body. */
+  async function call<T extends object>(
+    path: string,
+    { body, session = false, ms = CALL_MS }: { body?: object; session?: boolean; ms?: number } = {},
+  ): Promise<T> {
+    const aborter = new AbortController();
     try {
-      const token = session ? await getToken() : null;
-      response = await fetcher(path, {
-        ...(body && { method: "POST", body: JSON.stringify(body) }),
-        headers: {
-          ...(body && { "Content-Type": "application/json" }),
-          ...(token && { Authorization: `Bearer ${token}` }),
-        },
-      });
-    } catch {
-      throw new LinkApiError("network");
+      return await within(ms, request<T>(path, { body, session, signal: aborter.signal }));
+    } catch (error) {
+      throw error instanceof LinkApiError ? error : new LinkApiError("network");
+    } finally {
+      aborter.abort();
     }
+  }
+
+  async function request<T>(path: string, { body, session, signal }: { body?: object; session: boolean; signal: AbortSignal }): Promise<T> {
+    const token = session ? await getToken() : null;
+    // A session that came too late must not send anything.
+    signal.throwIfAborted();
+    const response = await fetcher(path, {
+      ...(body && { method: "POST", body: JSON.stringify(body) }),
+      headers: {
+        ...(body && { "Content-Type": "application/json" }),
+        ...(token && { Authorization: `Bearer ${token}` }),
+      },
+      signal,
+    });
     if (!response.ok) throw await failureOf(response);
     const answer: unknown = await response.json().catch(() => null);
     if (typeof answer !== "object" || answer === null) throw new LinkApiError("unavailable");
@@ -102,10 +120,10 @@ export function createLinkApi(getToken: GetToken, fetcher: typeof fetch = (...ar
       return { validBefore, fromBlock: BigInt(fromBlock) };
     },
     async verify(id: string, hash?: Hex): Promise<PublicLink> {
-      return checked(id, await call(linkPath(id, "/verify"), { body: hash ? { hash } : {} }));
+      return checked(id, await call(linkPath(id, "/verify"), { body: hash ? { hash } : {}, ms: CHAIN_CALL_MS }));
     },
     async cancel(id: string): Promise<PublicLink> {
-      return checked(id, await call(linkPath(id, "/cancel"), { session: true, body: {} }));
+      return checked(id, await call(linkPath(id, "/cancel"), { session: true, body: {}, ms: CHAIN_CALL_MS }));
     },
   };
 }
