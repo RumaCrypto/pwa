@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Address, Hex } from "viem";
-import { createLinkApi, draftLink, linkUrl, LinkApiError } from "./client";
+import { createLinkApi, draftLink, linkUrl, openingRead, LinkApiError } from "./client";
 import { linkIdFor, matchesLinkId } from "./fingerprint";
 
 const MARIO = "0x1111111111111111111111111111111111111111" as Address;
@@ -96,6 +96,27 @@ describe("read", () => {
     const fetcher = answers(404, { error: "not-found" });
     expect(await codeOf(api(fetcher).read("../x?y"))).toBe("not-found");
     expect(sent(fetcher).url).toBe("/api/links/..%2Fx%3Fy");
+  });
+});
+
+describe("openingRead", () => {
+  it("marks the first read that works since the page loaded, and no other", async () => {
+    const read = vi.fn<ReturnType<typeof api>["read"]>(async () => open);
+    read.mockRejectedValueOnce(new LinkApiError("network"));
+    const first = openingRead(read);
+    await expect(first("a")).rejects.toThrow("network");
+    expect(await first("a")).toEqual(open);
+    await first("a");
+    // Signing in mounts the page again.
+    await openingRead(read)("a");
+    await first("b");
+    expect(read.mock.calls).toEqual([["a", true], ["a", true], ["a", false], ["a", false], ["b", true]]);
+  });
+
+  it("travels in the query", async () => {
+    const fetcher = answers(200, { link: open });
+    await api(fetcher).read(draft.id, true);
+    expect(sent(fetcher).url).toBe(`/api/links/${draft.id}?opening=1`);
   });
 });
 

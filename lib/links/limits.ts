@@ -44,6 +44,7 @@ export interface LinkLimiters {
 export async function createLinkLimiters(
   limits: LinkLimits,
   build: (rate: { limit: number; windowMs: number }, prefix: string) => Promise<Limiter> = buildLimiter,
+  onLimited: (limit: keyof LinkLimits, id?: string) => void = () => {},
 ): Promise<LinkLimiters> {
   const [link, ip, attempt, verify] = await Promise.all([
     build({ limit: limits.read, windowMs: MINUTE_MS }, "ruma:links-limit:read"),
@@ -51,10 +52,15 @@ export async function createLinkLimiters(
     build({ limit: limits.attempt, windowMs: 60 * MINUTE_MS }, "ruma:links-limit:attempt"),
     build({ limit: limits.verify, windowMs: MINUTE_MS }, "ruma:links-limit:verify"),
   ]);
+  const tell = (allowed: boolean, ...limited: Parameters<typeof onLimited>) => {
+    if (!allowed) onLimited(...limited);
+    return allowed;
+  };
   return {
     // Phones share their carrier's IP, so the tight limit is per link and IP together.
-    read: async (id, from) => (await ip(from)) && (!isLinkId(id) || (await link(`${id}:${from}`))),
-    attempt: async (userId) => attempt(userId),
-    verify: async () => verify("all"),
+    read: async (id, from) =>
+      tell(await ip(from), "ip") && (!isLinkId(id) || tell(await link(`${id}:${from}`), "read", id)),
+    attempt: async (userId) => tell(await attempt(userId), "attempt"),
+    verify: async () => tell(await verify("all"), "verify"),
   };
 }

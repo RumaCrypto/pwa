@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAddress } from "viem";
 import { linkIdFor, newSalt } from "./fingerprint";
-import { createLink, listLinks, readLink, verifyLink } from "./handler";
 
 const ID = "Uiz76cR6EAYKjFxn1L2UM4";
 const redis = vi.hoisted(() => ({ url: null as string | null, get: () => Promise.resolve({}) as Promise<unknown> }));
@@ -27,7 +26,10 @@ async function server({ flag = true, env = {} as Record<string, string> } = {}) 
   vi.stubEnv("NEXT_PUBLIC_FEATURE_REQUEST_LINKS", flag ? "true" : "");
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
   const { linkRoute, linkUserRoute, readPreview } = await import("./server");
+  const { createLink, listLinks, readLink, verifyLink } = await import("./handler");
   return {
+    allowed: () => linkRoute(async (deps) => ({ status: 200, body: { allowed: await deps.allowVerify() } })),
+    readUnlimited: () => linkRoute((deps) => readLink(ID, deps)),
     preview: readPreview,
     read: () => linkRoute((deps) => readLink(ID, deps), (limiters) => limiters.read(ID, "1.1.1.1")),
     verify: () => linkRoute((deps) => verifyLink(ID, null, deps)),
@@ -85,6 +87,43 @@ describe("link routes", () => {
     await expectAnswer(s.read(), 429, { error: "rate-limited" });
     await expectAnswer(s.attempt("good"), 200, {});
     await expectAnswer(s.attempt("good"), 429, { error: "rate-limited" });
+  });
+
+  it("log each request a limit stops, the total cap on checks included", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const s = await server({ env: { REQUEST_LINKS_LIMITS: "read=1,attempt=1,verify=1" } });
+    for (let i = 0; i < 2; i++) await s.read();
+    for (let i = 0; i < 2; i++) await s.attempt("good");
+    for (let i = 0; i < 2; i++) await expectAnswer(s.allowed(), 200, { allowed: i === 0 });
+    expect(log.mock.calls.map(([line]) => line)).toEqual([
+      '{"tag":"links","event":"limited","limit":"read","link":"Uiz76c"}',
+      '{"tag":"links","event":"limited","limit":"attempt"}',
+      '{"tag":"links","event":"limited","limit":"verify"}',
+    ]);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["connect", async () => Promise.reject(new Error("redis://user:s3cret@host"))],
+    ["get", async () => ({ eval: async () => Promise.reject(new Error("redis://user:s3cret@host")), exists: async () => 0 })],
+  ])("log a Redis failure once, with the operation: %s", async (op, get) => {
+    const s = await server();
+    redis.url = "redis://unused";
+    redis.get = get;
+    await expectAnswer(s.readUnlimited(), 503, { error: "unavailable" });
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(vi.mocked(console.error).mock.lastCall![0])).toEqual({ tag: "links", event: "redis_error", op, error: "Error", ms: expect.any(Number) });
+  });
+
+  it("answer the same when logging fails", async () => {
+    vi.mocked(console.error).mockImplementation(() => {
+      throw new Error("EPIPE");
+    });
+    redis.url = "redis://unused";
+    redis.get = () => Promise.reject(new Error("ECONNREFUSED"));
+    const s = await server();
+    await expectAnswer(s.read(), 503, { error: "unavailable" });
+    expect(await s.preview(ID)).toBeNull();
   });
 
   it("are unavailable in production without Redis", async () => {
@@ -173,7 +212,7 @@ describe("link routes", () => {
         expect(done).toBe(true);
         await expectAnswer(answer, 503, { error: "unavailable" });
         expect(vi.getTimerCount()).toBe(0);
-        expect(JSON.parse(vi.mocked(console.error).mock.lastCall![0])).toMatchObject({ tag: "links", event: "failed", error: "DeadlineError" });
+        expect(JSON.parse(vi.mocked(console.error).mock.lastCall![0])).toMatchObject({ tag: "links", event: "redis_error", op: expect.any(String), error: "DeadlineError", ms: 4_000 });
       }
     });
   });

@@ -2,7 +2,7 @@ import "server-only";
 import { createPublicClient, http } from "viem";
 import { base } from "viem/chains";
 import { FLAGS } from "../flags";
-import { guardRequest } from "../intents/guard";
+import { buildLimiter, guardRequest } from "../intents/guard";
 import { userOwnsEmbeddedWallet, verifyPrivyToken } from "../intents/privy-server";
 import { createBriefMemory } from "./brief-memory";
 import { baseLinkChain } from "./chain";
@@ -10,29 +10,38 @@ import { within } from "./deadline";
 import { isLinkId } from "./fingerprint";
 import { failure, previewLink, type HandlerResult, type LinkDeps, type LinkPreviewData } from "./handler";
 import { createLinkLimiters, linksDisabled, readLinkLimits, type LinkLimiters } from "./limits";
-import { errorKind, logLink, shortId } from "./log";
+import { logFailure, logLink, shortId, watch, type LogFields } from "./log";
 import { getLinkStore, type LinkStore } from "./store";
 
 const limits = readLinkLimits();
 let limiters: Promise<LinkLimiters> | undefined;
-const linkLimiters = () => (limiters ??= createLinkLimiters(limits));
+const linkLimiters = () =>
+  (limiters ??= createLinkLimiters(limits, buildLimiter, (limit, id) =>
+    logLink("limited", { limit, ...(id ? { link: shortId(id) } : {}) }),
+  ));
 
 /** node-redis retries a lost connection forever, so each wait on Redis has its own end. */
 const REDIS_MS = 4_000;
 
+const redisStep = <T>(op: NonNullable<LogFields["op"]>, run: () => Promise<T>): Promise<T> =>
+  watch(logLink, "redis_error", { op }, () => within(REDIS_MS, run()));
+
 /** A command that ran out of time may still run later: every one is safe to repeat. */
 function bounded(store: LinkStore): LinkStore {
-  const bound = <A extends unknown[], R>(command: (...args: A) => Promise<R>) => (...args: A) => within(REDIS_MS, command(...args));
+  const bound =
+    <A extends unknown[], R>(op: keyof LinkStore, command: (...args: A) => Promise<R>) =>
+    (...args: A) =>
+      redisStep(op, () => command(...args));
   return {
-    create: bound(store.create),
-    get: bound(store.get),
-    list: bound(store.list),
-    addAttempt: bound(store.addAttempt),
-    dropAttempt: bound(store.dropAttempt),
-    cancel: bound(store.cancel),
-    complete: bound(store.complete),
-    claimVerify: bound(store.claimVerify),
-    disabled: bound(store.disabled),
+    create: bound("create", store.create),
+    get: bound("get", store.get),
+    list: bound("list", store.list),
+    addAttempt: bound("addAttempt", store.addAttempt),
+    dropAttempt: bound("dropAttempt", store.dropAttempt),
+    cancel: bound("cancel", store.cancel),
+    complete: bound("complete", store.complete),
+    claimVerify: bound("claimVerify", store.claimVerify),
+    disabled: bound("disabled", store.disabled),
   };
 }
 
@@ -46,7 +55,7 @@ const chain = baseLinkChain(
 
 /** The handlers' real dependencies; null in production without Redis. */
 export async function linkDeps(): Promise<LinkDeps | null> {
-  const store = await within(REDIS_MS, getLinkStore());
+  const store = await redisStep("connect", getLinkStore);
   if (!store) return null;
   return {
     store: bounded(store),
@@ -54,7 +63,7 @@ export async function linkDeps(): Promise<LinkDeps | null> {
     limits,
     envDisabled: linksDisabled(),
     ownsWallet: userOwnsEmbeddedWallet,
-    allowVerify: async () => within(REDIS_MS, (await linkLimiters()).verify()),
+    allowVerify: () => redisStep("limit", async () => (await linkLimiters()).verify()),
     log: logLink,
   };
 }
@@ -66,11 +75,11 @@ type Allow = (limiters: LinkLimiters) => Promise<boolean>;
 
 async function respondWith(run: (deps: LinkDeps) => Promise<HandlerResult>, allow?: Allow): Promise<Response> {
   try {
-    if (allow && !(await within(REDIS_MS, allow(await linkLimiters())))) return respond(failure(429, "rate-limited"));
+    if (allow && !(await redisStep("limit", async () => allow(await linkLimiters())))) return respond(failure(429, "rate-limited"));
     const deps = await linkDeps();
     return respond(deps ? await run(deps) : failure(503, "unavailable"));
   } catch (error) {
-    logLink("failed", { error: errorKind(error) });
+    logFailure(logLink, error);
     return respond(failure(503, "unavailable"));
   }
 }
@@ -108,12 +117,7 @@ async function loadPreview(id: string): Promise<LinkPreviewData | null> {
     const deps = await linkDeps();
     return deps && previewLink(id, deps);
   };
-  try {
-    return await within(REDIS_MS, read());
-  } catch (error) {
-    logLink("failed", { link: shortId(id), error: errorKind(error) });
-    return null;
-  }
+  return redisStep("preview", read).catch(() => null);
 }
 
 /** The body as JSON; null when it isn't. */

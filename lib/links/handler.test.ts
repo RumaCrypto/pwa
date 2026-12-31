@@ -635,6 +635,142 @@ describe("switched off", () => {
   });
 });
 
+describe("events", () => {
+  /** What was logged since the last call; the last part is whether it was timed. */
+  const since = (s: Setup) => {
+    const calls = s.deps.log.mock.calls.splice(0);
+    return calls.map(([event, { ms, ...fields } = {}]) => [event, fields, ms !== undefined && ms >= 0]);
+  };
+  const line = (id: string, event: string, fields = {}, timed = false) => [event, { link: id.slice(0, 6), ...fields }, timed];
+
+  it("created: once, not when the phone repeats it", async () => {
+    const s = setup();
+    const body = draft();
+    for (let i = 0; i < 2; i++) await createLink(body, OWNER, s.deps);
+    expect(since(s)).toEqual([line(body.id, "created", {}, true)]);
+  });
+
+  it("opened: only the read that opens the page", async () => {
+    const s = setup();
+    const id = await created(s);
+    since(s);
+    await readLink(id, s.deps, true);
+    await readLink(id, s.deps);
+    await listLinks(OWNER, s.deps);
+    await previewLink(id, s.deps);
+    await readLink(draft().id, s.deps, true);
+    expect(since(s)).toEqual([line(id, "opened", {}, true)]);
+  });
+
+  it("expired_seen: when someone opens an expired link, not on each check", async () => {
+    const s = setup();
+    const id = await created(s);
+    since(s);
+    now += LINK_TTL_MS;
+    await readLink(id, s.deps, true);
+    await readLink(id, s.deps);
+    await verifyLink(id, null, s.deps);
+    expect(since(s)).toEqual([line(id, "opened", {}, true), line(id, "expired_seen")]);
+  });
+
+  it("attempt: once per wallet while it lasts; completed: once, with the seconds in between", async () => {
+    const s = setup();
+    const id = await created(s);
+    since(s);
+    for (let i = 0; i < 2; i++) await attempt(s, id);
+    expect(since(s)).toEqual([line(id, "attempt", {}, true)]);
+    now += 7_000;
+    s.chain.pay(id, ANA);
+    now += 60_000;
+    await verifyLink(id, null, s.deps);
+    now += 5_000;
+    await verifyLink(id, { hash: HASH }, s.deps);
+    expect(since(s)).toEqual([line(id, "completed", { seconds: 7 })]);
+  });
+
+  it.each([1, 2])("completed: by hash, with the seconds only if one wallet tried (%i)", async (wallets) => {
+    const s = setup();
+    const id = await created(s);
+    await attempt(s, id);
+    if (wallets === 2) await attempt(s, id, "did:privy:bea", BEA);
+    since(s);
+    now += 4_000;
+    s.chain.pay(id, ANA);
+    await verifyLink(id, { hash: HASH }, s.deps);
+    expect(since(s)).toEqual([line(id, "completed", wallets === 1 ? { seconds: 4 } : {})]);
+  });
+
+  it("completed: not from a request that found it already written", async () => {
+    const s = setup();
+    const id = await created(s);
+    await attempt(s, id);
+    s.chain.pay(id, ANA);
+    since(s);
+    const { complete } = s.store;
+    s.store.complete = async (...args) => {
+      await complete(...args);
+      return complete(...args);
+    };
+    expect(await verifyLink(id, null, s.deps)).toMatchObject({ body: { link: { status: "completed" } } });
+    expect(since(s)).toEqual([]);
+  });
+
+  it("dropped: once, and trying again is a new attempt", async () => {
+    const s = setup();
+    const id = await created(s);
+    await attempt(s, id);
+    since(s);
+    now += 700_000;
+    await attempt(s, id);
+    expect(since(s)).toEqual([line(id, "dropped"), line(id, "attempt", {}, true)]);
+    now += 700_000;
+    for (let i = 0; i < 2; i++, now += 5_000) await verifyLink(id, null, s.deps);
+    expect(since(s)).toEqual([line(id, "dropped")]);
+  });
+
+  it("cancelled: once, and never for a link that ended another way", async () => {
+    const s = setup();
+    const [id, expired] = [await created(s), await created(s)];
+    since(s);
+    for (let i = 0; i < 2; i++) await cancelLink(id, OWNER, s.deps);
+    expect(since(s)).toEqual([line(id, "cancelled", {}, true)]);
+    now += LINK_TTL_MS;
+    await cancelLink(expired, OWNER, s.deps);
+    expect(since(s)).toEqual([]);
+  });
+
+  it("limited: says which limit of the store", async () => {
+    const limitedBy = async (limits: { open: number; daily: number }) => {
+      const s = setup({ limits: { ...LIMITS, ...limits } });
+      await created(s);
+      since(s);
+      await createLink(draft(), OWNER, s.deps);
+      return since(s);
+    };
+    expect(await limitedBy({ open: 1, daily: 9 })).toEqual([["limited", { limit: "open" }, false]]);
+    expect(await limitedBy({ open: 9, daily: 1 })).toEqual([["limited", { limit: "daily" }, false]]);
+
+    const s = setup();
+    const id = await created(s);
+    for (let i = 0; i < 20; i++) await s.store.addAttempt(id, { wallet: wallet((0x10 + i).toString(16)), fromBlock: 1n });
+    since(s);
+    await attempt(s, id);
+    expect(since(s)).toEqual([line(id, "limited", { limit: "pending" })]);
+  });
+
+  it("chain_error: says what was being asked, and how long it took", async () => {
+    const s = setup();
+    const id = await created(s);
+    await attempt(s, id);
+    since(s);
+    s.chain.fail();
+    await verifyLink(id, { hash: HASH }, s.deps);
+    await attempt(s, id, "did:privy:bea", BEA);
+    const error = (op: string) => line(id, "chain_error", { op, error: "Error" }, true);
+    expect(since(s)).toEqual([error("hash"), error("resolve"), error("head")]);
+  });
+});
+
 describe("failures and logs", () => {
   it("answers 503 without detail when the store or the wallet check fails", async () => {
     const s = setup();
@@ -690,6 +826,6 @@ describe("failures and logs", () => {
     const text = logged();
     expect(text).toContain(id.slice(0, 6));
     expect(text).not.toContain(id.slice(0, 7));
-    for (const secret of ["Zacarías", OWNER, PAYER, ANA, MARIO, "rpc.example"]) expect(text.toLowerCase()).not.toContain(secret.toLowerCase());
+    for (const secret of ["Zacarías", OWNER, PAYER, ANA, MARIO, HASH, "rpc.example"]) expect(text.toLowerCase()).not.toContain(secret.toLowerCase());
   });
 });

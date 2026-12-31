@@ -108,8 +108,9 @@ export function createLinkApi(getToken: GetToken, fetcher: typeof fetch = (...ar
       // One altered link must not hide the others.
       return links.filter((link) => intact(link.id, link));
     },
-    async read(id: string): Promise<PublicLink> {
-      return checked(id, await call(linkPath(id)));
+    /** `opening` only tells the server to count a visit. */
+    async read(id: string, opening = false): Promise<PublicLink> {
+      return checked(id, await call(linkPath(id, opening ? "?opening=1" : "")));
     },
     async attempt(id: string, wallet: Address): Promise<{ validBefore: number; fromBlock: bigint }> {
       const { validBefore, fromBlock } = await call<{ validBefore?: unknown; fromBlock?: unknown }>(linkPath(id, "/attempt"), {
@@ -130,3 +131,15 @@ export function createLinkApi(getToken: GetToken, fetcher: typeof fetch = (...ar
 }
 
 export type LinkApi = ReturnType<typeof createLinkApi>;
+
+/** The links opened since the page loaded. */
+const opened = new Set<string>();
+
+/** Marks the first read that works as the opening, so the page's later checks don't count. */
+export function openingRead(read: LinkApi["read"]): (id: string) => Promise<PublicLink> {
+  return async (id) => {
+    const link = await read(id, !opened.has(id));
+    opened.add(id);
+    return link;
+  };
+}

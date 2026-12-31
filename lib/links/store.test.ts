@@ -286,12 +286,13 @@ describe.each([
       const second = await attempted(id, wallet, 1_001n);
       expect(second.fromBlock).toBe(1_000n);
       expect(second.validBefore).toBeGreaterThan(first.validBefore);
-      await store.dropAttempt(id, first);
+      expect(await store.dropAttempt(id, first)).toBe(false);
       expect((await store.get(id))!.attempts).toEqual([second]);
       // 999 and 1000 also tell a numeric comparison from a text one.
       const third = await attempted(id, wallet, 999n);
       expect(third.fromBlock).toBe(999n);
-      await store.dropAttempt(id, third);
+      expect(await store.dropAttempt(id, third)).toBe(true);
+      expect(await store.dropAttempt(id, third)).toBe(false);
       expect((await store.get(id))!.attempts).toEqual([]);
     });
 

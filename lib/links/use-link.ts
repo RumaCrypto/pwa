@@ -14,7 +14,7 @@ import { useSend } from "@/lib/send/send-context";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import { baseClient } from "@/lib/viem";
 import { baseLinkChain } from "./chain";
-import { createLinkApi } from "./client";
+import { createLinkApi, openingRead } from "./client";
 import { createLinkSession, type SessionDeps } from "./link-session";
 import { deviceStorage } from "./pending-send";
 import { linkScreen } from "./screen-state";
@@ -67,7 +67,8 @@ export function useLink(id: string, wallet: Address | null, signedIn: boolean | 
   });
 
   const [{ api, chain, session }] = useState(() => {
-    const api = createLinkApi(() => latest.current.getAccessToken());
+    const calls = createLinkApi(() => latest.current.getAccessToken());
+    const api = { ...calls, read: openingRead(calls.read) };
     const chain = baseLinkChain(baseClient);
     const session = createLinkSession({
       id,

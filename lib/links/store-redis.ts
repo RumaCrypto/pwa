@@ -108,8 +108,8 @@ return { 'ok', value }
 // KEYS: attempts. ARGV: wallet, validBefore.
 const DROP_ATTEMPT = `
 local old = redis.call('HGET', KEYS[1], ARGV[1])
-if old and string.match(old, '^%d+:(%d+):') == ARGV[2] then redis.call('HDEL', KEYS[1], ARGV[1]) end
-return 1
+if old and string.match(old, '^%d+:(%d+):') == ARGV[2] then return redis.call('HDEL', KEYS[1], ARGV[1]) end
+return 0
 `;
 
 // KEYS: link. ARGV: userId.
@@ -203,7 +203,7 @@ export function createRedisLinkStore(redis: Pick<RedisClientType, "eval" | "set"
       return result === "ok" ? { ok: true, attempt: toAttempt(wallet, value!) } : { ok: false, reason: result };
     },
     async dropAttempt(id, { wallet, validBefore }) {
-      await run(DROP_ATTEMPT, [linkAttemptsKey(id)], [wallet, String(validBefore)]);
+      return (await run<number>(DROP_ATTEMPT, [linkAttemptsKey(id)], [wallet, String(validBefore)])) === 1;
     },
     cancel: (id, userId) => run<CancelResult>(CANCEL, [linkKey(id)], [userId]),
     async complete(id, { txHash, paidAt }) {

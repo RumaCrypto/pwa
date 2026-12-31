@@ -38,8 +38,8 @@ export interface LinkStore {
   list(userId: string): Promise<LinkSnapshot[]>;
   /** A wallet's repeated attempt keeps its oldest `fromBlock`. */
   addAttempt(id: string, attempt: Pick<LinkAttempt, "wallet" | "fromBlock">): Promise<{ ok: true; attempt: LinkAttempt } | { ok: false; reason: AttemptRefusal }>;
-  /** Does nothing if the wallet has tried again since. */
-  dropAttempt(id: string, attempt: LinkAttempt): Promise<void>;
+  /** False when it was already gone, or the wallet has tried again since. */
+  dropAttempt(id: string, attempt: LinkAttempt): Promise<boolean>;
   cancel(id: string, userId: string): Promise<CancelResult>;
   /** Wins over cancelled and expired; false when already completed or missing. `paidAt` is in seconds. */
   complete(id: string, paid: { txHash: Hex; paidAt: number }): Promise<boolean>;

@@ -79,7 +79,7 @@ export function createMemoryLinkStore(now: () => number = Date.now): MemoryLinkS
     },
     async dropAttempt(id, { wallet, validBefore }) {
       const attempts = find(id)?.attempts;
-      if (attempts?.get(wallet)?.validBefore === validBefore) attempts.delete(wallet);
+      return attempts?.get(wallet)?.validBefore === validBefore && attempts.delete(wallet);
     },
     async cancel(id, userId) {
       const record = find(id)?.record;

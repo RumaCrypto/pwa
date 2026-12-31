@@ -4,7 +4,7 @@ import type { LinkChain } from "./chain";
 import { within } from "./deadline";
 import { isLinkId, matchesLinkId } from "./fingerprint";
 import type { LinkLimits } from "./limits";
-import { errorKind, shortId, type LogFields } from "./log";
+import { logFailure, shortId, stopwatch, watch, type LinkLog } from "./log";
 import { linkName, linkUnits, publicLink, type LinkRecord, type PublicLink } from "./rules";
 import type { LinkAttempt, LinkSnapshot, LinkStore } from "./store";
 import { checkHash, resolveAttempt } from "./verify";
@@ -18,7 +18,7 @@ export interface LinkDeps {
   ownsWallet(userId: string, address: Address): Promise<boolean>;
   /** The total cap on checks against Base. */
   allowVerify(): Promise<boolean>;
-  log(event: string, fields?: LogFields): void;
+  log: LinkLog;
 }
 
 export type HandlerResult = { status: number; body: Record<string, unknown> };
@@ -41,13 +41,13 @@ const refuse = (status: number, error: LinkErrorCode): never => {
   throw new Refusal(failure(status, error));
 };
 
-/** Anything unexpected becomes a 503 without detail. */
-async function answer(deps: LinkDeps, link: string | null, run: () => Promise<HandlerResult>): Promise<HandlerResult> {
+/** Anything unexpected becomes a 503 without detail. `took` gives the ms so far. */
+async function answer(deps: LinkDeps, link: string | null, run: (took: () => number) => Promise<HandlerResult>): Promise<HandlerResult> {
   try {
-    return await run();
+    return await run(stopwatch());
   } catch (error) {
     if (error instanceof Refusal) return error.result;
-    deps.log("failed", { ...(link ? { link: shortId(link) } : {}), error: errorKind(error) });
+    logFailure(deps.log, error, link);
     return failure(503, "unavailable");
   }
 }
@@ -80,29 +80,42 @@ const owned = (id: string, snapshot: LinkSnapshot): OwnLink => ({ ...shown(snaps
 const isOpen = ({ record, now }: LinkSnapshot) => record.status === "open" && now < record.expiresAt;
 const hasExpired = (attempt: LinkAttempt, now: number) => now / 1_000 > attempt.validBefore;
 
+type Outcome = "paid" | "dead" | null;
+
 /**
  * Checks each attempt on Base by itself and saves what it learns: a payment
  * completes the link, a dead attempt goes. Null means "we don't know".
  */
-function settle(id: string, record: LinkRecord, attempts: LinkAttempt[], deps: LinkDeps): Promise<("paid" | "dead" | null)[]> {
-  return Promise.all(
-    attempts.map(async (attempt) => {
-      try {
-        const result = await resolveAttempt(deps.chain, { id, address: record.address, units: record.units }, attempt);
-        if (result.kind === "pending") return null;
-        if (result.kind === "paid") await deps.store.complete(id, result);
-        else await deps.store.dropAttempt(id, attempt);
-        return result.kind;
-      } catch (error) {
-        deps.log("attempt_unresolved", { link: shortId(id), error: errorKind(error) });
-        return null;
-      }
-    }),
-  );
+function settle(id: string, record: LinkRecord, attempts: LinkAttempt[], deps: LinkDeps): Promise<Outcome[]> {
+  return Promise.all(attempts.map((attempt) => settleOne(id, record, attempt, deps)));
+}
+
+async function settleOne(id: string, record: LinkRecord, attempt: LinkAttempt, deps: LinkDeps): Promise<Outcome> {
+  const link = shortId(id);
+  try {
+    const result = await watch(deps.log, "chain_error", { op: "resolve", link }, () =>
+      resolveAttempt(deps.chain, { id, address: record.address, units: record.units }, attempt),
+    );
+    if (result.kind === "pending") return null;
+    if (result.kind === "paid") await complete(id, result, [attempt], deps);
+    else if (await deps.store.dropAttempt(id, attempt)) deps.log("dropped", { link });
+    return result.kind;
+  } catch (error) {
+    logFailure(deps.log, error, id);
+    return null;
+  }
+}
+
+/** Logs only if this call is the one that completed it. */
+async function complete(id: string, paid: { txHash: Hex; paidAt: number }, [attempt, ...others]: LinkAttempt[], deps: LinkDeps): Promise<void> {
+  if (!(await deps.store.complete(id, paid))) return;
+  // With several, which one paid isn't known. Never negative: an earlier attempt of the same wallet may have paid.
+  const seconds = others.length === 0 ? { seconds: Math.max(0, paid.paidAt - attempt.createdAt) } : {};
+  deps.log("completed", { link: shortId(id), ...seconds });
 }
 
 export function createLink(body: unknown, userId: string, deps: LinkDeps): Promise<HandlerResult> {
-  return answer(deps, null, async () => {
+  return answer(deps, null, async (took) => {
     await requireOn(deps);
     const { id, units: rawUnits, name: rawName, address: rawAddress, salt, language } = fieldsOf(body);
     const units = linkUnits(rawUnits);
@@ -121,7 +134,11 @@ export function createLink(body: unknown, userId: string, deps: LinkDeps): Promi
     const result = await deps.store.create({ id, userId, language, ...fields }, deps.limits);
     if (result === "blocked") return failure(403, "blocked");
     if (result === "taken") return failure(409, "invalid");
-    if (result === "open-limit" || result === "daily-limit") return failure(409, result);
+    if (result === "open-limit" || result === "daily-limit") {
+      deps.log("limited", { limit: result === "open-limit" ? "open" : "daily" });
+      return failure(409, result);
+    }
+    if (result === "created") deps.log("created", { link: shortId(id), ms: took() });
     return ok({ link: owned(id, await load(id, deps)) }, result === "created" ? 201 : 200);
   });
 }
@@ -135,11 +152,14 @@ export function listLinks(userId: string, deps: LinkDeps): Promise<HandlerResult
   });
 }
 
-/** Never asks Base: links open even when it is slow. */
-export function readLink(id: string, deps: LinkDeps): Promise<HandlerResult> {
-  return answer(deps, id, async () => {
+/** Never asks Base: links open even when it is slow. `opening`: the page's first read, not one of its checks. */
+export function readLink(id: string, deps: LinkDeps, opening = false): Promise<HandlerResult> {
+  return answer(deps, id, async (took) => {
     await requireOn(deps);
-    return ok({ link: shown(await load(id, deps)) });
+    const link = shown(await load(id, deps));
+    if (opening) deps.log("opened", { link: shortId(id), ms: took() });
+    if (opening && link.status === "expired") deps.log("expired_seen", { link: shortId(id) });
+    return ok({ link });
   });
 }
 
@@ -158,13 +178,13 @@ export async function previewLink(id: string, deps: LinkDeps): Promise<LinkPrevi
     // The id doesn't cover it.
     return isLanguage(language) ? { link: shown(snapshot), language } : null;
   } catch (error) {
-    if (!(error instanceof Refusal)) deps.log("failed", { link: shortId(id), error: errorKind(error) });
+    if (!(error instanceof Refusal)) logFailure(deps.log, error, id);
     return null;
   }
 }
 
 export function registerAttempt(id: string, body: unknown, userId: string, deps: LinkDeps): Promise<HandlerResult> {
-  return answer(deps, id, async () => {
+  return answer(deps, id, async (took) => {
     await requireOn(deps);
     const { wallet: rawWallet } = fieldsOf(body);
     if (typeof rawWallet !== "string" || !isAddress(rawWallet, { strict: false })) return failure(400, "invalid");
@@ -172,29 +192,35 @@ export function registerAttempt(id: string, body: unknown, userId: string, deps:
 
     const snapshot = await load(id, deps);
     const { record, attempts, now } = snapshot;
+    const link = shortId(id);
     if (record.blocked || snapshot.ownerBlocked) return failure(403, "blocked");
     if (!isOpen(snapshot)) return failure(409, "closed");
     if (isAddressEqual(record.address, wallet)) return failure(400, "own-link");
     if (!(await deps.ownsWallet(userId, wallet))) return failure(403, "not-your-wallet");
 
-    const old = attempts.find((attempt) => attempt.wallet === wallet);
+    let old = attempts.find((attempt) => attempt.wallet === wallet);
     if (old && hasExpired(old, now)) {
       const [outcome] = await settle(id, record, [old], deps);
       if (outcome === "paid") return failure(409, "closed");
       // It may have paid: don't start another one.
       if (outcome === null) return failure(503, "unavailable");
+      old = undefined;
     }
 
-    const { number: fromBlock } = await deps.chain.head();
+    const { number: fromBlock } = await watch(deps.log, "chain_error", { op: "head", link }, () => deps.chain.head());
     let added = await deps.store.addAttempt(id, { wallet, fromBlock });
     if (!added.ok && added.reason === "full") {
       await settle(id, record, attempts.filter((attempt) => hasExpired(attempt, now)), deps);
       added = await deps.store.addAttempt(id, { wallet, fromBlock });
     }
+    // Asking again while an attempt lasts only renews it.
+    if (added.ok && !old) deps.log("attempt", { link, ms: took() });
     if (added.ok) return ok({ validBefore: added.attempt.validBefore, fromBlock: added.attempt.fromBlock.toString() });
     if (added.reason === "missing") return failure(404, "not-found");
     if (added.reason === "blocked") return failure(403, "blocked");
-    return failure(409, added.reason === "full" ? "busy" : "closed");
+    if (added.reason === "closed") return failure(409, "closed");
+    deps.log("limited", { link, limit: "pending" });
+    return failure(409, "busy");
   });
 }
 
@@ -224,12 +250,14 @@ export function verifyLink(id: string, body: unknown, deps: LinkDeps): Promise<H
 async function settleHash(id: string, record: LinkRecord, attempts: LinkAttempt[], hash: Hex, deps: LinkDeps): Promise<"paid" | "mismatch" | null> {
   try {
     const link = { id, address: record.address, units: record.units };
-    const result = await checkHash(deps.chain, link, attempts.map((attempt) => attempt.wallet), hash);
+    const result = await watch(deps.log, "chain_error", { op: "hash", link: shortId(id) }, () =>
+      checkHash(deps.chain, link, attempts.map((attempt) => attempt.wallet), hash),
+    );
     if (result.kind === "unseen") return null;
-    if (result.kind === "paid") await deps.store.complete(id, result);
+    if (result.kind === "paid") await complete(id, result, attempts, deps);
     return result.kind;
   } catch (error) {
-    deps.log("attempt_unresolved", { link: shortId(id), error: errorKind(error) });
+    logFailure(deps.log, error, id);
     return null;
   }
 }
@@ -238,16 +266,18 @@ const CANCEL_CHECK_MS = 20_000;
 
 /** Cancels even if Base doesn't answer: a payment found later still completes the link. */
 export function cancelLink(id: string, userId: string, deps: LinkDeps): Promise<HandlerResult> {
-  return answer(deps, id, async () => {
+  return answer(deps, id, async (took) => {
     const snapshot = await load(id, deps);
     if (snapshot.record.userId !== userId) return failure(404, "not-found");
     if (isOpen(snapshot) && snapshot.attempts.length > 0 && (await deps.allowVerify())) {
       // Out of time is like Base not answering; `settle` itself never throws.
-      await within(CANCEL_CHECK_MS, settle(id, snapshot.record, snapshot.attempts, deps)).catch((error: unknown) =>
-        deps.log("attempt_unresolved", { link: shortId(id), error: errorKind(error) }),
-      );
+      await watch(deps.log, "chain_error", { op: "cancel", link: shortId(id) }, () =>
+        within(CANCEL_CHECK_MS, settle(id, snapshot.record, snapshot.attempts, deps)),
+      ).catch(() => {});
     }
-    await deps.store.cancel(id, userId);
+    const result = await deps.store.cancel(id, userId);
+    // The store says "cancelled" for one that already was.
+    if (result === "cancelled" && snapshot.record.status === "open") deps.log("cancelled", { link: shortId(id), ms: took() });
     return ok({ link: shown(await load(id, deps)) });
   });
 }

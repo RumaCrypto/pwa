@@ -54,6 +54,15 @@ describe("createLinkLimiters", () => {
     expect(await read(linkId(2), "1.1.1.1")).toBe(false);
   });
 
+  it("tells which limit stopped a request, and nothing about who asked", async () => {
+    const limited = vi.fn();
+    const { read, attempt, verify } = await createLinkLimiters({ ...DEFAULTS, read: 1, ip: 2, attempt: 1, verify: 1 }, build, limited);
+    for (let i = 0; i < 3; i++) await read(linkId(1), "1.1.1.1");
+    for (let i = 0; i < 2; i++) await attempt("ana");
+    for (let i = 0; i < 2; i++) await verify();
+    expect(limited.mock.calls).toEqual([["read", linkId(1)], ["ip"], ["attempt"], ["verify"]]);
+  });
+
   it("counts attempts per person and hour, and checks in total per minute", async () => {
     const { attempt, verify } = await createLinkLimiters({ ...DEFAULTS, attempt: 2, verify: 2 }, build);
     for (const expected of [true, true, false]) expect(await attempt("ana")).toBe(expected);
