@@ -8,9 +8,6 @@ export type Expected = { id: string; address: Address; units: bigint };
 type Paid = { kind: "paid"; txHash: Hex; paidAt: number };
 export type AttemptResult = Paid | { kind: "pending" } | { kind: "dead" };
 
-/** The most blocks per log search that our RPC plan accepts. */
-export const LOG_RANGE = 10n;
-
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 function isUsdcLog(log: Log | undefined, topics: readonly unknown[], data: Hex): boolean {
@@ -48,6 +45,16 @@ export async function checkHash(
   return { kind: "paid", txHash: hash, paidAt: await chain.timestampOf(receipt.blockNumber) };
 }
 
+/** The first block in the range where the authorization is used; it must be used at `to`. */
+async function firstUsedBlock(chain: LinkChain, wallet: Address, nonce: Hex, from: bigint, to: bigint): Promise<bigint> {
+  while (from < to) {
+    const middle = (from + to) / 2n;
+    if (await chain.authorizationUsed(wallet, nonce, middle)) to = middle;
+    else from = middle + 1n;
+  }
+  return to;
+}
+
 /** "dead" means it can never complete the link. A network failure throws: we don't know. */
 export async function resolveAttempt(
   chain: LinkChain,
@@ -56,19 +63,19 @@ export async function resolveAttempt(
 ): Promise<AttemptResult> {
   const nonce = linkNonce(link.id);
   const head = await chain.head();
-  const expired = head.timestamp > validBefore;
-  if (!(await chain.authorizationUsed(wallet, nonce, head.number))) return { kind: expired ? "dead" : "pending" };
+  const unpaid = { kind: head.timestamp > validBefore ? "dead" : "pending" } as const;
+  if (!(await chain.authorizationUsed(wallet, nonce, head.number))) return unpaid;
+  if (fromBlock > head.number) return { kind: "pending" };
 
-  for (let from = fromBlock; from <= head.number; from += LOG_RANGE) {
-    const end = from + LOG_RANGE - 1n;
-    const to = end < head.number ? end : head.number;
-    for (const { txHash } of await chain.usedLogs(wallet, nonce, from, to)) {
-      const result = await checkHash(chain, link, [wallet], txHash);
-      if (result.kind === "paid") return result;
-      if (result.kind === "unseen") return { kind: "pending" };
-    }
-    // Dead only once the search has passed validBefore.
-    if (expired && (to === head.number || (await chain.timestampOf(to)) > validBefore)) return { kind: "dead" };
+  const block = await firstUsedBlock(chain, wallet, nonce, fromBlock, head.number);
+  const logs = await chain.usedLogs(wallet, nonce, block);
+  // With no event in fromBlock itself, it was used before this attempt.
+  if (logs.length === 0 && block !== fromBlock) throw new Error("The authorization was used, but its event is missing");
+
+  for (const { txHash } of logs) {
+    const result = await checkHash(chain, link, [wallet], txHash);
+    if (result.kind === "paid") return result;
+    if (result.kind === "unseen") return { kind: "pending" };
   }
-  return { kind: "pending" };
+  return unpaid;
 }

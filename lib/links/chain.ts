@@ -1,10 +1,11 @@
-import { TransactionReceiptNotFoundError, parseAbi, type Address, type Hex, type Log } from "viem";
+import { TransactionReceiptNotFoundError, isAddressEqual, parseAbi, type Address, type Hex, type Log } from "viem";
 import { USDC_ADDRESS_BASE } from "../usdc";
 import type { baseClient } from "../viem";
 
 export const USDC_AUTHORIZATION_ABI = parseAbi([
   "function authorizationState(address authorizer, bytes32 nonce) view returns (bool)",
   "event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce)",
+  "event AuthorizationCanceled(address indexed authorizer, bytes32 indexed nonce)",
 ]);
 
 /** What a link needs to read from Base. Times are in seconds; a network failure always throws. */
@@ -12,8 +13,8 @@ export interface LinkChain {
   head(): Promise<{ number: bigint; timestamp: number }>;
   /** Also true when the authorization was cancelled. */
   authorizationUsed(wallet: Address, nonce: Hex, atBlock: bigint): Promise<boolean>;
-  /** Both ends included. */
-  usedLogs(wallet: Address, nonce: Hex, from: bigint, to: bigint): Promise<{ txHash: Hex }[]>;
+  /** The transactions that used or cancelled the authorization in that block. */
+  usedLogs(wallet: Address, nonce: Hex, block: bigint): Promise<{ txHash: Hex }[]>;
   /** Null only when the network doesn't know the transaction. */
   receipt(hash: Hex): Promise<{ status: "success" | "reverted"; blockNumber: bigint; logs: Log[] } | null>;
   timestampOf(block: bigint): Promise<number>;
@@ -33,15 +34,17 @@ export function baseLinkChain(client: Pick<typeof baseClient, "getBlock" | "read
         args: [wallet, nonce],
         blockNumber: atBlock,
       }),
-    async usedLogs(wallet, nonce, from, to) {
+    async usedLogs(wallet, nonce, block) {
       const logs = await client.getLogs({
         address: USDC_ADDRESS_BASE,
-        event: USDC_AUTHORIZATION_ABI[1],
-        args: { authorizer: wallet, nonce },
-        fromBlock: from,
-        toBlock: to,
+        events: [USDC_AUTHORIZATION_ABI[1], USDC_AUTHORIZATION_ABI[2]],
+        fromBlock: block,
+        toBlock: block,
+        strict: true,
       });
-      return logs.map(({ transactionHash }) => ({ txHash: transactionHash }));
+      return logs
+        .filter(({ args }) => isAddressEqual(args.authorizer, wallet) && args.nonce === nonce)
+        .map(({ transactionHash }) => ({ txHash: transactionHash }));
     },
     async receipt(hash) {
       try {

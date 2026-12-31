@@ -13,7 +13,7 @@ import {
 import { USDC_ADDRESS_BASE } from "../usdc";
 import { baseLinkChain, type LinkChain } from "./chain";
 import { linkNonce } from "./fingerprint";
-import { LOG_RANGE, checkHash, resolveAttempt, type Expected } from "./verify";
+import { checkHash, resolveAttempt, type Expected } from "./verify";
 
 const wallet = (byte: string) => getAddress(`0x${byte.repeat(20)}`);
 const ANA = wallet("a1");
@@ -42,21 +42,20 @@ const timeOf = (block: bigint) => Number(block) * 2;
 
 interface Scene {
   head?: bigint;
-  used?: boolean;
-  /** Where USDC logged the authorization. */
+  /** The block that used the authorization; unused without it. */
   usedAt?: bigint;
+  /** That block shows no event for it. */
+  noEvent?: boolean;
   logs?: Log[];
   status?: "success" | "reverted";
   noReceipt?: boolean;
 }
 
-function fakeChain({ head = 1100n, used = false, usedAt, logs = [], status = "success", noReceipt = false }: Scene) {
+function fakeChain({ head = 1100n, usedAt, noEvent = false, logs = [], status = "success", noReceipt = false }: Scene) {
   return {
     head: vi.fn(async () => ({ number: head, timestamp: timeOf(head) })),
-    authorizationUsed: vi.fn(async () => used),
-    usedLogs: vi.fn(async (_wallet: Address, _nonce: Hex, from: bigint, to: bigint) =>
-      usedAt !== undefined && from <= usedAt && usedAt <= to ? [{ txHash: HASH }] : [],
-    ),
+    authorizationUsed: vi.fn(async (_wallet: Address, _nonce: Hex, atBlock: bigint) => usedAt !== undefined && atBlock >= usedAt),
+    usedLogs: vi.fn(async (_wallet: Address, _nonce: Hex, block: bigint) => (block === usedAt && !noEvent ? [{ txHash: HASH }] : [])),
     receipt: vi.fn(async () => (noReceipt ? null : { status, blockNumber: usedAt ?? 1010n, logs })),
     timestampOf: vi.fn(async (block: bigint) => timeOf(block)),
   } satisfies LinkChain;
@@ -141,53 +140,59 @@ describe("resolveAttempt", () => {
     expect(chain.authorizationUsed).toHaveBeenCalledExactlyOnceWith(ANA, NONCE, 1234n);
   });
 
-  it.each([1000n, 1009n, 1010n, 1100n, 1299n])("finds the payment by its logs at block %s", async (usedAt) => {
-    const scene = { used: true, usedAt, logs: [used(ANA), transfer(ANA)] };
+  it.each([1000n, 1001n, 1010n, 1150n, 1298n, 1299n])("finds the payment at block %s", async (usedAt) => {
+    const scene = { usedAt, logs: [used(ANA), transfer(ANA)] };
     const paid = { kind: "paid", txHash: HASH, paidAt: timeOf(usedAt) };
     expect(await resolve(fakeChain({ ...scene, head: 1299n }))).toEqual(paid);
     expect(await resolve(fakeChain({ ...scene, head: 90_000n }))).toEqual(paid);
   });
 
-  it("searches every block once, within the range limit, up to the head", async () => {
-    const chain = fakeChain({ used: true, head: 1234n });
-    expect(await resolve(chain)).toEqual({ kind: "pending" });
-    let next = 1000n;
-    for (const [, , from, to] of chain.usedLogs.mock.calls) {
-      expect(from).toBe(next);
-      expect(to - from + 1n).toBeLessThanOrEqual(LOG_RANGE);
-      next = to + 1n;
-    }
-    expect(next).toBe(1235n);
+  it("finds the payment when the first block is also the head", async () => {
+    expect(await resolve(fakeChain({ usedAt: 1000n, head: 1000n, logs: [used(ANA), transfer(ANA)] }))).toMatchObject({ kind: "paid" });
   });
 
-  it("stops searching past validBefore", async () => {
-    const chain = fakeChain({ used: true, head: 90_000n });
-    expect(await resolve(chain)).toEqual({ kind: "dead" });
-    const lastSearched = chain.usedLogs.mock.calls.at(-1)![3];
-    expect(lastSearched).toBeGreaterThan(1300n);
-    expect(lastSearched).toBeLessThanOrEqual(1300n + LOG_RANGE);
+  it.each([1000n, 1001n, 2718n, 3999n, 4000n])("searches 3,000 blocks in at most 14 reads (block %s)", async (usedAt) => {
+    const chain = fakeChain({ usedAt, head: 4000n, logs: [used(ANA), transfer(ANA)] });
+    expect(await resolve(chain)).toMatchObject({ kind: "paid" });
+    expect(chain.authorizationUsed.mock.calls.length).toBeLessThanOrEqual(14);
+    expect(chain.usedLogs).toHaveBeenCalledExactlyOnceWith(ANA, NONCE, usedAt);
   });
 
   it.each<[string, Scene]>([
-    ["used for something else", { used: true, usedAt: 1010n, logs: WRONG }],
-    ["cancelled, or not found yet", { used: true }],
+    ["used for something else", { usedAt: 1010n, logs: WRONG }],
+    ["cancelled", { usedAt: 1010n, logs: [canceled(ANA)] }],
+    ["used before the attempt", { usedAt: 990n }],
   ])("keeps a nonce %s pending until it expires", async (_name, scene) => {
     expect(await resolve(fakeChain({ ...scene, head: 1300n }))).toEqual({ kind: "pending" });
     expect(await resolve(fakeChain({ ...scene, head: 1301n }))).toEqual({ kind: "dead" });
   });
 
+  it("throws when the block that used it shows no event", async () => {
+    await expect(resolve(fakeChain({ usedAt: 1010n, noEvent: true, head: 1200n }))).rejects.toThrow();
+    await expect(resolve(fakeChain({ usedAt: 1010n, noEvent: true, head: 90_000n }))).rejects.toThrow();
+  });
+
   it("is never dead while a found transaction has no receipt", async () => {
-    expect(await resolve(fakeChain({ used: true, usedAt: 1010n, noReceipt: true, head: 90_000n }))).toEqual({ kind: "pending" });
+    expect(await resolve(fakeChain({ usedAt: 1010n, noReceipt: true, head: 90_000n }))).toEqual({ kind: "pending" });
   });
 
   it("is pending when the node is behind the attempt", async () => {
-    expect(await resolve(fakeChain({ used: true, head: 999n }))).toEqual({ kind: "pending" });
+    const chain = fakeChain({ usedAt: 990n, head: 999n });
+    expect(await resolve(chain)).toEqual({ kind: "pending" });
+    expect(chain.usedLogs).not.toHaveBeenCalled();
   });
 
-  it.each(["head", "authorizationUsed", "usedLogs", "receipt", "timestampOf"] as const)("throws when %s fails, even after expiry", async (method) => {
-    const chain = fakeChain({ used: true, usedAt: 1010n, logs: WRONG, head: 90_000n });
+  it.each(["head", "authorizationUsed", "usedLogs", "receipt"] as const)("throws when %s fails, even after expiry", async (method) => {
+    const chain = fakeChain({ usedAt: 1010n, logs: WRONG, head: 90_000n });
     chain[method].mockRejectedValue(new Error("rpc"));
     await expect(resolve(chain)).rejects.toThrow("rpc");
+  });
+
+  it("throws when the network fails in the middle of the search", async () => {
+    const chain = fakeChain({ usedAt: 1010n, logs: WRONG, head: 90_000n });
+    chain.authorizationUsed.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("rpc"));
+    await expect(resolve(chain)).rejects.toThrow("rpc");
+    expect(chain.authorizationUsed).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -214,13 +219,14 @@ describe("baseLinkChain", () => {
     );
   });
 
-  it("asks only for this wallet's and link's logs", async () => {
+  it("finds this wallet's and link's events in one block, used or cancelled", async () => {
     const { client, chain } = setup();
-    client.getLogs.mockResolvedValue([{ transactionHash: HASH }]);
-    expect(await chain.usedLogs(ANA, NONCE, 5n, 9n)).toEqual([{ txHash: HASH }]);
-    expect(client.getLogs).toHaveBeenCalledWith(
-      expect.objectContaining({ address: USDC_ADDRESS_BASE, args: { authorizer: ANA, nonce: NONCE }, fromBlock: 5n, toBlock: 9n }),
-    );
+    const event = (transactionHash: string, authorizer: string, nonce: Hex) => ({ transactionHash, args: { authorizer, nonce } });
+    client.getLogs.mockResolvedValue([event("0x1", BEA, NONCE), event("0x2", ANA, linkNonce("other")), event(HASH, ANA.toLowerCase(), NONCE)]);
+    expect(await chain.usedLogs(ANA, NONCE, 5n)).toEqual([{ txHash: HASH }]);
+    const [query] = client.getLogs.mock.calls[0];
+    expect(query).toMatchObject({ address: USDC_ADDRESS_BASE, fromBlock: 5n, toBlock: 5n });
+    expect(query.events.map((e: { name: string }) => e.name)).toEqual(["AuthorizationUsed", "AuthorizationCanceled"]);
   });
 
   it("returns null only for a receipt that was not found", async () => {
