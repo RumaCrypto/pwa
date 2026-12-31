@@ -223,6 +223,9 @@ const expected = ({ id, address, units }: PendingSend) => ({ id, address, units:
 
 /** What became of a saved send. If it throws, we don't know. */
 export async function settlePendingSend(send: PendingSend, chain: LinkChain): Promise<AttemptResult> {
-  const { wallet, fromBlock, validBefore } = send;
+  const { wallet, fromBlock, validBefore, txHash } = send;
+  // Much cheaper than searching. Only "paid" counts: another transaction may have carried the same authorization.
+  const byHash = txHash && (await checkHash(chain, expected(send), [wallet], txHash).catch(() => null));
+  if (byHash && byHash.kind === "paid") return byHash;
   return resolveAttempt(chain, expected(send), { wallet, fromBlock: BigInt(fromBlock), validBefore });
 }

@@ -1,5 +1,5 @@
 // The operator's commands. Plain Node runs this: relative imports with extension, no TypeScript-only syntax.
-import { within } from "./deadline.ts";
+import { DeadlineError, within } from "./deadline.ts";
 import { isLinkId } from "./fingerprint.ts";
 import {
   LINKS_AUDIT_KEY,
@@ -286,6 +286,13 @@ async function savedOutcome(id: string, redis: AdminRedis): Promise<Outcome> {
   return Object.keys(await redis.hGetAll(linkAttemptsKey(id))).length > 0 ? "still unknown" : "not paid";
 }
 
+/** A timeout's own message doesn't say what was slow, or is empty. */
+function reasonOf(error: unknown): string {
+  if (error instanceof DeadlineError) return `Redis didn't answer in ${REDIS_MS / 1_000} seconds`;
+  const { name, message } = error as Error;
+  return name === "TimeoutError" ? `the server didn't answer in ${VERIFY_TIMEOUT_MS / 1_000} seconds` : message || name;
+}
+
 async function recheck(origin: string, redis: AdminRedis, { fetcher, progress }: AdminDeps): Promise<AdminResult> {
   const count = { completed: 0, "not paid": 0, "still unknown": 0, failed: 0 };
   const ids = await idsWithAttempts(redis);
@@ -299,7 +306,7 @@ async function recheck(origin: string, redis: AdminRedis, { fetcher, progress }:
       line = answer === "blocked" ? `${outcome} (blocked)` : outcome;
     } catch (error) {
       count.failed += 1;
-      line = `failed: ${(error as Error).message}`;
+      line = `failed: ${reasonOf(error)}`;
     }
     progress(`${index + 1}/${ids.length} ${id}  ${line}`);
   }

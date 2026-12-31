@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex, type Log } from "viem";
 import { SigningFailed } from "../gas/pimlico/sender";
+import { receiptFor } from "../receipt/receipt";
+import { readReceipt, saveReceipt } from "../receipt/store";
 import { USDC_ADDRESS_BASE } from "../usdc";
 import { AUTHORIZATION_USED } from "./chain";
 import { LinkApiError } from "./client";
@@ -215,6 +217,20 @@ describe("leaving during a send and coming back", () => {
     await after(3);
     expect(back.state().done).toMatchObject({ txHash: HASH, units: 20_000_000n, networkCost: "paid:900" });
     expect(record.mock.calls.every(([done]) => done.txHash === HASH)).toBe(true);
+  });
+
+  it("leaves the receipt in the sender's activity, though its done screen was never seen", async () => {
+    const p = phone();
+    p.record.mockImplementation((done) => saveReceipt(p.storage, done.wallet, receiptFor(ID, done, "Ana")));
+    const { session, stop } = p.visit();
+    await settled();
+    void session.send(open);
+    await settled();
+    stop();
+    p.answer().sent();
+    await settled();
+    expect(readReceipt(p.storage, ANA, HASH)).toEqual({ linkId: ID, txHash: HASH, units: "20000000", from: "Ana", to: "Mario", paidAt: 2_002 });
+    expect(readReceipt(p.storage, MARIO, HASH)).toBeNull();
   });
 
   it("offers the link again when the first send moved nothing", async () => {

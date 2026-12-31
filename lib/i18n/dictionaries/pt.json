@@ -1233,7 +1233,7 @@
   "links.own.failed": "Não conseguimos carregar seus links",
   "links.own.retry": "Tentar de novo",
   "links.error.create": "Não conseguimos criar o link. Tente de novo",
-  "links.error.network": "Sem conexão. Verifique sua internet e tente de novo",
+  "links.error.network": "Não conseguimos conectar. Verifique sua internet ou tente de novo em um momento",
   "links.error.signedOut": "Sua sessão terminou. Entre de novo para criar o link",
   "links.error.openLimit": "Você tem links abertos demais. Cancele um ou espere vencer",
   "links.error.dailyLimit": "Você atingiu o limite de links de hoje. Tente amanhã",

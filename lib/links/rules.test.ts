@@ -34,11 +34,26 @@ describe("linkName", () => {
     "a\u034Fb",
     "Ruma2",
     "Ruma24",
+    "RumaPay",
+    "rumapay",
+    "RUMAPAGOS",
+    "RumaApp",
+    "RumaPix",
+    "RumaBank",
+    "RumaOficial",
+    "Rúma_Pay",
+    "Ruma Soporte",
+    "RumaGo",
+    "MiRuma",
+    "MiRumaGo",
+    "AppRuma",
+    "teamruma",
+    "Ana RumaPay",
   ])("rejects %j", (bad) => {
     expect(linkName(bad)).toEqual({ ok: false, reason: "not-allowed" });
   });
 
-  it.each(["Rumaldo", "J.R. Smith", "María José", "Ana ❤️", "Ana ❤︎"])("accepts the real name %j", (name) => {
+  it.each(["Rumaldo", "Rumania", "RUMANIA", "Karuma", "KARUMA", "Rumana", "Rumayor", "Ana Karuma", "J.R. Smith", "María José", "Ana ❤️", "Ana ❤︎"])("accepts the real name %j", (name) => {
     expect(linkName(name)).toEqual({ ok: true, name });
   });
 });

@@ -442,6 +442,24 @@ describe("settlePendingSend", () => {
     expect(chain.usedLogs).toHaveBeenCalledWith(ANA, NONCE, 995n);
   });
 
+  it("looks at its hash first, with no search", async () => {
+    const { chain } = setup();
+    expect(await settlePendingSend({ ...pending, txHash: HASH }, chain)).toEqual({ kind: "paid", txHash: HASH, paidAt: 2_002 });
+    expect(chain.authorizationUsed).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, LinkChain["receipt"]]>([
+    ["isn't known yet", async () => null],
+    ["reverted", async () => ({ status: "reverted", blockNumber: 1_001n, logs: [] })],
+    ["moved something else", async () => ({ status: "success", blockNumber: 1_001n, logs: paidLogs(1n) })],
+    ["can't be read", async () => Promise.reject(new Error("offline"))],
+  ])("goes on as without a hash when it %s: that never means it wasn't sent", async (_, receipt) => {
+    const { chain } = setup();
+    chain.receipt.mockImplementation(receipt);
+    expect(await settlePendingSend({ ...pending, txHash: HASH }, chain)).toEqual({ kind: "pending" });
+    expect(chain.authorizationUsed).toHaveBeenCalledTimes(1);
+  });
+
   it("waits until the network's time passes the expiry", async () => {
     const { chain } = setup();
     expect(await settlePendingSend(pending, chain)).toEqual({ kind: "pending" });

@@ -19,7 +19,7 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import type { DoneSend } from "@/lib/links/link-session";
 import { deviceStorage } from "@/lib/links/pending-send";
 import { formatLinkAmount } from "@/lib/links/rules";
-import { receiptSender, type ReceiptData } from "@/lib/receipt/receipt";
+import { receiptFor } from "@/lib/receipt/receipt";
 import { saveReceipt } from "@/lib/receipt/store";
 import { useUsername } from "@/lib/settings/use-username";
 
@@ -38,11 +38,8 @@ export function LinkDone({ id, done, onDone }: LinkDoneProps) {
   const contact = findRumaContact(contacts, done.address);
   const cost = parseNetworkCost(done.networkCost);
   const { username } = useUsername();
-  const receipt = useMemo((): ReceiptData => {
-    const { txHash, units, name, paidAt, networkCost } = done;
-    return { linkId: id, txHash, units: units.toString(), from: receiptSender(username), to: name, paidAt, networkCost };
-  }, [id, done, username]);
-  // Under the sender's wallet: only that account finds it in its activity.
+  const receipt = useMemo(() => receiptFor(id, done, username), [id, done, username]);
+  // Already stored when it was confirmed; again here because the sender's name may load later.
   useEffect(() => saveReceipt(deviceStorage(), done.wallet, receipt), [done.wallet, receipt]);
 
   return (

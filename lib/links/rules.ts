@@ -27,11 +27,16 @@ export type PublicLink =
 /** Names that pose as Ruma or its support, or carry a URL, address or hidden character. */
 const FORBIDDEN_NAMES = [
   /(?<!\p{L})ruma(?!\p{L})/u,
+  // "rumapay" and "payruma", but not "Rumaldo", "Rumania" or "Karuma".
+  /(?<!\p{L})ruma(app|pay|pag|pix|banc|bank|wallet|cash|card|cart|tarjeta|money|dinero|dinheiro|cripto|crypto|coin|usdc|team|equip|admin|segur|secur|ofici|offici|ayuda|ajuda|help|verif|info|web)/u,
+  /(?<!\p{L})(app|pay|pagos?|banco|bank|wallet|team|equip[oe]|oficial|official|admin)ruma(?!\p{L})/u,
   /soporte|suporte|support/,
   /:\/\/|www\.|[\p{L}\p{N}-]\.\p{L}{2,}/u,
   /0x[0-9a-f]{4,}/,
   /\p{C}/u,
 ];
+/** Capitals that set "Ruma" apart inside a word: "RumaGo", "MiRuma". */
+const RUMA_IN_CAPITALS = /(?<!\p{L})[Rr]uma\p{Lu}|\p{Ll}Ruma(?!\p{Ll})/u;
 /** Invisible characters, except the variation selectors common emoji use. */
 const INVISIBLE = /(?![\uFE0E\uFE0F])\p{Default_Ignorable_Code_Point}/u;
 
@@ -40,8 +45,9 @@ export function linkName(raw: string): { ok: true; name: string } | { ok: false;
   const name = normalizeUsername(raw.normalize("NFC"))?.replace(/[\uD800-\uDBFF]$/, "").trim();
   if (!name) return { ok: false, reason: "empty" };
   // Without accents or case, so "Sopórte" reads as "soporte".
-  const folded = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
-  if (INVISIBLE.test(name) || FORBIDDEN_NAMES.some((pattern) => pattern.test(folded))) return { ok: false, reason: "not-allowed" };
+  const plain = name.normalize("NFKD").replace(/\p{M}/gu, "");
+  const folded = plain.toLowerCase();
+  if (INVISIBLE.test(name) || RUMA_IN_CAPITALS.test(plain) || FORBIDDEN_NAMES.some((pattern) => pattern.test(folded))) return { ok: false, reason: "not-allowed" };
   if (!folded) return { ok: false, reason: "empty" };
   return { ok: true, name };
 }

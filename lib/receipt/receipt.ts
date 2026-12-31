@@ -3,6 +3,7 @@ import { operatingCostsSummary, parseNetworkCost } from "../gas/operating-costs"
 import type { Translate } from "../i18n/i18n-context";
 import { LOCALES, type Language } from "../i18n/languages";
 import { formatTime } from "../datetime";
+import type { DoneSend } from "../links/link-session";
 import { formatLinkAmount, linkName } from "../links/rules";
 import { formatMoney } from "../money/format";
 
@@ -23,6 +24,11 @@ export interface ReceiptData {
 export function receiptSender(username: string | null): string | null {
   const checked = linkName(username ?? "");
   return checked.ok ? checked.name : null;
+}
+
+/** `username`: the sender's, as they chose it. */
+export function receiptFor(linkId: string, { txHash, units, name, paidAt, networkCost }: DoneSend, username: string | null): ReceiptData {
+  return { linkId, txHash, units: units.toString(), from: receiptSender(username), to: name, paidAt, networkCost };
 }
 
 /** In full, since the image is read any day: "31 dic 2026, 10:15". */

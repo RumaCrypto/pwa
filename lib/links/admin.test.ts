@@ -3,6 +3,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { HELP, runAdmin, type AdminRedis } from "./admin";
+import { DeadlineError } from "./deadline";
 import { LINKS_AUDIT_KEY, LINKS_DISABLED_KEY, linkAttemptsKey, linkBlockedKey, linkKey, linkVerifyKey, linksKey } from "./keys";
 
 const NOW = Date.UTC(2026, 11, 31, 12);
@@ -320,6 +321,19 @@ describe("recheck", () => {
     ]);
     expect(db.writes).toEqual([]);
   }, 10_000);
+
+  it("says why when a check runs out of time", async () => {
+    const { db, ids } = seed(["5", "6"]);
+    const fetcher = answering(new DOMException("aborted", "TimeoutError"), link("blocked"));
+    const { hGetAll } = db.redis;
+    db.redis.hGetAll = (key) => (key === linkKey(ids[1]) ? Promise.reject(new DeadlineError()) : hGetAll(key));
+    const progress: string[] = [];
+    await exec(db.redis, recheck, fetcher as typeof fetch, (line) => progress.push(line));
+    expect(progress).toEqual([
+      `1/2 ${ids[0]}  failed: the server didn't answer in 70 seconds`,
+      `2/2 ${ids[1]}  failed: Redis didn't answer in 4 seconds`,
+    ]);
+  });
 
   it("succeeds when nothing is left to check", async () => {
     const { db } = seed(["5", "6"]);

@@ -37,10 +37,38 @@ describe("keepPage", () => {
     expect(fetcher).toHaveBeenCalledWith("/activity");
   });
 
-  it("leaves a kept page alone", async () => {
-    match.mockResolvedValueOnce(new Response());
-    await keepPage("/activity");
+  const HOUR = 3_600_000;
+  const kept = (ago: number | null) =>
+    new Response(null, { headers: ago === null ? {} : { date: new Date(Date.now() - ago).toUTCString() } });
+
+  it("leaves a recent copy alone", async () => {
+    match.mockResolvedValueOnce(kept(5 * HOUR));
+    await keepPage("/recent");
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("renews a copy over 6 hours old", async () => {
+    match.mockResolvedValueOnce(kept(7 * HOUR));
+    await keepPage("/old");
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith("/old");
+  });
+
+  it("renews a copy from before this version of the app", async () => {
+    vi.stubEnv("NEXT_PUBLIC_BUILT_AT", String(Date.now() - HOUR));
+    match.mockResolvedValueOnce(kept(2 * HOUR));
+    await keepPage("/before");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    match.mockResolvedValueOnce(kept(HOUR / 2));
+    await keepPage("/after");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    vi.unstubAllEnvs();
+  });
+
+  it("asks once, not on every visit, when the copy's date never looks recent", async () => {
+    match.mockImplementation(async () => kept(null));
+    for (let i = 0; i < 3; i++) await keepPage("/undated");
+    match.mockReset();
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("never asks for a request link", async () => {

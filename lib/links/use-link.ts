@@ -10,7 +10,9 @@ import { useNow } from "@/hooks/use-now";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
 import { useUsdcBalance } from "@/hooks/use-usdc-balance";
 import { networkCostField } from "@/lib/gas/operating-costs";
-import { useSend } from "@/lib/send/send-context";
+import { receiptFor } from "@/lib/receipt/receipt";
+import { saveReceipt } from "@/lib/receipt/store";
+import { useUsername } from "@/lib/settings/use-username";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 import { baseClient } from "@/lib/viem";
 import { baseLinkChain } from "./chain";
@@ -37,7 +39,7 @@ const page: SessionDeps["page"] = {
 export function useLink(id: string, wallet: Address | null, signedIn: boolean | null) {
   const { getAccessToken } = usePrivy();
   const getWallet = useP2pWalletClient();
-  const { recordRumaTransfer } = useSend();
+  const { username } = useUsername();
   const { units: balance, refetch } = useUsdcBalance(wallet ?? undefined);
   const now = useNow(1_000);
 
@@ -60,9 +62,9 @@ export function useLink(id: string, wallet: Address | null, signedIn: boolean | 
     });
 
   // The session outlives each render, so it calls whatever the last one had.
-  const latest = useRef({ getAccessToken, recordRumaTransfer, send });
+  const latest = useRef({ getAccessToken, username, send });
   useEffect(() => {
-    latest.current = { getAccessToken, recordRumaTransfer, send };
+    latest.current = { getAccessToken, username, send };
   });
 
   const [{ api, chain, session }] = useState(() => {
@@ -78,8 +80,8 @@ export function useLink(id: string, wallet: Address | null, signedIn: boolean | 
       storage: deviceStorage(),
       page,
       send: (link) => latest.current.send(link),
-      record: ({ txHash, address, units, paidAt, networkCost }) =>
-        void latest.current.recordRumaTransfer({ txHash, address, units, paidAt: new Date(paidAt * 1_000), networkCost }),
+      // Under the sender's wallet: only that account finds it in its activity.
+      record: (done) => saveReceipt(deviceStorage(), done.wallet, receiptFor(id, done, latest.current.username)),
     });
     return { api, chain, session };
   });

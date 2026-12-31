@@ -4,16 +4,14 @@ import { feeCharge } from "@/lib/fees/ramp-fee";
 import type { GasCharge } from "@/lib/gas/pimlico/sender";
 import { networkCostField } from "@/lib/gas/operating-costs";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { getAddress, isAddress, type Address, type Hex, type WalletClient } from "viem";
+import { isAddress, type Address, type WalletClient } from "viem";
 
 import type { Contact } from "@/lib/contacts/contacts";
-import { findRumaContact, scannedContact, sdkCurrencyForCountry } from "@/lib/contacts/contacts";
-import { useContacts } from "@/lib/contacts/contacts-context";
-import { fromMinor } from "@/lib/money/money";
+import { sdkCurrencyForCountry } from "@/lib/contacts/contacts";
 import { getP2pOrders } from "./p2p-orders";
 import { placeSellOrder, sendUsdcTransfer } from "./order-execution";
 import type { Order, P2pOrder, RumaTransferOrder } from "./orders";
-import { buildQuote, type Quote } from "./quote";
+import type { Quote } from "./quote";
 
 const ORDERS_KEY = "ruma-orders";
 
@@ -32,14 +30,6 @@ export interface PlaceOrderParams {
   userAddress: Address;
 }
 
-export interface RumaTransferRecord {
-  txHash: Hex;
-  address: Address;
-  units: bigint;
-  paidAt: Date;
-  networkCost?: string;
-}
-
 interface SendContextType {
   /** The recipient chosen in step one, held across the three steps. */
   contactId: string | null;
@@ -51,8 +41,6 @@ interface SendContextType {
   setQuote: (quote: Quote | null) => void;
   /** Places the sell order on-chain, then persists it and returns it. */
   placeOrder: (params: PlaceOrderParams) => Promise<Order>;
-  /** Stores a transfer already confirmed on chain; the same transaction is stored once. */
-  recordRumaTransfer: (transfer: RumaTransferRecord) => RumaTransferOrder;
   getOrder: (id: string) => Order | undefined;
   /** Merges a patch into a stored order — used as the tracking screen polls real status. */
   updateOrder: (id: string, patch: OrderPatch) => Order | undefined;
@@ -161,7 +149,6 @@ export function SendProvider({ children }: { children: ReactNode }) {
   const [contactId, setContactId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
-  const { contacts } = useContacts();
 
   const placeOrder = useCallback(async ({ quote: placed, contact, walletClient, userAddress, gasCharges }: PlaceOrderParams) => {
     // Consistent by construction: `receive` was derived from `send` via the
@@ -227,33 +214,6 @@ export function SendProvider({ children }: { children: ReactNode }) {
     return order;
   }, []);
 
-  const recordRumaTransfer = useCallback(({ txHash, address, units, paidAt, networkCost }: RumaTransferRecord) => {
-    const orders = readOrders();
-    const stored = orders.find((order): order is RumaTransferOrder => order.kind === "ruma" && order.id === txHash);
-    if (stored) return stored;
-
-    const contact = findRumaContact(contacts, address) ?? scannedContact(getAddress(address));
-    const order: RumaTransferOrder = {
-      kind: "ruma",
-      id: txHash,
-      contactId: contact.id,
-      quote: buildQuote(fromMinor(units / TO_SDK_SCALE, "USD"), 1, "USD", paidAt, { fee: "none" }),
-      createdAt: paidAt,
-      placeTxHash: txHash,
-      networkCost,
-      phase: "completed",
-      actualUsdcAmount: units,
-      completedAt: paidAt,
-    };
-    try {
-      writeOrders([order, ...orders]);
-    } catch (error) {
-      // The money already moved: a full storage must not look like a failed send.
-      console.error("Could not store the transfer", error);
-    }
-    return order;
-  }, [contacts]);
-
   const getOrder = useCallback((id: string) => readOrders().find((order) => order.id === id), []);
 
   const updateOrder = useCallback((id: string, patch: OrderPatch) => {
@@ -273,8 +233,8 @@ export function SendProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ contactId, setContactId, draft, setDraft, quote, setQuote, placeOrder, recordRumaTransfer, getOrder, updateOrder, reset }),
-    [contactId, draft, quote, placeOrder, recordRumaTransfer, getOrder, updateOrder, reset]
+    () => ({ contactId, setContactId, draft, setDraft, quote, setQuote, placeOrder, getOrder, updateOrder, reset }),
+    [contactId, draft, quote, placeOrder, getOrder, updateOrder, reset]
   );
 
   return <SendContext.Provider value={value}>{children}</SendContext.Provider>;

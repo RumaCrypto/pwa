@@ -49,7 +49,7 @@ export interface SessionDeps extends Omit<CheckDeps, "api"> {
   api: Pick<LinkApi, "read" | "verify" | "list" | "cancel">;
   /** Throws only when nothing was sent. "short": the balance no longer covers it. */
   send(link: OpenLink): Promise<(SendResult & { networkCost?: string }) | { kind: "short" }>;
-  /** Stores the transfer in the person's activity; the same one is stored once. */
+  /** Stores the receipt, for the sender's activity. */
   record(done: DoneSend): void;
   page: { hidden(): boolean; onChange(run: () => void): () => void };
 }

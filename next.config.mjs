@@ -21,6 +21,8 @@ const withSerwist = withSerwistInit({
 /** @type {import("next").NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Tells which offline copies are from before a deploy: see lib/offline-pages.ts.
+  env: { NEXT_PUBLIC_BUILT_AT: String(Date.now()) },
   // A request link's URL is all it takes to open it: keep it out of referrers and search engines.
   headers: async () => [
     {
