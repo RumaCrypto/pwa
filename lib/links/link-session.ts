@@ -1,10 +1,11 @@
 import type { Address, Hex } from "viem";
 import { findInCauses } from "../gas/gas-error";
 import { NotEnoughUsdcForGas } from "../gas/pimlico/sender";
-import { checkLink, forget, unresolvedSend, type CheckDeps, type LinkCheck } from "./check-link";
+import { checkLink, forget, sentFromHere, unresolvedSend, usedBy, type CheckDeps, type LinkCheck } from "./check-link";
 import type { LinkApi } from "./client";
 import type { PublicLink } from "./rules";
-import { nextCheckDelay, type OpenLink, type Unresolved } from "./screen-state";
+import { saveSent } from "./pending-send";
+import { nextCheckDelay, type OpenLink, type Sent, type Unresolved } from "./screen-state";
 import { LinkSendError, type SendResult } from "./send-link";
 
 /** A transfer confirmed on Base. */
@@ -19,14 +20,15 @@ export interface DoneSend {
   networkCost?: string;
 }
 
-/** Why a send moved nothing. */
-export type SendNotice = { kind: "notSent" | "notStarted" } | { kind: "gas"; cause: NotEnoughUsdcForGas };
+/** Why a send moved nothing. "byOther": someone else had completed the link. */
+export type SendNotice = { kind: "notSent" | "notStarted" | "byOther" } | { kind: "gas"; cause: NotEnoughUsdcForGas };
 
 export interface LinkState {
   link: PublicLink | null;
   error: string | null;
   clockOffset: number;
   sending: Unresolved | null;
+  sent: Sent;
   /** The link being sent right now: its screen stays, locked. */
   active: OpenLink | null;
   done: DoneSend | null;
@@ -47,7 +49,7 @@ export interface SessionDeps extends Omit<CheckDeps, "api"> {
   page: { hidden(): boolean; onChange(run: () => void): () => void };
 }
 
-const INITIAL: LinkState = { link: null, error: null, clockOffset: 0, sending: null, active: null, done: null, notice: null, own: null };
+const INITIAL: LinkState = { link: null, error: null, clockOffset: 0, sending: null, sent: null, active: null, done: null, notice: null, own: null };
 
 const isPending = (link: PublicLink | null) => link !== null && "pending" in link && link.pending;
 
@@ -87,8 +89,13 @@ export function createLinkSession(deps: SessionDeps) {
   };
 
   /** Shows the end first: neither storing nor telling the server can hide it. */
-  const finish = (done: DoneSend) => {
-    set({ done, active: null, sending: null, notice: null });
+  const finish = (done: DoneSend, from: Address) => {
+    set({ done, active: null, sending: null, sent: done.paidAt, notice: null });
+    try {
+      if (storage) saveSent(storage, from, id, done.paidAt);
+    } catch {
+      // This tab still remembers it.
+    }
     try {
       deps.record(done);
     } catch (error) {
@@ -117,22 +124,36 @@ export function createLinkSession(deps: SessionDeps) {
 
     const sending = state.sending ?? unresolvedSend(id, wallet, storage);
     if (sending && !state.sending) set({ sending, active: null, notice: null });
+    set({ sent: sentFromHere(id, wallet, storage) });
 
-    const result: LinkCheck = await checkLink(id, wallet, { ...deps, storage }, { verify });
+    const result: LinkCheck = await checkLink(id, wallet, { ...deps, storage }, { verify, known: sending });
     if (isStale()) return;
 
     if (result.kind === "confirming") {
-      set({ sending: result.send ?? "running", active: null, notice: null });
+      set({ sending: result.send ?? sending ?? "running", active: null, notice: null });
     } else if (result.kind === "paid") {
       const { send, txHash, paidAt } = result;
-      finish({ txHash, paidAt, address: send.address, units: BigInt(send.units), name: send.name, networkCost: send.networkCost });
+      finish({ txHash, paidAt, address: send.address, units: BigInt(send.units), name: send.name, networkCost: send.networkCost }, send.wallet);
       void api.verify(id, txHash).catch(() => {});
       forget(send, storage);
       return;
     } else {
-      const reason: SendNotice | null = result.notSent ? { kind: "notSent" } : notice;
+      const sent = sentFromHere(id, wallet, storage);
+      // Nothing may say the money didn't move once this device moved it.
+      let reason: SendNotice | null = typeof sent === "number" ? null : result.notSent ? { kind: "notSent" } : notice;
       if (result.kind === "read") {
         const own = await isOwn(result.link);
+        if (reason && result.link.status === "completed") {
+          const from = wallet ?? (sending && sending !== "running" ? sending.wallet : null);
+          // This wallet may have completed it from another device.
+          const used = from && (await usedBy(from, id, deps.chain).catch(() => null));
+          if (isStale()) return;
+          if (used === null) {
+            set({ sending: sending ?? "running", active: null, notice: null });
+            return schedule();
+          }
+          reason = used ? null : { kind: "byOther" };
+        }
         if (isStale()) return;
         applyLink(result.link, own, reason);
       } else {
@@ -177,7 +198,7 @@ export function createLinkSession(deps: SessionDeps) {
 
     /** Locks at once, and unlocks only when nothing was sent and the link was read again. */
     async send(link: OpenLink): Promise<void> {
-      if (stopped || state.active || state.sending || state.done || state.error === "tampered") return;
+      if (stopped || state.active || state.sending || state.done || typeof state.sent === "number" || state.error === "tampered") return;
       clearTimeout(timer);
       turn++;
       checks = 0;
@@ -187,15 +208,15 @@ export function createLinkSession(deps: SessionDeps) {
         if (result.kind === "short") return void check({ fresh: true, notice: null });
         if (result.kind === "paid") {
           const { txHash, paidAt, networkCost } = result;
-          return finish({ txHash, paidAt, address: link.address, units: BigInt(link.units), name: link.name, networkCost });
+          return finish({ txHash, paidAt, address: link.address, units: BigInt(link.units), name: link.name, networkCost }, wallet!);
         }
         set({ active: null, sending: "running" });
         void check();
       } catch (error) {
-        const code = error instanceof LinkSendError ? error.code : null;
+        const { code, saved } = error instanceof LinkSendError ? error : { code: null, saved: null };
         if (code === "changed") return set({ active: null, link: null, error: "tampered" });
         if (code === "already-sending") {
-          set({ active: null, sending: "running" });
+          set({ active: null, sending: saved ?? "running" });
           return void check();
         }
         void check({ fresh: true, notice: noticeOf(error) });

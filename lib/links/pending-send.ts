@@ -59,12 +59,33 @@ export function clearPendingSend(storage: SendStorage, wallet: Address, id: stri
   storage.removeItem(pendingSendKey(wallet, id));
 }
 
-/** Any wallet's send for this link, for when nobody is signed in. */
-export function pendingSendOnDevice(storage: DeviceStorage, id: string): PendingSend | null {
+/** The first wallet on this device with something under `prefix` for this link. */
+function onDevice<T>(storage: DeviceStorage, prefix: string, id: string, read: (wallet: Address) => T | null): T | null {
   for (let i = 0; i < storage.length; i++) {
-    const [wallet, linkId] = storage.key(i)?.startsWith(PREFIX) ? storage.key(i)!.slice(PREFIX.length).split(":") : [];
-    const send = linkId === id && readPendingSend(storage, wallet as Address, id);
-    if (send) return send;
+    const [wallet, linkId] = storage.key(i)?.startsWith(prefix) ? storage.key(i)!.slice(prefix.length).split(":") : [];
+    const found = linkId === id ? read(wallet as Address) : null;
+    if (found !== null) return found;
   }
   return null;
+}
+
+/** Any wallet's send for this link, for when nobody is signed in. */
+export const pendingSendOnDevice = (storage: DeviceStorage, id: string): PendingSend | null =>
+  onDevice(storage, PREFIX, id, (wallet) => readPendingSend(storage, wallet, id));
+
+const SENT_PREFIX = "ruma:link-sent:";
+const sentKey = (wallet: Address, id: string) => `${SENT_PREFIX}${wallet.toLowerCase()}:${id}`;
+
+/** Remembers a confirmed transfer for this link, and when, in seconds. */
+export function saveSent(storage: SendStorage, wallet: Address, id: string, paidAt: number): void {
+  storage.setItem(sentKey(wallet, id), String(paidAt));
+}
+
+/** When this wallet, or any on this device without one, completed the link. Throws when storage is blocked. */
+export function readSent(storage: DeviceStorage, wallet: Address | null, id: string): number | null {
+  const read = (from: Address) => {
+    const raw = storage.getItem(sentKey(from, id));
+    return isDecimal(raw) ? Number(raw) : null;
+  };
+  return wallet ? read(wallet) : onDevice(storage, SENT_PREFIX, id, read);
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import type { Address } from "viem";
@@ -29,18 +29,40 @@ export function LinkPage({ id }: { id: string }) {
   return <LinkView key={`${signedIn}:${user?.id}:${wallet}`} id={id} wallet={wallet} signedIn={signedIn} />;
 }
 
-function LinkView({ id, wallet, signedIn }: { id: string; wallet: Address | null; signedIn: boolean | null }) {
-  const router = useRouter();
-  const noticeText = useNoticeText();
-  const transferOf = useTransfer();
-  const { state, screen, session, balance } = useLink(id, wallet, signedIn);
-  const { done, active, own } = state;
+/** Keeps screen readers with the screen: they hear what changed, and the focus follows. */
+function LinkView(props: { id: string; wallet: Address | null; signedIn: boolean | null }) {
+  const { t } = useI18n();
+  const link = useLink(props.id, props.wallet, props.signedIn);
+  const { state, screen } = link;
+  const content = useRef<HTMLDivElement>(null);
 
-  const shown = done ? "done" : active ? "sending" : screen.kind;
+  const shown = state.done ? "done" : state.active ? "sending" : screen.kind;
   useEffect(() => {
     // Braces: newer browsers return a promise here, which React would take for a cleanup.
     window.scrollTo(0, 0);
+    // While loading there is nothing to read, and while sending the button itself says so.
+    if (shown !== "loading" && shown !== "sending") content.current?.focus();
   }, [shown]);
+
+  return (
+    <>
+      {/* Here before its text, or it wouldn't be read out. */}
+      <p role="status" className="sr-only">
+        {shown === "confirming" && t("links.confirming")}
+      </p>
+      <div ref={content} tabIndex={-1} className="flex flex-1 flex-col outline-none">
+        <LinkContent id={props.id} link={link} />
+      </div>
+    </>
+  );
+}
+
+function LinkContent({ id, link }: { id: string; link: ReturnType<typeof useLink> }) {
+  const router = useRouter();
+  const noticeText = useNoticeText();
+  const transferOf = useTransfer();
+  const { state, screen, session, balance } = link;
+  const { done, active, own } = state;
 
   const goHome = () => router.replace("/home");
   const askAgain = () => router.replace("/receive");
@@ -83,7 +105,7 @@ function LinkView({ id, wallet, signedIn }: { id: string; wallet: Address | null
       id={id}
       screen={screen}
       own={own === true}
-      notice={open.notice?.text}
+      notice={open.notice}
       onHome={goHome}
       onAgain={askAgain}
       onRetry={session.retry}
@@ -105,8 +127,8 @@ function useNoticeText() {
   const { format } = useMoney();
   return (notice: SendNotice | null) => {
     if (!notice) return null;
-    if (notice.kind !== "gas") return { text: t(`links.${notice.kind}`), add: false };
+    if (notice.kind !== "gas") return { kind: notice.kind, text: t(`links.${notice.kind}`), add: false };
     // In dollars, like every amount on this screen.
-    return { text: gasErrorMessage(notice.cause, t, format, { kind: "usdc" }) ?? t("links.notStarted"), add: true };
+    return { kind: notice.kind, text: gasErrorMessage(notice.cause, t, format, { kind: "usdc" }) ?? t("links.notStarted"), add: true };
   };
 }

@@ -20,6 +20,8 @@ interface LinkConfirmingProps {
 /** We don't know yet, so there is no send button and no claim about the money. */
 export function LinkConfirming({ id, transfer, onHome }: LinkConfirmingProps) {
   const { t, language } = useI18n();
+  // The hero, when there is one, is already the heading.
+  const Message = transfer ? "p" : "h1";
   return (
     <Screen
       className="pb-4!"
@@ -35,13 +37,13 @@ export function LinkConfirming({ id, transfer, onHome }: LinkConfirmingProps) {
       {transfer && (
         <LinkHero shape="top" avatarName={transfer.name} label={t("links.sendingTo", { name: transfer.name })} amount={formatLinkAmount(transfer.units, language)} />
       )}
-      <div role="status" className="flex flex-1 flex-col items-center justify-center py-8 text-center">
+      <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
         <span className="flex h-20 w-20 items-center justify-center rounded-full bg-primary-light text-primary">
           <Loader2 size={34} className="motion-safe:animate-spin" aria-hidden />
         </span>
-        <p style={typography.heading3} className="mt-6 max-w-72 text-balance">
+        <Message style={typography.heading3} className="mt-6 max-w-72 text-balance">
           {t("links.confirming")}
-        </p>
+        </Message>
       </div>
     </Screen>
   );

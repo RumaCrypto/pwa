@@ -7,11 +7,15 @@ export type OpenLink = Extract<PublicLink, { status: "open" }>;
 /** "running" is a send this tab hasn't saved yet. */
 export type Unresolved = PendingSend | "running";
 
+/** When this device completed the link, in seconds. "unknown": its storage can't be read. */
+export type Sent = number | "unknown" | null;
+
 /** One member per kind, so a kind can be picked out of the union. */
 type Of<Kind extends string, Data = object> = Kind extends string ? { kind: Kind } & Data : never;
 
 export type LinkScreen =
-  | Of<"loading" | "unreachable" | "missing" | "disabled" | "blocked" | "tampered" | "confirming">
+  | Of<"loading" | "missing" | "disabled" | "blocked" | "tampered" | "confirming">
+  | Of<"unreachable", { sent: Sent }>
   | Of<"expired" | "cancelled", { name: string }>
   | Of<"completed", { name: string; units: bigint; completedAt: number }>
   | Of<"owner" | "guest" | "ready", { link: OpenLink }>
@@ -21,6 +25,7 @@ export interface LinkScreenInput {
   link: PublicLink | null;
   error: string | null;
   sending: Unresolved | null;
+  sent: Sent;
   /** Null while the session loads. */
   signedIn: boolean | null;
   wallet: Address | null;
@@ -43,24 +48,25 @@ const FINAL_ERRORS = new Map<string, "missing" | "disabled" | "blocked" | "tampe
 const GAS_ROOM = 100_000n;
 
 /** The one place that decides what `/p/[id]` shows. */
-export function linkScreen({ link, error, sending, signedIn, wallet, balance, clockOffset, now }: LinkScreenInput): LinkScreen {
+export function linkScreen({ link, error, sending, sent, signedIn, wallet, balance, clockOffset, now }: LinkScreenInput): LinkScreen {
   // Money may be moving: nothing else can be claimed.
   if (sending) return { kind: "confirming" };
   // Without a session we don't know yet whether a send is saved.
-  if (signedIn === null) return { kind: "loading" };
+  if (signedIn === null || (signedIn && !wallet)) return { kind: "loading" };
 
   const final = error === null ? undefined : FINAL_ERRORS.get(error);
   if (final) return { kind: final };
-  if (!link) return { kind: error === null ? "loading" : "unreachable" };
+  if (!link) return error === null ? { kind: "loading" } : { kind: "unreachable", sent };
 
   if (link.status === "blocked") return { kind: "blocked" };
   const { name } = link;
   if (link.status === "completed") return { kind: "completed", name, units: BigInt(link.units), completedAt: link.completedAt };
   if (link.status !== "open") return { kind: link.status, name };
+  // The server may not know yet; a second send would only fail.
+  if (typeof sent === "number") return { kind: "completed", name, units: BigInt(link.units), completedAt: sent * 1_000 };
   if (now + clockOffset >= link.expiresAt) return { kind: "expired", name };
 
-  if (!signedIn) return { kind: "guest", link };
-  if (!wallet) return { kind: "loading" };
+  if (!signedIn || !wallet) return { kind: "guest", link };
   if (wallet.toLowerCase() === link.address.toLowerCase()) return { kind: "owner", link };
   if (balance === null) return { kind: "loading" };
   const missing = BigInt(link.units) - balance;

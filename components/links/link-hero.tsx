@@ -25,19 +25,23 @@ interface LinkHeroProps {
 
 /** Who asks and how much, over the default balance card background. */
 export function LinkHero({ label, amount, avatarName, shape = "card", children }: LinkHeroProps) {
+  // At the top of a screen without a title, this is the title.
+  const Heading = shape === "top" ? "h1" : "div";
   return (
     <section
       className={clsx("text-white", shape === "card" ? "rounded-3xl px-5 py-5" : "-mx-6 -mt-6 rounded-b-3xl px-6 pb-8 pt-12")}
       style={{ background: `${CARD_BACKGROUNDS.bills.css}, var(--color-primary-dark)` }}
     >
       {avatarName && <Avatar name={avatarName} className="mb-4 bg-white! text-primary!" />}
-      <p style={typography.body3} className="wrap-anywhere text-white/80">
-        {label}
-      </p>
-      {/* One line height, so nothing moves while typing. */}
-      <p style={{ ...amountStyle(amount), lineHeight: "54px" }} className="mt-1 whitespace-nowrap">
-        {amount}
-      </p>
+      <Heading>
+        <span style={typography.body3} className="block wrap-anywhere text-white/80">
+          {label}
+        </span>{" "}
+        {/* One line height, so nothing moves while typing. */}
+        <span style={{ ...amountStyle(amount), lineHeight: "54px" }} className="mt-1 block whitespace-nowrap">
+          {amount}
+        </span>
+      </Heading>
       {children && <div className="mt-2">{children}</div>}
     </section>
   );

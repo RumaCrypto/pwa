@@ -12,15 +12,20 @@ import { errorKind, logLink, shortId } from "./log";
 import { clearPendingSend, pendingSendKey, readPendingSend, savePendingSend, type PendingSend, type SendStorage } from "./pending-send";
 import { checkHash, resolveAttempt, type AttemptResult } from "./verify";
 
-export type SendResult = { kind: "paid"; txHash: Hex; paidAt: number } | { kind: "unknown" };
+type Paid = { kind: "paid"; txHash: Hex; paidAt: number };
+export type SendResult = Paid | { kind: "unknown" };
 
 /** Every code means this send moved no money. "already-sending" says nothing about the earlier one. */
 export type LinkSendCode = "not-started" | "closed" | "changed" | "own-link" | "rejected" | "uncovered" | "already-sending";
 
 export class LinkSendError extends Error {
-  constructor(readonly code: LinkSendCode, options?: { cause?: unknown }) {
+  /** With "already-sending": the earlier send, when known. */
+  readonly saved: PendingSend | null;
+
+  constructor(readonly code: LinkSendCode, { saved = null, ...options }: { cause?: unknown; saved?: PendingSend | null } = {}) {
     super(code, options);
     this.name = "LinkSendError";
+    this.saved = saved;
   }
 }
 
@@ -46,14 +51,42 @@ const running = new Set<string>();
 
 export const isSending = (wallet: Address, id: string): boolean => running.has(pendingSendKey(wallet, id));
 
+/** The last send of this tab, whatever happens to its saved copy or to the screen that started it. */
+export interface TabSend {
+  /** Null until it is saved. */
+  send: PendingSend | null;
+  /** Null while it isn't known. "unsent": it moved nothing. */
+  result: Paid | "unsent" | null;
+}
+const tabSends = new Map<string, TabSend>();
+
+export const tabSend = (wallet: Address, id: string): TabSend | null => tabSends.get(pendingSendKey(wallet, id)) ?? null;
+
+/** Once its result is known. One still running stays. */
+export function forgetTabSend(wallet: Address, id: string): void {
+  if (!isSending(wallet, id)) tabSends.delete(pendingSendKey(wallet, id));
+}
+
 /** Sends the link's exact transfer. Throws only when this send moved nothing; any doubt is "unknown". */
 export async function sendLink(link: LinkFields & { id: string }, wallet: Address, deps: SendDeps): Promise<SendResult> {
   const key = pendingSendKey(wallet, link.id);
-  if (running.has(key)) throw new LinkSendError("already-sending");
+  const earlier = tabSends.get(key);
+  // Unresolved counts even if its saved copy is gone.
+  if (running.has(key) || (earlier?.send && !earlier.result)) throw new LinkSendError("already-sending", { saved: earlier?.send });
   running.add(key);
+  const known: TabSend = { send: null, result: null };
+  tabSends.set(key, known);
   try {
     const { pending, data } = await prepare(link, wallet, deps);
-    return await submit(pending, data, deps);
+    known.send = pending;
+    const result = await submit(pending, data, deps, (send) => (known.send = send));
+    if (result.kind === "paid") known.result = result;
+    return result;
+  } catch (error) {
+    // The earlier send isn't this one.
+    if (error instanceof LinkSendError && error.code === "already-sending") tabSends.delete(key);
+    else known.result = "unsent";
+    throw error;
   } finally {
     running.delete(key);
   }
@@ -62,7 +95,8 @@ export async function sendLink(link: LinkFields & { id: string }, wallet: Addres
 /** Everything before the wallet can send: any failure here moved nothing. */
 async function prepare({ id, address, units, name, salt }: LinkFields & { id: string }, wallet: Address, deps: SendDeps) {
   const stopIfSaved = () => {
-    if (readPendingSend(deps.storage, wallet, id)) throw new LinkSendError("already-sending");
+    const saved = readPendingSend(deps.storage, wallet, id);
+    if (saved) throw new LinkSendError("already-sending", { saved });
   };
   try {
     stopIfSaved();
@@ -106,7 +140,7 @@ function attemptCode(error: unknown): LinkSendCode {
 }
 
 /** From here the money may have left. */
-async function submit(pending: PendingSend, data: Hex, deps: SendDeps): Promise<SendResult> {
+async function submit(pending: PendingSend, data: Hex, deps: SendDeps, onHash: (send: PendingSend) => void): Promise<SendResult> {
   const { id, wallet } = pending;
   const clear = () => quietly(() => clearPendingSend(deps.storage, wallet, id));
   const unknown = (error?: unknown): SendResult => {
@@ -124,7 +158,9 @@ async function submit(pending: PendingSend, data: Hex, deps: SendDeps): Promise<
     throw new LinkSendError(code, { cause });
   }
   const networkCost = quietly(() => deps.networkCost());
-  quietly(() => savePendingSend(deps.storage, wallet, id, { ...pending, txHash, networkCost }));
+  const sent = { ...pending, txHash, networkCost };
+  onHash(sent);
+  quietly(() => savePendingSend(deps.storage, wallet, id, sent));
 
   try {
     await deps.waitReceipt(txHash);
@@ -173,7 +209,7 @@ function innermost(error: unknown): unknown {
 }
 
 /** Storage or a cost that fails after the wallet has the send changes nothing about it. */
-function quietly<T>(run: () => T): T | undefined {
+export function quietly<T>(run: () => T): T | undefined {
   try {
     return run();
   } catch {

@@ -19,7 +19,7 @@ import type { LinkChain } from "./chain";
 import { LinkApiError } from "./client";
 import { linkIdFor, linkNonce, type LinkFields } from "./fingerprint";
 import { readPendingSend, savePendingSend, type PendingSend } from "./pending-send";
-import { LinkSendError, sendLink, settlePendingSend, type SendDeps } from "./send-link";
+import { forgetTabSend, LinkSendError, sendLink, settlePendingSend, tabSend, type SendDeps } from "./send-link";
 
 /** Throwaway key, made for each run. */
 const account = privateKeyToAccount(generatePrivateKey());
@@ -86,7 +86,11 @@ const codeOf = async (run: Promise<unknown>) => (await failure(run)).code;
 const never = () => new Promise<never>(() => {});
 const rejection = () => Object.assign(new Error("The user rejected the request."), { code: 4001 });
 
-beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
+beforeEach(() => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  // Each test is another tab.
+  forgetTabSend(ANA, link.id);
+});
 afterEach(() => void vi.restoreAllMocks());
 
 describe("a send that works", () => {
@@ -392,6 +396,51 @@ describe("never twice", () => {
     deps.attempt.mockRejectedValueOnce(new LinkApiError("network"));
     expect(await codeOf(sendLink(link, ANA, deps))).toBe("not-started");
     expect(await sendLink(link, ANA, deps)).toMatchObject({ kind: "paid" });
+  });
+});
+
+describe("what the tab remembers, without storage", () => {
+  const unknown = { waitReceipt: async () => Promise.reject(new Error("timeout")) };
+
+  it("the paid result", async () => {
+    const { deps } = setup();
+    const result = await sendLink(link, ANA, deps);
+    expect(tabSend(ANA, link.id)).toMatchObject({ result, send: { txHash: HASH, networkCost: "free" } });
+  });
+
+  it("that it moved nothing, before or after the wallet", async () => {
+    const before = setup({ attempt: async () => Promise.reject(new LinkApiError("network")) });
+    await codeOf(sendLink(link, ANA, before.deps));
+    expect(tabSend(ANA, link.id)).toEqual({ send: null, result: "unsent" });
+    const after = setup({ submit: vi.fn(async () => Promise.reject(new SigningFailed(rejection()))) });
+    await codeOf(sendLink(link, ANA, after.deps));
+    expect(tabSend(ANA, link.id)).toMatchObject({ send: { id: link.id }, result: "unsent" });
+  });
+
+  it("a send without a result, and doesn't repeat it when its saved copy is gone", async () => {
+    const { deps, data, chain } = setup(unknown);
+    await sendLink(link, ANA, deps);
+    data.clear();
+    const error = await failure(sendLink(link, ANA, setup().deps));
+    expect(error).toMatchObject({ code: "already-sending", saved: { txHash: HASH } });
+    forgetTabSend(ANA, link.id);
+    expect(await sendLink(link, ANA, { ...setup().deps, chain })).toMatchObject({ kind: "paid" });
+  });
+
+  it("nothing about a send another tab saved, but hands it over", async () => {
+    const { deps } = setup();
+    const other: PendingSend = { id: link.id, wallet: ANA, address: MARIO, units: "20050000", name: "José", fromBlock: "990", validBefore: 2_600 };
+    savePendingSend(deps.storage, ANA, link.id, other);
+    expect((await failure(sendLink(link, ANA, deps))).saved).toEqual(other);
+    expect(tabSend(ANA, link.id)).toBeNull();
+  });
+
+  it("isn't forgotten while it runs", async () => {
+    const { deps } = setup();
+    const run = sendLink(link, ANA, deps);
+    forgetTabSend(ANA, link.id);
+    expect(tabSend(ANA, link.id)).not.toBeNull();
+    await run;
   });
 });
 

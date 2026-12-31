@@ -25,7 +25,7 @@ const sending: PendingSend = {
 };
 
 const screen = (input: Partial<LinkScreenInput> = {}) =>
-  linkScreen({ link: open, error: null, sending: null, signedIn: true, wallet: ANA, balance: 85_400_000n, clockOffset: 0, now: NOW, ...input });
+  linkScreen({ link: open, error: null, sending: null, sent: null, signedIn: true, wallet: ANA, balance: 85_400_000n, clockOffset: 0, now: NOW, ...input });
 
 describe("an open link", () => {
   it("is ready with a session and enough balance", () => expect(screen()).toEqual({ kind: "ready", link: open }));
@@ -53,6 +53,8 @@ describe("what isn't known yet is loading", () => {
   it("the session, even if the server failed: a send may be saved", () =>
     expect(screen({ signedIn: null, wallet: null, link: null, error: "network" }).kind).toBe("loading"));
   it("the wallet of a new account", () => expect(screen({ wallet: null, balance: null }).kind).toBe("loading"));
+  it.each(["network", "not-found", "tampered"])("the wallet, even if the server answered %s", (error) =>
+    expect(screen({ wallet: null, link: null, error }).kind).toBe("loading"));
   it("the link", () => expect(screen({ link: null }).kind).toBe("loading"));
 });
 
@@ -78,7 +80,7 @@ describe("errors", () => {
     ["unavailable", "unreachable"],
     ["rate-limited", "unreachable"],
     ["anything", "unreachable"],
-  ])("%s is %s", (error, kind) => expect(screen({ link: null, error })).toEqual({ kind }));
+  ])("%s is %s", (error, kind) => expect(screen({ link: null, error })).toMatchObject({ kind }));
 
   it.each(["tampered", "not-found", "disabled", "blocked"])("%s hides a link already read", (error) =>
     expect(screen({ error })).not.toHaveProperty("link"));
@@ -117,6 +119,20 @@ describe("a send without a result is always confirming", () => {
   ];
   it.each(cases)("with %s", (_, input) => expect(screen({ ...input, sending })).toEqual({ kind: "confirming" }));
   it("when it runs in this tab and isn't saved yet", () => expect(screen({ sending: "running" }).kind).toBe("confirming"));
+});
+
+describe("a link this device already sent to", () => {
+  const sent = NOW / 1_000 - 60;
+  it.each([["open", {}], ["past its expiry", { now: open.expiresAt + 1 }], ["without a session", { signedIn: false, wallet: null }], ["with no balance", { balance: 0n }]])(
+    "is completed, never offered: %s", (_, input) =>
+      expect(screen({ sent, ...input })).toEqual({ kind: "completed", name: "Mario", units: 20_000_000n, completedAt: sent * 1_000 }));
+  it("only claims the money didn't move when it is known", () => {
+    const down = { link: null, error: "network" };
+    expect(screen(down)).toEqual({ kind: "unreachable", sent: null });
+    expect(screen({ ...down, sent })).toEqual({ kind: "unreachable", sent });
+    expect(screen({ ...down, sent: "unknown" })).toEqual({ kind: "unreachable", sent: "unknown" });
+  });
+  it("is still offered when storage can't tell: USDC takes it once", () => expect(screen({ sent: "unknown" }).kind).toBe("ready"));
 });
 
 describe("nextCheckDelay", () => {

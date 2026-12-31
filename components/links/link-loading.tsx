@@ -22,21 +22,20 @@ export function LinkLoading({ slowMs = SLOW_MS }: { slowMs?: number }) {
   return (
     <Screen
       footer={
-        slow && (
-          <>
-            <p role="status" style={typography.body3} className="mb-3 text-center text-text-tertiary">
-              {t("links.slow")}
-            </p>
+        <>
+          {/* Here from the start, so screen readers hear its text arrive. */}
+          <div role="status" style={typography.body3} className="text-center text-text-tertiary">
+            {slow && <p className="mb-3">{t("links.slow")}</p>}
+          </div>
+          {slow && (
             <Button variant="secondary" onClick={() => window.location.reload()}>
               {t("links.own.retry")}
             </Button>
-          </>
-        )
+          )}
+        </>
       }
     >
-      <span role="status" className="sr-only">
-        {t("common.loading")}
-      </span>
+      <span className="sr-only">{t("common.loading")}</span>
       <div aria-hidden className="motion-safe:animate-pulse">
         <div className="-mx-6 -mt-6 rounded-b-3xl bg-primary-dark px-6 pb-8 pt-12">
           <div className="h-12 w-12 rounded-full bg-white/20" />

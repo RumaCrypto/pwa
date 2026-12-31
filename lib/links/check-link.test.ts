@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Address, Hex } from "viem";
 import type { LinkChain } from "./chain";
-import { checkLink, unresolvedSend, type CheckDeps } from "./check-link";
+import { checkLink, sentFromHere, unresolvedSend, type CheckDeps } from "./check-link";
 import { LinkApiError } from "./client";
-import { pendingSendKey, readPendingSend, savePendingSend, type PendingSend } from "./pending-send";
+import { pendingSendKey, readPendingSend, savePendingSend, saveSent, type PendingSend } from "./pending-send";
 import type { PublicLink } from "./rules";
 import { settlePendingSend } from "./send-link";
 
@@ -177,5 +177,65 @@ describe("with a saved send", () => {
     settle.mockRejectedValue(new Error("network"));
     storage.setItem(pendingSendKey(EVE, "other"), "{}");
     expect(await check(null, deps)).toEqual({ kind: "confirming", send });
+  });
+});
+
+describe("a send in progress that vanished without a result", () => {
+  const lost = (deps: CheckDeps) => checkLink(ID, ANA, deps, { verify: true, known: "running" });
+  const network = (used: boolean | Error) => ({
+    head: async () => ({ number: 50n, timestamp: 2_000 }),
+    authorizationUsed: vi.fn(async () => {
+      if (used instanceof Error) throw used;
+      return used;
+    }),
+  }) as unknown as LinkChain;
+
+  it("confirms while Base can't answer, whatever the server says", async () => {
+    const { deps } = setup();
+    expect(await lost({ ...deps, chain: network(new Error("offline")) })).toEqual({ kind: "confirming", send: null });
+    expect(deps.api.read).not.toHaveBeenCalled();
+  });
+
+  it("wasn't sent when Base says its authorization is unused", async () => {
+    const { deps } = setup();
+    expect(await lost({ ...deps, chain: network(false) })).toEqual({ kind: "read", link: link(), notSent: true });
+  });
+
+  it("is paid when it was used, with the link's own data", async () => {
+    const { deps } = setup();
+    settle.mockResolvedValue({ kind: "paid", txHash: HASH, paidAt: 2_002 });
+    expect(await lost({ ...deps, chain: network(true) })).toMatchObject({ kind: "paid", txHash: HASH, send: { wallet: ANA, address: MARIO, units: "20000000" } });
+  });
+
+  it("confirms when it was used and the link can't be read or isn't completed", async () => {
+    const { deps } = setup();
+    deps.api.read.mockRejectedValueOnce(new LinkApiError("network"));
+    expect((await lost({ ...deps, chain: network(true) })).kind).toBe("confirming");
+    deps.api.read.mockResolvedValue({ status: "cancelled", name: "Mario", units: "1", pending: false, serverNow: 5 });
+    expect((await lost({ ...deps, chain: network(true) })).kind).toBe("confirming");
+  });
+
+  it("shows it completed when it was used and the server knows", async () => {
+    const { deps } = setup();
+    deps.api.read.mockResolvedValue({ status: "completed", name: "Mario", units: "20000000", completedAt: 7, serverNow: 8 });
+    expect(await lost({ ...deps, chain: network(true) })).toMatchObject({ kind: "read", notSent: false, link: { status: "completed" } });
+  });
+});
+
+describe("sentFromHere", () => {
+  it("is when this wallet completed it; without a session, any wallet", () => {
+    const { storage } = setup();
+    expect(sentFromHere(ID, ANA, storage)).toBeNull();
+    saveSent(storage, ANA, ID, 2_002);
+    expect([ANA, null, EVE].map((wallet) => sentFromHere(ID, wallet, storage))).toEqual([2_002, 2_002, null]);
+    expect(sentFromHere("other", null, storage)).toBeNull();
+    // A finished send isn't a pending one.
+    expect(unresolvedSend(ID, null, storage)).toBeNull();
+  });
+
+  it("is unknown when storage can't be read", () => {
+    const blocked = { ...memory(), getItem: () => { throw new Error("blocked"); } };
+    expect(sentFromHere(ID, ANA, blocked)).toBe("unknown");
+    expect(sentFromHere(ID, ANA, null)).toBe("unknown");
   });
 });

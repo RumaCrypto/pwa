@@ -280,8 +280,9 @@ function RumaTransferScreen({ order, name, contactName, country, address, scanne
           value={address ? `${t("contacts.payout.ruma")} ·· ${truncateAddress(address)}` : "—"}
         />
         {country && <DetailRow label={t("contacts.add.country")} value={country} />}
+        {/* What it cost is only known, and shown, at the end. */}
         {order.networkCost ? (
-          <NetworkCostRow cost={parseNetworkCost(order.networkCost)} inDollars />
+          completed && <NetworkCostRow cost={parseNetworkCost(order.networkCost)} inDollars />
         ) : (
           <DetailRow
             label={t("sendFlow.track.networkFee")}
