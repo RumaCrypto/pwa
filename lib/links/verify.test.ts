@@ -56,7 +56,7 @@ function fakeChain({ head = 1100n, usedAt, noEvent = false, logs = [], status = 
     head: vi.fn(async () => ({ number: head, timestamp: timeOf(head) })),
     authorizationUsed: vi.fn(async (_wallet: Address, _nonce: Hex, atBlock: bigint) => usedAt !== undefined && atBlock >= usedAt),
     usedLogs: vi.fn(async (_wallet: Address, _nonce: Hex, block: bigint) => (block === usedAt && !noEvent ? [{ txHash: HASH }] : [])),
-    receipt: vi.fn(async () => (noReceipt ? null : { status, blockNumber: usedAt ?? 1010n, logs })),
+    receipt: vi.fn(async (hash: Hex) => (noReceipt || hash !== HASH ? null : { status, blockNumber: usedAt ?? 1010n, logs })),
     timestampOf: vi.fn(async (block: bigint) => timeOf(block)),
   } satisfies LinkChain;
 }
@@ -161,15 +161,40 @@ describe("resolveAttempt", () => {
   it.each<[string, Scene]>([
     ["used for something else", { usedAt: 1010n, logs: WRONG }],
     ["cancelled", { usedAt: 1010n, logs: [canceled(ANA)] }],
-    ["used before the attempt", { usedAt: 990n }],
+    ["used for something else before the attempt", { usedAt: 990n, logs: WRONG }],
+    ["cancelled before the attempt", { usedAt: 990n, logs: [canceled(ANA)] }],
   ])("keeps a nonce %s pending until it expires", async (_name, scene) => {
     expect(await resolve(fakeChain({ ...scene, head: 1300n }))).toEqual({ kind: "pending" });
     expect(await resolve(fakeChain({ ...scene, head: 1301n }))).toEqual({ kind: "dead" });
   });
 
-  it("throws when the block that used it shows no event", async () => {
-    await expect(resolve(fakeChain({ usedAt: 1010n, noEvent: true, head: 1200n }))).rejects.toThrow();
-    await expect(resolve(fakeChain({ usedAt: 1010n, noEvent: true, head: 90_000n }))).rejects.toThrow();
+  it.each([1n, 990n, 999n])("finds a payment made before the attempt, at block %s", async (usedAt) => {
+    const scene = { usedAt, logs: [used(ANA), transfer(ANA)] };
+    const paid = { kind: "paid", txHash: HASH, paidAt: timeOf(usedAt) };
+    expect(await resolve(fakeChain({ ...scene, head: 1200n }))).toEqual(paid);
+    expect(await resolve(fakeChain({ ...scene, head: 90_000n }))).toEqual(paid);
+  });
+
+  it.each([990n, 1000n, 1010n])("throws when the block that used it (%s) shows no event", async (usedAt) => {
+    await expect(resolve(fakeChain({ usedAt, noEvent: true, head: 1200n }))).rejects.toThrow("event is missing");
+    await expect(resolve(fakeChain({ usedAt, noEvent: true, head: 90_000n }))).rejects.toThrow("event is missing");
+  });
+
+  it("looks back 10 days, and throws if it was already used by then", async () => {
+    const late = { ...ATTEMPT, fromBlock: 5_000_000n };
+    const scene = (usedAt: bigint) => fakeChain({ usedAt, head: 5_000_100n, logs: [used(ANA), transfer(ANA)] });
+    expect(await resolveAttempt(scene(680_001n), LINK, late)).toMatchObject({ kind: "paid" });
+    for (const usedAt of [680_000n, 600_000n]) {
+      const chain = scene(usedAt);
+      await expect(resolveAttempt(chain, LINK, late)).rejects.toThrow("too long ago");
+      expect(chain.authorizationUsed).toHaveBeenLastCalledWith(ANA, NONCE, 680_000n);
+    }
+  });
+
+  it("never looks before block 0", async () => {
+    const chain = fakeChain({ usedAt: 0n, noEvent: true });
+    await expect(resolve(chain)).rejects.toThrow("too long ago");
+    expect(chain.authorizationUsed).toHaveBeenLastCalledWith(ANA, NONCE, 0n);
   });
 
   it("is never dead while a found transaction has no receipt", async () => {

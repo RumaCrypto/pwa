@@ -1,12 +1,15 @@
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex, type Log } from "viem";
 import { USDC_ADDRESS_BASE } from "../usdc";
-import { USDC_AUTHORIZATION_ABI, type LinkChain } from "./chain";
+import { AUTHORIZATION_USED, type LinkChain } from "./chain";
 import { linkNonce } from "./fingerprint";
 import type { LinkAttempt } from "./store";
 
 export type Expected = { id: string; address: Address; units: bigint };
 type Paid = { kind: "paid"; txHash: Hex; paidAt: number };
 export type AttemptResult = Paid | { kind: "pending" } | { kind: "dead" };
+
+/** 10 days at 5 blocks per second; a link lives 7. */
+const LOOK_BACK_BLOCKS = 4_320_000n;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -23,7 +26,7 @@ function isUsdcLog(log: Log | undefined, topics: readonly unknown[], data: Hex):
 /** USDC logs the Transfer right after its AuthorizationUsed, so one transfer can't count for two links. */
 function paidBy(wallet: Address, link: Expected, logs: Log[]): boolean {
   const authorization = encodeEventTopics({
-    abi: USDC_AUTHORIZATION_ABI,
+    abi: [AUTHORIZATION_USED],
     eventName: "AuthorizationUsed",
     args: { authorizer: wallet, nonce: linkNonce(link.id) },
   });
@@ -55,7 +58,7 @@ async function firstUsedBlock(chain: LinkChain, wallet: Address, nonce: Hex, fro
   return to;
 }
 
-/** "dead" means it can never complete the link. A network failure throws: we don't know. */
+/** "dead" means it can never complete the link: unused and expired, or its use was seen and doesn't match. A network failure throws: we don't know. */
 export async function resolveAttempt(
   chain: LinkChain,
   link: Expected,
@@ -68,9 +71,14 @@ export async function resolveAttempt(
   if (fromBlock > head.number) return { kind: "pending" };
 
   const block = await firstUsedBlock(chain, wallet, nonce, fromBlock, head.number);
-  const logs = await chain.usedLogs(wallet, nonce, block);
-  // With no event in fromBlock itself, it was used before this attempt.
-  if (logs.length === 0 && block !== fromBlock) throw new Error("The authorization was used, but its event is missing");
+  let logs = await chain.usedLogs(wallet, nonce, block);
+  if (logs.length === 0 && block === fromBlock) {
+    // Used before this attempt: an earlier one may have paid.
+    const floor = fromBlock > LOOK_BACK_BLOCKS ? fromBlock - LOOK_BACK_BLOCKS : 0n;
+    if (await chain.authorizationUsed(wallet, nonce, floor)) throw new Error("The authorization was used too long ago to find its event");
+    logs = await chain.usedLogs(wallet, nonce, await firstUsedBlock(chain, wallet, nonce, floor, fromBlock));
+  }
+  if (logs.length === 0) throw new Error("The authorization was used, but its event is missing");
 
   for (const { txHash } of logs) {
     const result = await checkHash(chain, link, [wallet], txHash);

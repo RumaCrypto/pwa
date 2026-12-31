@@ -1,12 +1,10 @@
-import { TransactionReceiptNotFoundError, isAddressEqual, parseAbi, type Address, type Hex, type Log } from "viem";
+import { TransactionReceiptNotFoundError, isAddressEqual, parseAbiItem, type Address, type Hex, type Log } from "viem";
 import { USDC_ADDRESS_BASE } from "../usdc";
 import type { baseClient } from "../viem";
 
-export const USDC_AUTHORIZATION_ABI = parseAbi([
-  "function authorizationState(address authorizer, bytes32 nonce) view returns (bool)",
-  "event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce)",
-  "event AuthorizationCanceled(address indexed authorizer, bytes32 indexed nonce)",
-]);
+const AUTHORIZATION_STATE = parseAbiItem("function authorizationState(address authorizer, bytes32 nonce) view returns (bool)");
+export const AUTHORIZATION_USED = parseAbiItem("event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce)");
+const AUTHORIZATION_CANCELED = parseAbiItem("event AuthorizationCanceled(address indexed authorizer, bytes32 indexed nonce)");
 
 /** What a link needs to read from Base. Times are in seconds; a network failure always throws. */
 export interface LinkChain {
@@ -29,7 +27,7 @@ export function baseLinkChain(client: Pick<typeof baseClient, "getBlock" | "read
     authorizationUsed: (wallet, nonce, atBlock) =>
       client.readContract({
         address: USDC_ADDRESS_BASE,
-        abi: USDC_AUTHORIZATION_ABI,
+        abi: [AUTHORIZATION_STATE],
         functionName: "authorizationState",
         args: [wallet, nonce],
         blockNumber: atBlock,
@@ -37,7 +35,7 @@ export function baseLinkChain(client: Pick<typeof baseClient, "getBlock" | "read
     async usedLogs(wallet, nonce, block) {
       const logs = await client.getLogs({
         address: USDC_ADDRESS_BASE,
-        events: [USDC_AUTHORIZATION_ABI[1], USDC_AUTHORIZATION_ABI[2]],
+        events: [AUTHORIZATION_USED, AUTHORIZATION_CANCELED],
         fromBlock: block,
         toBlock: block,
         strict: true,
