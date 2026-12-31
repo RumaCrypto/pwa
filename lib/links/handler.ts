@@ -1,5 +1,5 @@
 import { getAddress, isAddress, isAddressEqual, type Address, type Hex } from "viem";
-import { isLanguage } from "../i18n/languages";
+import { isLanguage, type Language } from "../i18n/languages";
 import type { LinkChain } from "./chain";
 import { within } from "./deadline";
 import { isLinkId, matchesLinkId } from "./fingerprint";
@@ -141,6 +141,26 @@ export function readLink(id: string, deps: LinkDeps): Promise<HandlerResult> {
     await requireOn(deps);
     return ok({ link: shown(await load(id, deps)) });
   });
+}
+
+export interface LinkPreviewData {
+  link: PublicLink;
+  /** The one it was made in. */
+  language: Language;
+}
+
+/** For the chat preview: only reads the store. Null for anything that can't be shown. */
+export async function previewLink(id: string, deps: LinkDeps): Promise<LinkPreviewData | null> {
+  try {
+    await requireOn(deps);
+    const snapshot = await load(id, deps);
+    const { language } = snapshot.record;
+    // The id doesn't cover it.
+    return isLanguage(language) ? { link: shown(snapshot), language } : null;
+  } catch (error) {
+    if (!(error instanceof Refusal)) deps.log("failed", { link: shortId(id), error: errorKind(error) });
+    return null;
+  }
 }
 
 export function registerAttempt(id: string, body: unknown, userId: string, deps: LinkDeps): Promise<HandlerResult> {

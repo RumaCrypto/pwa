@@ -1243,6 +1243,7 @@
   "links.error.notYourWallet": "Não conseguimos confirmar que esta conta é sua. Entre de novo",
   "links.tampered": "Os dados deste link não coincidem com os compartilhados. Não envie dinheiro",
   "links.asks": "{name} te pede",
+  "links.previewHint": "Abra para ver os detalhes",
   "links.know": "Você conhece {name}?",
   "links.identity": "{name} escolheu este nome. Confirme com essa pessoa que o link é dela.",
   "links.inContacts": "Está nos seus contatos",

@@ -6,9 +6,10 @@ import { guardRequest } from "../intents/guard";
 import { userOwnsEmbeddedWallet, verifyPrivyToken } from "../intents/privy-server";
 import { baseLinkChain } from "./chain";
 import { within } from "./deadline";
-import { failure, type HandlerResult, type LinkDeps } from "./handler";
+import { isLinkId } from "./fingerprint";
+import { failure, previewLink, type HandlerResult, type LinkDeps, type LinkPreviewData } from "./handler";
 import { createLinkLimiters, linksDisabled, readLinkLimits, type LinkLimiters } from "./limits";
-import { errorKind, logLink } from "./log";
+import { errorKind, logLink, shortId } from "./log";
 import { getLinkStore, type LinkStore } from "./store";
 
 const limits = readLinkLimits();
@@ -91,6 +92,21 @@ export async function linkUserRoute(
   }
   const userId = caller.userId!;
   return respondWith((deps) => run(deps, userId), allow && ((limiters) => allow(limiters, userId)));
+}
+
+/** What the chat preview may say. Never throws, and all its steps share one wait. */
+export async function readPreview(id: string): Promise<LinkPreviewData | null> {
+  if (!FLAGS.requestLinks || !isLinkId(id)) return null;
+  const read = async () => {
+    const deps = await linkDeps();
+    return deps && previewLink(id, deps);
+  };
+  try {
+    return await within(REDIS_MS, read());
+  } catch (error) {
+    logLink("failed", { link: shortId(id), error: errorKind(error) });
+    return null;
+  }
 }
 
 /** The body as JSON; null when it isn't. */

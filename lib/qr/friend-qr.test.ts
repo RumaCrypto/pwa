@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { fromNumber } from "@/lib/money/money";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
-import { encodeFriendQr, parseFriendQr } from "./friend-qr";
+import { linkUrl } from "@/lib/links/client";
+import { encodeFriendQr, parseFriendQr, parseLinkQr } from "./friend-qr";
 
 const TO = "0x8F3A00000000000000000000000000000000c21D";
 const uri = (query: string) => `ethereum:${USDC_ADDRESS_BASE}@8453/transfer?${query}`;
@@ -46,5 +47,53 @@ describe("parseFriendQr", () => {
     ["junk", "hello"],
   ])("refuses %s", (_, raw) => {
     expect(parseFriendQr(raw)).toEqual({ ok: false });
+  });
+});
+
+describe("parseLinkQr", () => {
+  const ORIGIN = "https://app.ruma.example";
+  const ID = "PAiAdp5ECEXNukSdbWqhue";
+  const URL = linkUrl(ORIGIN, ID);
+
+  it.each([
+    ["the link", URL],
+    ["spaces around", ` ${URL}\n`],
+    ["a trailing slash", `${URL}/`],
+    ["what other apps add", `${URL}?utm_source=chat#top`],
+  ])("reads %s", (_, raw) => {
+    expect(parseLinkQr(raw, ORIGIN)).toBe(ID);
+  });
+
+  it("keeps the port", () => {
+    expect(parseLinkQr(linkUrl("http://localhost:3000", ID), "http://localhost:3000")).toBe(ID);
+    expect(parseLinkQr(linkUrl("http://localhost:3001", ID), "http://localhost:3000")).toBeNull();
+  });
+
+  it.each([
+    ["a domain that starts alike", `https://app.ruma.example.evil.co/p/${ID}`],
+    ["a domain that ends alike", `https://evil-app.ruma.example/p/${ID}`],
+    ["ours as the user of another", `https://app.ruma.example@evil.co/p/${ID}`],
+    ["ours as a parameter", `https://evil.co/?to=${URL}`],
+    ["another scheme", URL.replace("https", "http")],
+    ["a blob", `blob:${URL}`],
+    ["a script", `javascript:location="${URL}"`],
+    ["more path", `${URL}/x`],
+    ["another page", `${ORIGIN}/send/${ID}`],
+    ["a path before", `${ORIGIN}/x/p/${ID}`],
+    ["no id", `${ORIGIN}/p/`],
+    ["a short id", URL.slice(0, -1)],
+    ["a letter ids don't use", `${URL.slice(0, -1)}0`],
+    ["an encoded id", URL.replace("PA", "%50A")],
+    ["only the path", `/p/${ID}`],
+    ["only the id", ID],
+    ["a friend's code", encodeFriendQr(TO)],
+    ["an address", TO],
+    ["nothing", ""],
+  ])("refuses %s", (_, raw) => {
+    expect(parseLinkQr(raw, ORIGIN)).toBeNull();
+  });
+
+  it("is not a friend's code", () => {
+    expect(parseFriendQr(URL)).toEqual({ ok: false });
   });
 });

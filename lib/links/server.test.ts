@@ -26,8 +26,9 @@ async function server({ flag = true, env = {} as Record<string, string> } = {}) 
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_FEATURE_REQUEST_LINKS", flag ? "true" : "");
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
-  const { linkRoute, linkUserRoute } = await import("./server");
+  const { linkRoute, linkUserRoute, readPreview } = await import("./server");
   return {
+    preview: readPreview,
     read: () => linkRoute((deps) => readLink(ID, deps), (limiters) => limiters.read(ID, "1.1.1.1")),
     verify: () => linkRoute((deps) => verifyLink(ID, null, deps)),
     list: (token?: string) => linkUserRoute(request(token), (deps, userId) => listLinks(userId, deps)),
@@ -89,6 +90,47 @@ describe("link routes", () => {
   it("are unavailable in production without Redis", async () => {
     const s = await server({ env: { VERCEL_ENV: "production" } });
     for (const answer of [s.read(), s.verify(), s.list("good")]) await expectAnswer(answer, 503, { error: "unavailable" });
+  });
+
+  it("give a preview only of a link that exists, with the flag on", async () => {
+    const s = await server();
+    const fields = { address: getAddress(`0x${"c3".repeat(20)}`), units: 20_000_000n, name: "Mario", salt: newSalt() };
+    const id = linkIdFor(fields);
+    await s.create({ ...fields, id, units: "20000000", language: "pt" });
+    expect(await s.preview(id)).toMatchObject({ language: "pt", link: { status: "open", name: "Mario" } });
+    expect(await s.preview(ID)).toBeNull();
+    expect(await (await server({ flag: false })).preview(id)).toBeNull();
+  });
+
+  it("have no preview in production without Redis", async () => {
+    expect(await (await server({ env: { VERCEL_ENV: "production" } })).preview(ID)).toBeNull();
+  });
+
+  it("don't ask Redis to preview what isn't an id", async () => {
+    redis.url = "redis://unused";
+    redis.get = vi.fn(never);
+    expect(await (await server()).preview("x".repeat(500))).toBeNull();
+    expect(redis.get).not.toHaveBeenCalled();
+  });
+
+  it("have no preview when Redis refuses the connection", async () => {
+    redis.url = "redis://unused";
+    redis.get = () => Promise.reject(new Error("ECONNREFUSED"));
+    expect(await (await server()).preview(ID)).toBeNull();
+  });
+
+  it("wait for a preview 4 seconds in total, even if each step is slow", async () => {
+    redis.url = "redis://unused";
+    const slow = <T,>(value: T) => () => new Promise<T>((resolve) => setTimeout(() => resolve(value), 3_000));
+    redis.get = slow({ eval: never, exists: slow(0) });
+    const s = await server();
+    vi.useFakeTimers();
+    let answer: unknown;
+    void s.preview(ID).then((preview) => (answer = preview));
+    await vi.advanceTimersByTimeAsync(3_900);
+    expect(answer).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(answer).toBeNull();
   });
 
   describe.each<[string, () => Promise<unknown>]>([

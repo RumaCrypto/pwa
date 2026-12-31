@@ -4,7 +4,7 @@ import { USDC_ADDRESS_BASE } from "../usdc";
 import { AUTHORIZATION_USED, type LinkChain } from "./chain";
 import { DeadlineError } from "./deadline";
 import { linkIdFor, linkNonce, newSalt } from "./fingerprint";
-import { cancelLink, createLink, listLinks, readLink, registerAttempt, verifyLink, type LinkDeps } from "./handler";
+import { cancelLink, createLink, listLinks, previewLink, readLink, registerAttempt, verifyLink, type LinkDeps } from "./handler";
 import { DAY_MS, LINK_TTL_MS } from "./keys";
 import { logLink } from "./log";
 import type { LinkSnapshot } from "./store";
@@ -254,6 +254,49 @@ describe("readLink and listLinks", () => {
 
   it("lists nothing for someone without links", async () => {
     expect(await listLinks(PAYER, setup().deps)).toEqual({ status: 200, body: { links: [] } });
+  });
+});
+
+describe("previewLink", () => {
+  it("gives what anyone may see and the language it was made in, without Base or changes", async () => {
+    const s = setup();
+    const id = await created(s);
+    await attempt(s, id);
+    const calls = s.chain.calls();
+    const before = await s.store.get(id);
+    expect(await previewLink(id, s.deps)).toMatchObject({ language: "es", link: { status: "open", name: "Mario", units: "20000000" } });
+    expect(s.chain.calls()).toBe(calls);
+    expect(s.deps.allowVerify).not.toHaveBeenCalled();
+    expect(await s.store.get(id)).toEqual(before);
+  });
+
+  it("gives nothing for an unknown, altered or unreadable link", async () => {
+    const s = setup();
+    const id = await created(s);
+    for (const missing of ["abc", draft().id]) expect(await previewLink(missing, s.deps)).toBeNull();
+    alter(s, { units: 30_000_000n });
+    expect(await previewLink(id, s.deps)).toBeNull();
+    expect(console.error).toHaveBeenCalledTimes(1);
+    // The id doesn't cover the language.
+    alter(s, { units: 20_000_000n, language: "xx" as "es" });
+    expect(await previewLink(id, s.deps)).toBeNull();
+    s.store.get = async () => ({ unreadable: true }) as LinkSnapshot;
+    expect(await previewLink(id, s.deps)).toBeNull();
+  });
+
+  it("gives nothing while links are off, or when the store fails", async () => {
+    const s = setup();
+    const id = await created(s);
+    expect(await previewLink(id, { ...s.deps, envDisabled: true })).toBeNull();
+    s.store.setDisabled(true);
+    expect(await previewLink(id, s.deps)).toBeNull();
+    s.store.setDisabled(false);
+    s.store.get = async () => {
+      throw new Error(`redis://secret ${id}`);
+    };
+    expect(await previewLink(id, s.deps)).toBeNull();
+    expect(logged()).not.toContain(id);
+    expect(logged()).not.toContain("secret");
   });
 });
 

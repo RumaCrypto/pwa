@@ -1,5 +1,6 @@
 import { getAddress, isAddress } from "viem";
 import { fromMinor, type Money } from "@/lib/money/money";
+import { isLinkId } from "@/lib/links/fingerprint";
 import { USDC_ADDRESS_BASE } from "@/lib/usdc";
 
 const BASE_CHAIN_ID = 8453;
@@ -47,4 +48,15 @@ function parseUnits(value: string): bigint | null {
   const match = /^(\d+)(?:e(\d+))?$/i.exec(value);
   if (!match) return null;
   return BigInt(match[1]) * 10n ** BigInt(match[2] ?? 0);
+}
+
+/** The id in a request link of this app. The rest of the URL is dropped: apps add their own query or slash. */
+export function parseLinkQr(raw: string, origin: string): string | null {
+  try {
+    const url = new URL(raw.trim());
+    const id = url.origin === origin && /^\/p\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+    return isLinkId(id) ? id : null;
+  } catch {
+    return null;
+  }
 }
