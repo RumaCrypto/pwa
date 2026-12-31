@@ -6,6 +6,7 @@ import { PriceBadge } from "@/components/price/price-badge";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
+import { FLAGS } from "@/lib/flags";
 import { ADD_METHODS, enabledMethods, isAdvanced } from "@/lib/cashflow/methods";
 
 export default function AddMoneyScreen() {
@@ -33,6 +34,7 @@ export default function AddMoneyScreen() {
             href={`/add-money/${option}`}
           />
         ))}
+        {FLAGS.requestLinks && <OptionCard title={t("links.entry")} description={t("links.entryHint")} href="/receive" />}
         <OptionCard title={t("receive.entry")} description={t("receive.entryHint")} href="/qr" />
       </div>
     </Screen>

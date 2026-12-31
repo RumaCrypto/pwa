@@ -1,0 +1,44 @@
+import type { ReactNode } from "react";
+import clsx from "clsx";
+import { Avatar } from "@/components/ui/avatar";
+import { typography } from "@/constants/typography";
+import { CARD_BACKGROUNDS } from "@/lib/settings/card-backgrounds";
+
+/** Long amounts shrink instead of wrapping. */
+function amountStyle(amount: string) {
+  if (amount.length > 12) return typography.heading1;
+  return amount.length > 8 ? typography.display3 : typography.display2;
+}
+
+interface LinkHeroProps {
+  /** Above the amount, such as "Mario te pide". */
+  label: ReactNode;
+  /** Already formatted, "$" included. */
+  amount: string;
+  /** Shows this name's initials above the label. */
+  avatarName?: string;
+  /** "top" fills the head of a `Screen` without a title, edge to edge. */
+  shape?: "card" | "top";
+  /** A line under the amount. */
+  children?: ReactNode;
+}
+
+/** Who asks and how much, over the default balance card background. */
+export function LinkHero({ label, amount, avatarName, shape = "card", children }: LinkHeroProps) {
+  return (
+    <section
+      className={clsx("text-white", shape === "card" ? "rounded-3xl px-5 py-5" : "-mx-6 -mt-6 rounded-b-3xl px-6 pb-8 pt-12")}
+      style={{ background: `${CARD_BACKGROUNDS.bills.css}, var(--color-primary-dark)` }}
+    >
+      {avatarName && <Avatar name={avatarName} className="mb-4 bg-white! text-primary!" />}
+      <p style={typography.body3} className="wrap-anywhere text-white/80">
+        {label}
+      </p>
+      {/* One line height, so nothing moves while typing. */}
+      <p style={{ ...amountStyle(amount), lineHeight: "54px" }} className="mt-1 whitespace-nowrap">
+        {amount}
+      </p>
+      {children && <div className="mt-2">{children}</div>}
+    </section>
+  );
+}

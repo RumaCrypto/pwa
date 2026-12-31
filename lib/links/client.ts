@@ -1,0 +1,113 @@
+import { getAddress, type Address, type Hex } from "viem";
+import type { GetToken } from "../fees/buy-fee-client";
+import type { Language } from "../i18n/languages";
+import { linkIdFor, matchesLinkId, newSalt, type LinkFields } from "./fingerprint";
+import type { LinkErrorCode, OwnLink } from "./handler";
+import { linkName, type PublicLink } from "./rules";
+
+/** The server's codes, plus the ones only the phone can tell. */
+export type LinkClientCode = LinkErrorCode | "network" | "signed-out";
+
+export class LinkApiError extends Error {
+  constructor(readonly code: LinkClientCode | (string & {})) {
+    super(code);
+    this.name = "LinkApiError";
+  }
+}
+
+export interface LinkDraft {
+  id: string;
+  fields: LinkFields;
+}
+
+/** The phone computes the id, so the URL it shares can't be swapped by the server. */
+export function draftLink({ address, units, name, salt = newSalt() }: Omit<LinkFields, "salt"> & { salt?: Hex }): LinkDraft {
+  const named = linkName(name);
+  if (!named.ok) throw new LinkApiError("name-not-allowed");
+  const fields = { address: getAddress(address), units, name: named.name, salt };
+  return { id: linkIdFor(fields), fields };
+}
+
+export function linkUrl(origin: string, id: string): string {
+  return `${origin}/p/${id}`;
+}
+
+/** Whether an open link still says what its id says. The others carry nothing to send to. */
+function intact(id: string, link: PublicLink): boolean {
+  if (link.status !== "open") return true;
+  const { address, units, name, salt } = link;
+  try {
+    return matchesLinkId(id, { address, units: BigInt(units), name, salt });
+  } catch {
+    return false;
+  }
+}
+
+function checked(id: string, { link }: { link?: PublicLink }): PublicLink {
+  if (!link) throw new LinkApiError("unavailable");
+  if (!intact(id, link)) throw new LinkApiError("tampered");
+  return link;
+}
+
+async function failureOf(response: Response): Promise<LinkApiError> {
+  if (response.status === 429) return new LinkApiError("rate-limited");
+  // The shared session guard answers with text, not a code.
+  if (response.status === 401) return new LinkApiError("signed-out");
+  const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
+  return new LinkApiError(typeof body?.error === "string" ? body.error : "unavailable");
+}
+
+const linkPath = (id: string, action = "") => `/api/links/${encodeURIComponent(id)}${action}`;
+
+export function createLinkApi(getToken: GetToken, fetcher: typeof fetch = (...args) => fetch(...args)) {
+  async function call<T extends object>(path: string, { body, session = false }: { body?: object; session?: boolean } = {}): Promise<T> {
+    let response: Response;
+    try {
+      const token = session ? await getToken() : null;
+      response = await fetcher(path, {
+        ...(body && { method: "POST", body: JSON.stringify(body) }),
+        headers: {
+          ...(body && { "Content-Type": "application/json" }),
+          ...(token && { Authorization: `Bearer ${token}` }),
+        },
+      });
+    } catch {
+      throw new LinkApiError("network");
+    }
+    if (!response.ok) throw await failureOf(response);
+    const answer: unknown = await response.json().catch(() => null);
+    if (typeof answer !== "object" || answer === null) throw new LinkApiError("unavailable");
+    return answer as T;
+  }
+
+  return {
+    async create({ id, fields }: LinkDraft, language: Language): Promise<void> {
+      await call("/api/links", { session: true, body: { id, ...fields, units: fields.units.toString(), language } });
+    },
+    async list(): Promise<OwnLink[]> {
+      const { links } = await call<{ links?: OwnLink[] }>("/api/links", { session: true });
+      if (!Array.isArray(links)) throw new LinkApiError("unavailable");
+      // One altered link must not hide the others.
+      return links.filter((link) => intact(link.id, link));
+    },
+    async read(id: string): Promise<PublicLink> {
+      return checked(id, await call(linkPath(id)));
+    },
+    async attempt(id: string, wallet: Address): Promise<{ validBefore: number; fromBlock: bigint }> {
+      const { validBefore, fromBlock } = await call<{ validBefore?: unknown; fromBlock?: unknown }>(linkPath(id, "/attempt"), {
+        session: true,
+        body: { wallet },
+      });
+      if (typeof validBefore !== "number" || typeof fromBlock !== "string" || !/^\d+$/.test(fromBlock)) throw new LinkApiError("unavailable");
+      return { validBefore, fromBlock: BigInt(fromBlock) };
+    },
+    async verify(id: string, hash?: Hex): Promise<PublicLink> {
+      return checked(id, await call(linkPath(id, "/verify"), { body: hash ? { hash } : {} }));
+    },
+    async cancel(id: string): Promise<PublicLink> {
+      return checked(id, await call(linkPath(id, "/cancel"), { session: true, body: {} }));
+    },
+  };
+}
+
+export type LinkApi = ReturnType<typeof createLinkApi>;

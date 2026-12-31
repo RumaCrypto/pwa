@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import { Copy, Share2, X } from "lucide-react";
 
@@ -10,6 +11,7 @@ import { Keypad } from "@/components/ui/keypad";
 import { QrCode } from "@/components/ui/qr-code";
 import { typography } from "@/constants/typography";
 
+import { FLAGS } from "@/lib/flags";
 import { truncateAddress } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { LOCALES } from "@/lib/i18n/languages";
@@ -18,6 +20,7 @@ import { encodeFriendQr } from "@/lib/qr/friend-qr";
 
 /** The user's USDC-on-Base QR for a friend to scan, with an optional amount. */
 export function MyCodeTab() {
+  const router = useRouter();
   const { t, language } = useI18n();
   const address = usePrivy().user?.wallet?.address;
   const [draft, setDraft] = useState("");
@@ -37,6 +40,7 @@ export function MyCodeTab() {
   const locale = LOCALES[language];
   const separator = new Intl.NumberFormat(locale).formatToParts(1.1).find((p) => p.type === "decimal")?.value ?? ".";
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const offersShare = FLAGS.requestLinks || canShare;
 
   const copy = async () => {
     await navigator.clipboard.writeText(address);
@@ -44,7 +48,11 @@ export function MyCodeTab() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const share = () => navigator.share({ text: payload }).catch(() => {});
+  const share = () => {
+    // "20." is a draft too; /receive only takes whole amounts.
+    if (FLAGS.requestLinks) return router.push(draft ? `/receive?amount=${draft.replace(/\.$/, "")}` : "/receive");
+    return navigator.share({ text: payload }).catch(() => {});
+  };
 
   return (
     <>
@@ -105,7 +113,7 @@ export function MyCodeTab() {
             <Copy size={18} />
             {copied ? t("receive.copied") : t("receive.copy")}
           </Button>
-          {canShare && (
+          {offersShare && (
             <Button variant="black" onClick={share}>
               <Share2 size={18} />
               {t("receive.share")}
