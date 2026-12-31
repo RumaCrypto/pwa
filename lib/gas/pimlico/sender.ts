@@ -53,6 +53,25 @@ export class NotEnoughUsdcForGas extends Error {
   }
 }
 
+/**
+ * The operation or its 7702 delegation was not signed, so nothing was sent. Keeps the
+ * original message and code: viem and the screens read them.
+ */
+export class SigningFailed extends Error {
+  readonly code?: unknown;
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "SigningFailed";
+    const code = (cause as { code?: unknown } | null)?.code;
+    if (code !== undefined) this.code = code;
+  }
+}
+
+const signing = <T,>(signature: Promise<T>): Promise<T> =>
+  signature.catch((error: unknown) => {
+    throw new SigningFailed(error);
+  });
+
 type OperationLog = { address: Address; topics: Hex[]; data: Hex };
 type ReceiptLike = { success: boolean; receipt: { transactionHash: Hex }; logs: OperationLog[] };
 export type SponsoredReceipt = { transactionHash: Hex; logs: OperationLog[] };
@@ -390,7 +409,7 @@ export function createPimlicoSender<C extends Chain>(deps: {
 
     // Signing opens Privy's modal; a user who rejects it should see that, not a fallback send.
     onStage?.("sending");
-    const signature = await account.signUserOperation(prepared);
+    const signature = await signing(account.signUserOperation(prepared));
 
     let hash: Hex;
     try {
@@ -430,7 +449,7 @@ export function chargeOf(mode: GasMode, paymasterData: Hex | undefined, logs: Op
 }
 
 async function signDelegation(authorize: Authorize, chainIdToSign: number, nonce: number): Promise<SignedAuthorization> {
-  const { r, s, v, yParity, chainId } = await authorize({ contractAddress: SIMPLE_7702_IMPLEMENTATION, chainId: chainIdToSign, nonce });
+  const { r, s, v, yParity, chainId } = await signing(authorize({ contractAddress: SIMPLE_7702_IMPLEMENTATION, chainId: chainIdToSign, nonce }));
   // Privy may return only `v` (27/28); 7702 authorizations carry the y parity.
   return { address: SIMPLE_7702_IMPLEMENTATION, chainId, nonce, r, s, yParity: yParity ?? (v === 28n ? 1 : 0) };
 }

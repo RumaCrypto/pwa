@@ -21,6 +21,9 @@ export const pendingSendKey = (wallet: Address, id: string) => `ruma:link-send:$
 
 const isDecimal = (value: unknown) => typeof value === "string" && /^\d+$/.test(value);
 
+const isHash = (value: unknown) => typeof value === "string" && /^0x[0-9a-f]{64}$/i.test(value);
+const isCost = (value: unknown) => typeof value === "string" && /^(free|included|paid:\d+)$/.test(value);
+
 /** Null when there is none or it can't be read; throws when storage is blocked. */
 export function readPendingSend(storage: SendStorage, wallet: Address, id: string): PendingSend | null {
   const raw = storage.getItem(pendingSendKey(wallet, id));
@@ -35,9 +38,13 @@ export function readPendingSend(storage: SendStorage, wallet: Address, id: strin
     send?.id === id &&
     send.wallet?.toLowerCase() === wallet.toLowerCase() &&
     typeof send.address === "string" && isAddress(send.address, { strict: false }) &&
+    typeof send.name === "string" &&
     isDecimal(send.units) && isDecimal(send.fromBlock) &&
     Number.isSafeInteger(send.validBefore);
-  return readable ? (send as PendingSend) : null;
+  if (!readable) return null;
+  // The transfer can be found without these two.
+  const { txHash, networkCost, ...rest } = send as PendingSend;
+  return { ...rest, ...(isHash(txHash) && { txHash }), ...(isCost(networkCost) && { networkCost }) };
 }
 
 export function savePendingSend(storage: SendStorage, wallet: Address, id: string, send: PendingSend): void {

@@ -8,6 +8,7 @@ import { usdcTransferredBy } from "./erc20";
 import type { AaCall } from "./policy";
 import {
   NotEnoughUsdcForGas,
+  SigningFailed,
   SIMPLE_7702_IMPLEMENTATION,
   SponsoredOutcomeUnknown,
   SponsorshipRefused,
@@ -34,14 +35,18 @@ const signedTransfer = (from: Address, value: bigint): AaCall => ({
 
 type PrepareArgs = { calls: AaCall[]; authorization?: { chainId: number; nonce: number } };
 /** Records every bundler `prepareUserOperation`; `failWhen` makes a matching one fail simulation. */
-const bundlerStub = vi.hoisted(() => ({ prepareCalls: [] as PrepareArgs[], request: undefined as unknown, failWhen: (_: PrepareArgs): boolean => false, config: undefined as unknown }));
+const bundlerStub = vi.hoisted(() => ({ prepareCalls: [] as PrepareArgs[], request: undefined as unknown, failWhen: (_: PrepareArgs): boolean => false, config: undefined as unknown, sign: async (): Promise<string> => "0x", sent: 0 }));
 
 vi.mock("viem/account-abstraction", async (importOriginal) => ({
   ...(await importOriginal<typeof import("viem/account-abstraction")>()),
   createPaymasterClient: () => ({}),
-  toSimple7702SmartAccount: async () => ({ encodeCalls: async () => "0x", getNonce: async () => 0n, entryPoint: { address: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" } }),
+  toSimple7702SmartAccount: async () => ({ encodeCalls: async () => "0x", getNonce: async () => 0n, entryPoint: { address: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" }, signUserOperation: () => bundlerStub.sign() }),
   createBundlerClient: (config: unknown) => (bundlerStub.config = config, {
     request: (args: unknown) => (bundlerStub.request as (a: unknown) => unknown)(args),
+    sendUserOperation: async () => {
+      bundlerStub.sent += 1;
+      throw new Error("request timed out");
+    },
     estimateUserOperationGas: async () => ({ callGasLimit: 100_000n, verificationGasLimit: 100_000n, preVerificationGas: 50_000n }),
     prepareUserOperation: async (args: PrepareArgs) => {
       bundlerStub.prepareCalls.push(args);
@@ -486,6 +491,50 @@ describe("createPimlicoSender", () => {
       diamond: null,
     });
     await expect(sender([signedTransfer(OWNER, 1_000_000n)])).rejects.toBeInstanceOf(NotEnoughUsdcForGas);
+  });
+
+  describe("when a signature fails", () => {
+    const rejected = Object.assign(new Error("The user rejected the request."), { code: 4001 });
+    const sender = (signAuthorization: () => Promise<never>, code: Hex = "0x") => {
+      bundlerStub.request = async () => ({ mode: "sponsored" });
+      bundlerStub.sent = 0;
+      return createPimlicoSender({
+        owner: { address: OWNER } as never,
+        client: { getCode: async () => code, getTransactionCount: async () => 7 } as never,
+        chain: base,
+        gasToken: USDC_ADDRESS_BASE,
+        rpcUrl: "http://localhost/api/aa/rpc",
+        getToken: async () => null,
+        signAuthorization,
+        diamond: null,
+      });
+    };
+    const DELEGATED: Hex = `0xef0100${SIMPLE_7702_IMPLEMENTATION.slice(2).toLowerCase()}` as Hex;
+    const unused = async () => Promise.reject(new Error("not asked"));
+
+    it("types the operation's, with the same message, code and cause, and sends nothing", async () => {
+      bundlerStub.sign = async () => Promise.reject(rejected);
+      const error = await sender(unused, DELEGATED)([send(1n)]).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(SigningFailed);
+      expect(error).toMatchObject({ message: rejected.message, code: 4001, cause: rejected });
+      expect(bundlerStub.sent).toBe(0);
+    });
+
+    it("types the delegation's inside the refusal other flows know", async () => {
+      const error = (await sender(async () => Promise.reject(rejected))([send(1n)]).catch((e: unknown) => e)) as Error;
+      expect(error).toBeInstanceOf(SponsorshipRefused);
+      expect(error.message).toBe(rejected.message);
+      expect(error.cause).toBeInstanceOf(SigningFailed);
+      expect((error.cause as Error).cause).toBe(rejected);
+      expect(bundlerStub.sent).toBe(0);
+    });
+
+    it("does not type a failure to send", async () => {
+      bundlerStub.sign = async () => "0x";
+      const error = await sender(unused, DELEGATED)([send(1n)]).catch((e: unknown) => e);
+      expect(error).not.toBeInstanceOf(SigningFailed);
+      expect(bundlerStub.sent).toBe(1);
+    });
   });
 
   it("reports pricing before it finds the wallet short of gas", async () => {

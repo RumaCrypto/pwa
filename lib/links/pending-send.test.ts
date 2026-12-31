@@ -48,11 +48,23 @@ describe("pending send", () => {
     ["no expiry", JSON.stringify({ ...send, validBefore: undefined })],
     ["another link", JSON.stringify({ ...send, id: "Uiz76cR6EAYKjFxn1L2UM4" })],
     ["another wallet", JSON.stringify({ ...send, wallet: BEA })],
+    ["no name", JSON.stringify({ ...send, name: undefined })],
     ["no address", JSON.stringify({ ...send, address: "0x1" })],
   ])("ignores %s", (_, raw) => {
     const { data, storage } = memory();
     data.set(KEY, raw);
     expect(readPendingSend(storage, ANA, ID)).toBeNull();
+  });
+
+  it("keeps a good hash and cost, and drops bad ones without losing the send", () => {
+    const { storage } = memory();
+    const good = { ...send, txHash: `0x${"ab".repeat(32)}` as const, networkCost: "paid:1200" };
+    savePendingSend(storage, ANA, ID, good);
+    expect(readPendingSend(storage, ANA, ID)).toEqual(good);
+    savePendingSend(storage, ANA, ID, { ...send, txHash: "0x12", networkCost: 5 } as never);
+    expect(readPendingSend(storage, ANA, ID)).toEqual(send);
+    savePendingSend(storage, ANA, ID, { ...send, networkCost: "a lot" });
+    expect(readPendingSend(storage, ANA, ID)).toEqual(send);
   });
 
   it("says when storage is blocked", () => {

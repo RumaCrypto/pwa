@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { hexToBigInt, toHex, type Address, type EIP1193Provider, type Hex } from "viem";
+import { createWalletClient, hexToBigInt, toHex, type Address, type EIP1193Provider, type Hex } from "viem";
 import { base } from "viem/chains";
-import { NotEnoughUsdcForGas, SponsorshipRefused } from "./sender";
+import { isUserRejection } from "@/lib/intents/withdraw-execution";
+import { isUncoveredGas } from "../gas-error";
+import { NotEnoughUsdcForGas, SigningFailed, SponsorshipRefused } from "./sender";
 import { InsufficientFundsForGas, pimlicoTransport } from "./transport";
 
 const ADDRESS = "0x65a1501669943F82A8FFf66AE419CBfF03934ba5" as Address;
@@ -127,6 +129,28 @@ describe("pimlicoTransport", () => {
     expect(String((error as Error).message) + String((error as Error).cause)).toMatch(/receipt timeout/);
     expect(calls).not.toContain("eth_sendTransaction");
     expect(sendOperation).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a rejection", () => Object.assign(new Error("The user rejected the request."), { code: 4001 }), true],
+    ["a lost wallet", () => Object.assign(new Error("Disconnected"), { code: 4900 }), false],
+    ["any other failure", () => new Error("signer offline"), false],
+  ])("reads the same to every screen when the signature fails with %s", async (_, original, rejection) => {
+    const failWith = async (error: unknown) => {
+      const { provider } = wallet();
+      (provider.request as ReturnType<typeof vi.fn>).mockImplementation(async ({ method }: { method: string }) =>
+        method === "eth_chainId" ? toHex(base.id) : method === "eth_getBalance" ? "0x0" : toHex(1_500_000n));
+      const client = createWalletClient({ account: ADDRESS, chain: base, transport: pimlicoTransport({ provider, address: ADDRESS, send: async () => Promise.reject(error) }) });
+      return (await client.sendTransaction({ to: TX.to, data: TX.data }).catch((e: unknown) => e)) as Error;
+    };
+    const before = await failWith(original());
+    const after = await failWith(new SigningFailed(original()));
+    expect(after.message).toBe(before.message);
+    expect(chain(after).some((e) => e instanceof SigningFailed)).toBe(true);
+    for (const error of [before, after]) {
+      expect(isUserRejection(error)).toBe(rejection);
+      expect(isUncoveredGas(error)).toBe(false);
+    }
   });
 
   it("passes other methods to the wallet's provider", async () => {

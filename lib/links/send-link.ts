@@ -1,8 +1,9 @@
 import type { Address, Hex } from "viem";
 import { buyFeeTypedData, transferWithAuthorizationData } from "../fees/buy-fee-authorization";
 import type { SignBuyFee } from "../fees/buy-fee-client";
+import { WouldRevert } from "../gas/client";
 import { findInCauses } from "../gas/gas-error";
-import { NotEnoughUsdcForGas, SponsorshipRefused } from "../gas/pimlico/sender";
+import { NotEnoughUsdcForGas, SigningFailed, SponsorshipRefused } from "../gas/pimlico/sender";
 import { isUserRejection } from "../intents/withdraw-execution";
 import type { LinkChain } from "./chain";
 import { LinkApiError, type LinkApi } from "./client";
@@ -69,8 +70,11 @@ async function prepare({ id, address, units, name, salt }: LinkFields & { id: st
       throw new LinkSendError(attemptCode(cause), { cause });
     });
     if (!matchesLinkId(id, { address, units, name, salt })) throw new LinkSendError("changed");
-    const { timestamp } = await deps.chain.head();
-    if (validBefore <= timestamp || validBefore > timestamp + MAX_VALIDITY_S) throw new Error("The expiry is out of range");
+    const checkExpiry = async () => {
+      const { timestamp } = await deps.chain.head();
+      if (validBefore <= timestamp || validBefore > timestamp + MAX_VALIDITY_S) throw new Error("The expiry is out of range");
+    };
+    await checkExpiry();
 
     const authorization = { from: wallet, to: address, value: units, validAfter: 0n, validBefore: BigInt(validBefore), nonce: linkNonce(id) };
     const signature = await deps.sign(buyFeeTypedData(authorization)).catch((cause: unknown) => {
@@ -79,6 +83,8 @@ async function prepare({ id, address, units, name, salt }: LinkFields & { id: st
     const data = transferWithAuthorizationData({ ...authorization, signature });
 
     const pending: PendingSend = { id, wallet, address, units: units.toString(), name, fromBlock: fromBlock.toString(), validBefore };
+    // The person may have taken long to sign.
+    await checkExpiry();
     // Another tab may have saved one meanwhile.
     stopIfSaved();
     savePendingSend(deps.storage, wallet, id, pending);
@@ -102,7 +108,7 @@ async function submit(pending: PendingSend, data: Hex, deps: SendDeps): Promise<
   const { id, wallet } = pending;
   const clear = () => quietly(() => clearPendingSend(deps.storage, wallet, id));
   const unknown = (error?: unknown): SendResult => {
-    logLink("send_unknown", { link: shortId(id), error: errorKind(error) });
+    logLink("send_unknown", { link: shortId(id), error: errorKind(innermost(error)) });
     return { kind: "unknown" };
   };
 
@@ -110,11 +116,13 @@ async function submit(pending: PendingSend, data: Hex, deps: SendDeps): Promise<
   try {
     txHash = await deps.submit(data);
   } catch (cause) {
-    if (!(await neverSent(cause, pending, deps.chain))) return unknown(cause);
+    const code = unsentCode(cause);
+    if (!code || !(await isUnused(pending, deps.chain))) return unknown(cause);
     clear();
-    throw new LinkSendError("uncovered", { cause });
+    throw new LinkSendError(code, { cause });
   }
-  quietly(() => savePendingSend(deps.storage, wallet, id, { ...pending, txHash, networkCost: deps.networkCost() }));
+  const networkCost = quietly(() => deps.networkCost());
+  quietly(() => savePendingSend(deps.storage, wallet, id, { ...pending, txHash, networkCost }));
 
   try {
     await deps.waitReceipt(txHash);
@@ -129,16 +137,24 @@ async function submit(pending: PendingSend, data: Hex, deps: SendDeps): Promise<
 }
 
 /**
- * Only Pimlico's refusals come before any broadcast. Privy's modal can retry one that
- * timed out and then report a rejection or a lack of ETH, so those prove nothing.
- * Another device may have used the authorization, so the network must say it hasn't.
+ * The code for an error raised strictly before any broadcast, or null. The wallet's own
+ * ETH send proves nothing: Privy's modal can retry a broadcast that timed out and then
+ * report a rejection or a lack of ETH.
  */
-async function neverSent(error: unknown, { id, wallet }: PendingSend, chain: LinkChain): Promise<boolean> {
+function unsentCode(error: unknown): LinkSendCode | null {
+  // First: a delegation that wasn't signed also carries SponsorshipRefused.
+  const unsigned = findInCauses(error, (e): e is SigningFailed => e instanceof SigningFailed);
+  if (unsigned) return isUserRejection(unsigned) ? "rejected" : "not-started";
+  if (findInCauses(error, (e): e is WouldRevert => e instanceof WouldRevert)) return "not-started";
   const refused = findInCauses(
     error,
     (e): e is NotEnoughUsdcForGas | SponsorshipRefused => e instanceof NotEnoughUsdcForGas || e instanceof SponsorshipRefused,
   );
-  if (!refused) return false;
+  return refused ? "uncovered" : null;
+}
+
+/** Another device may have used the authorization, so the network must say it hasn't. */
+async function isUnused({ id, wallet }: PendingSend, chain: LinkChain): Promise<boolean> {
   try {
     const { number } = await chain.head();
     return !(await chain.authorizationUsed(wallet, linkNonce(id), number));
@@ -147,11 +163,20 @@ async function neverSent(error: unknown, { id, wallet }: PendingSend, chain: Lin
   }
 }
 
-/** Storage that fails after the wallet has the send changes nothing about it. */
-function quietly(run: () => void): void {
+/** The wrappers' names say nothing; the first error does. */
+function innermost(error: unknown): unknown {
+  let current = error;
+  for (let depth = 0; depth < 10 && current instanceof Error && current.cause instanceof Error; depth++) current = current.cause;
+  return current;
+}
+
+/** Storage or a cost that fails after the wallet has the send changes nothing about it. */
+function quietly<T>(run: () => T): T | undefined {
   try {
-    run();
-  } catch {}
+    return run();
+  } catch {
+    return undefined;
+  }
 }
 
 const expected = ({ id, address, units }: PendingSend) => ({ id, address, units: BigInt(units) });

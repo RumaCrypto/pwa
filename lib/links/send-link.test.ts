@@ -11,7 +11,8 @@ import {
   type Log,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { NotEnoughUsdcForGas, SponsoredOutcomeUnknown, SponsorshipRefused } from "../gas/pimlico/sender";
+import { WouldRevert } from "../gas/client";
+import { NotEnoughUsdcForGas, SigningFailed, SponsoredOutcomeUnknown, SponsorshipRefused } from "../gas/pimlico/sender";
 import { InsufficientFundsForGas } from "../gas/pimlico/transport";
 import { USDC_ADDRESS_BASE } from "../usdc";
 import type { LinkChain } from "./chain";
@@ -230,6 +231,19 @@ describe("nothing was sent", () => {
     await stops("not-started", { sign: vi.fn(async () => Promise.reject(new Error("Disconnected"))) }, { signed: true });
   });
 
+  it("when the expiry passed while signing", async () => {
+    const { deps, chain } = setup();
+    chain.head.mockResolvedValueOnce({ number: 1_000n, timestamp: NOW }).mockResolvedValueOnce({ number: 1_300n, timestamp: NOW + 600 });
+    await stops("not-started", { chain }, { signed: true });
+    expect(deps.submit).not.toHaveBeenCalled();
+  });
+
+  it("when the network's time can't be read after signing", async () => {
+    const { chain } = setup();
+    chain.head.mockResolvedValueOnce({ number: 1_000n, timestamp: NOW }).mockRejectedValueOnce(new Error("offline"));
+    await stops("not-started", { chain }, { signed: true });
+  });
+
   it("when storage is full", async () => {
     const { deps } = setup();
     deps.storage.setItem.mockImplementation(() => { throw new Error("QuotaExceededError"); });
@@ -255,6 +269,43 @@ describe("after handing it to the wallet", () => {
     expect(saved()).toBeNull();
   });
 
+  /** As viem and the transport wrap them. */
+  const wrapped = (cause: unknown) => new Error("wrapped", { cause });
+  const refusedDelegation = (cause: unknown) => wrapped(new InsufficientFundsForGas({ cause: new SponsorshipRefused("x", { cause: new SigningFailed(cause) }) }));
+  const unsent: [string, string, () => Error][] = [
+    ["rejected", "the operation's signature is rejected", () => wrapped(new SigningFailed(rejection()))],
+    ["rejected", "the delegation is rejected", () => refusedDelegation(rejection())],
+    ["not-started", "the operation can't be signed", () => wrapped(new SigningFailed(new Error("Disconnected")))],
+    ["not-started", "the delegation can't be signed", () => refusedDelegation(new Error("Disconnected"))],
+    ["not-started", "the transfer would revert", () => wrapped(new WouldRevert({ cause: new Error("execution reverted") }))],
+  ];
+
+  it.each(unsent)("is %s when %s, and forgets the send", async (code, _, error) => {
+    const { deps, saved } = setup({ submit: vi.fn(async () => Promise.reject(error())) });
+    expect(await codeOf(sendLink(link, ANA, deps))).toBe(code);
+    expect(saved()).toBeNull();
+  });
+
+  it.each(unsent)("isn't %s but unknown when %s and the authorization was used", async (_, __, error) => {
+    const { deps, chain, saved } = setup({ submit: vi.fn(async () => Promise.reject(error())) });
+    chain.authorizationUsed.mockResolvedValue(true);
+    expect(await sendLink(link, ANA, deps)).toEqual({ kind: "unknown" });
+    expect(saved()).not.toBeNull();
+  });
+
+  it("logs the innermost error's class, never its message", async () => {
+    class Timeout extends Error { override name = "TimeoutError"; }
+    const { deps } = setup({ submit: async () => Promise.reject(wrapped(wrapped(new Timeout(`failed for ${ANA}`)))) });
+    await sendLink(link, ANA, deps);
+    expect(vi.mocked(console.error).mock.calls).toEqual([[JSON.stringify({ tag: "links", event: "send_unknown", link: link.id.slice(0, 6), error: "TimeoutError" })]]);
+  });
+
+  it("keeps the hash when the network cost can't be read", async () => {
+    const { deps, saved } = setup({ networkCost: () => { throw new Error("boom"); }, waitReceipt: async () => Promise.reject(new Error("timeout")) });
+    expect(await sendLink(link, ANA, deps)).toEqual({ kind: "unknown" });
+    expect(saved()).toMatchObject({ txHash: HASH });
+  });
+
   it("keeps the cause of uncovered gas, for its message", async () => {
     const cause = new InsufficientFundsForGas({ cause: new NotEnoughUsdcForGas(9n) });
     const { deps } = setup({ submit: async () => Promise.reject(cause) });
@@ -273,7 +324,7 @@ describe("after handing it to the wallet", () => {
   it.each([
     ["the operation's outcome is unknown", () => new SponsoredOutcomeUnknown(HASH)],
     // Privy's modal can retry after a broadcast that timed out, and then report either of these.
-    ["the wallet says rejected", rejection],
+    ["the wallet's own ETH send says rejected", () => new Error("wrapped", { cause: rejection() })],
     ["the wallet's own ETH falls short", () => new InsufficientFundsForGas({ cause: new Error("insufficient funds for gas * price + value") })],
     ["anything else fails", () => new Error("fetch failed")],
   ])("doesn't know when %s, and keeps the send", async (_, error) => {
