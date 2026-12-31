@@ -1,5 +1,5 @@
 export type ShareOutcome = "shared" | "cancelled" | "busy" | "blocked";
-type Menu = (data: { url: string }) => Promise<void>;
+type Menu<T> = (data: T) => Promise<void>;
 
 /** Some browsers never answer; by then the menu is open and refuses a second one itself. */
 const OPENING_MS = 2_000;
@@ -12,9 +12,9 @@ function outcomeOf(error: unknown): ShareOutcome {
 }
 
 /** One menu at a time. "blocked" means the person needs another way to share. */
-export function createShare(menu: () => Menu | undefined): (url: string) => Promise<ShareOutcome> {
+export function createShare<T>(menu: () => Menu<T> | undefined): (data: T) => Promise<ShareOutcome> {
   let opening: symbol | null = null;
-  return async (url) => {
+  return async (data) => {
     const open = menu();
     if (!open) return "blocked";
     if (opening) return "busy";
@@ -24,7 +24,7 @@ export function createShare(menu: () => Menu | undefined): (url: string) => Prom
     };
     const timer = setTimeout(release, OPENING_MS);
     try {
-      await open({ url });
+      await open(data);
       return "shared";
     } catch (error) {
       return outcomeOf(error);
@@ -37,4 +37,4 @@ export function createShare(menu: () => Menu | undefined): (url: string) => Prom
 
 export const canShare = () => typeof navigator !== "undefined" && typeof navigator.share === "function";
 
-export const shareUrl = createShare(() => (canShare() ? (data) => navigator.share(data) : undefined));
+export const shareUrl = createShare(() => (canShare() ? (url: string) => navigator.share({ url }) : undefined));

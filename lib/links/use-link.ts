@@ -16,7 +16,7 @@ import { baseClient } from "@/lib/viem";
 import { baseLinkChain } from "./chain";
 import { createLinkApi } from "./client";
 import { createLinkSession, type SessionDeps } from "./link-session";
-import type { DeviceStorage } from "./pending-send";
+import { deviceStorage } from "./pending-send";
 import { linkScreen } from "./screen-state";
 import { sendLink } from "./send-link";
 import { startSend } from "./start-send";
@@ -32,14 +32,6 @@ const page: SessionDeps["page"] = {
     return () => document.removeEventListener("visibilitychange", run);
   },
 };
-
-function deviceStorage(): DeviceStorage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 /** One link as one account sees it. Mount it again for another account. `signedIn` is null while the session loads. */
 export function useLink(id: string, wallet: Address | null, signedIn: boolean | null) {

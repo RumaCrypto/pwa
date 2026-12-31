@@ -1285,5 +1285,16 @@
   "links.cancelWarning": "Un envío ya iniciado podría llegar",
   "links.cancelling": "Cancelando…",
   "links.cancelFailed": "No pudimos cancelarlo. Intenta de nuevo",
-  "links.keep": "Dejarlo abierto"
+  "links.keep": "Dejarlo abierto",
+  "receipt.badge": "Envío completado",
+  "receipt.from": "De",
+  "receipt.to": "para",
+  "receipt.onlyTo": "Para",
+  "receipt.scan": "Escanéalo para comprobarlo en Ruma",
+  "receipt.scanHint": "El estado se consulta en vivo.\nNo depende de esta imagen.",
+  "receipt.note": "Envío entre cuentas de Ruma. No es un comprobante bancario",
+  "receipt.share": "Compartir comprobante",
+  "receipt.preparing": "Preparando comprobante…",
+  "receipt.saved": "Imagen guardada",
+  "receipt.failed": "No pudimos crear el comprobante. Tu envío sí se completó"
 }

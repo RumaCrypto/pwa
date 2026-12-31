@@ -9,9 +9,9 @@ describe("createShare", () => {
   afterEach(() => void vi.useRealTimers());
 
   it("opens the menu at once, inside the tap", async () => {
-    const menu = vi.fn(async () => {});
+    const menu = vi.fn(async (_url: string) => {});
     const outcome = createShare(() => menu)(URL);
-    expect(menu).toHaveBeenCalledWith({ url: URL });
+    expect(menu).toHaveBeenCalledWith(URL);
     expect(await outcome).toBe("shared");
   });
 

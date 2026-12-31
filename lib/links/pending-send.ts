@@ -18,6 +18,15 @@ export type SendStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export type DeviceStorage = SendStorage & Pick<Storage, "key" | "length">;
 
+/** Null when the browser blocks it. */
+export function deviceStorage(): DeviceStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 const PREFIX = "ruma:link-send:";
 
 /** Per wallet, so another account on this phone doesn't see it. */
@@ -25,8 +34,8 @@ export const pendingSendKey = (wallet: Address, id: string) => `${PREFIX}${walle
 
 const isDecimal = (value: unknown) => typeof value === "string" && /^\d+$/.test(value);
 
-const isHash = (value: unknown) => typeof value === "string" && /^0x[0-9a-f]{64}$/i.test(value);
-const isCost = (value: unknown) => typeof value === "string" && /^(free|included|paid:\d+)$/.test(value);
+export const isHash = (value: unknown): value is Hex => typeof value === "string" && /^0x[0-9a-f]{64}$/i.test(value);
+export const isCost = (value: unknown): value is string => typeof value === "string" && /^(free|included|paid:\d+)$/.test(value);
 
 /** Null when there is none or it can't be read; throws when storage is blocked. */
 export function readPendingSend(storage: SendStorage, wallet: Address, id: string): PendingSend | null {

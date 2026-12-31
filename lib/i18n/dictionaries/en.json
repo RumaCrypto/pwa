@@ -1285,5 +1285,16 @@
   "links.cancelWarning": "A transfer already on its way may still arrive",
   "links.cancelling": "Canceling…",
   "links.cancelFailed": "We couldn't cancel it. Try again",
-  "links.keep": "Keep it open"
+  "links.keep": "Keep it open",
+  "receipt.badge": "Transfer completed",
+  "receipt.from": "From",
+  "receipt.to": "to",
+  "receipt.onlyTo": "To",
+  "receipt.scan": "Scan to check this transfer\nin Ruma",
+  "receipt.scanHint": "The status is checked live.\nIt doesn't depend on this image.",
+  "receipt.note": "Transfer between Ruma accounts. Not a bank receipt",
+  "receipt.share": "Share receipt",
+  "receipt.preparing": "Preparing receipt…",
+  "receipt.saved": "Image saved",
+  "receipt.failed": "We couldn't create the receipt. Your transfer did go through"
 }
