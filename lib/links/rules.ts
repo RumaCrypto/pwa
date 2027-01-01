@@ -52,11 +52,15 @@ export function linkName(raw: string): { ok: true; name: string } | { ok: false;
   return { ok: true, name };
 }
 
+/** $1, or one cent for local tests. Production ignores the flag. */
+const minUnits = () =>
+  process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_REQUEST_LINKS_TEST_AMOUNTS === "true" ? 10_000n : 1_000_000n;
+
 /** USDC units from a decimal string: $1 to $500, in whole cents. */
 export function linkUnits(raw: unknown): bigint | null {
   if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
   const units = BigInt(raw);
-  const valid = units >= 1_000_000n && units <= 500_000_000n && units % 10_000n === 0n;
+  const valid = units >= minUnits() && units <= 500_000_000n && units % 10_000n === 0n;
   return valid ? units : null;
 }
 

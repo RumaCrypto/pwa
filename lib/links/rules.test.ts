@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatLinkAmount, linkName, linkUnits, publicLink, type LinkRecord } from "./rules";
 
 describe("linkName", () => {
@@ -77,6 +77,25 @@ describe("linkUnits", () => {
 
   it.each(["990000", "500010000", "20000001", "-1", "2e7", "", " 1000000", "0x1E8480", 5, null])("rejects %o", (bad) => {
     expect(linkUnits(bad)).toBeNull();
+  });
+
+  describe("with test amounts on", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("takes cents in development", () => {
+      vi.stubEnv("NEXT_PUBLIC_REQUEST_LINKS_TEST_AMOUNTS", "true");
+      vi.stubEnv("NODE_ENV", "development");
+      expect(linkUnits("10000")).toBe(10_000n);
+      expect(linkUnits("500000")).toBe(500_000n);
+      for (const bad of ["0", "5000", "500010000"]) expect(linkUnits(bad)).toBeNull();
+    });
+
+    it("keeps $1 in production", () => {
+      vi.stubEnv("NEXT_PUBLIC_REQUEST_LINKS_TEST_AMOUNTS", "true");
+      vi.stubEnv("NODE_ENV", "production");
+      expect(linkUnits("500000")).toBeNull();
+      expect(linkUnits("1000000")).toBe(1_000_000n);
+    });
   });
 });
 
