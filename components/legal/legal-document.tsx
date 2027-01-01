@@ -2,7 +2,6 @@
 
 import { Fragment, useMemo } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Screen } from "@/components/ui/screen";
 import { typography } from "@/constants/typography";
 import { useI18n } from "@/lib/i18n/i18n-context";
@@ -15,14 +14,10 @@ const TERM = /^([^:]{1,48}):\s/;
 
 export function LegalDocument({ title, source }: { title: string; source: string }) {
   const { t, language } = useI18n();
-  const router = useRouter();
   const blocks = useMemo(() => parseLegal(source), [source]);
 
-  // Opened from a link with no history (new tab, installed PWA): back goes to the app.
-  const back = () => (window.history.length > 1 ? router.back() : router.replace("/"));
-
   return (
-    <Screen title={title} backLabel={t("common.back")} onBack={back}>
+    <Screen title={title} backLabel={t("common.back")}>
       {language !== "es" && (
         <p style={typography.body3} className="mb-6 rounded-xl bg-primary-light px-4 py-3 text-primary-dark">
           {t("legal.translationNote")}
