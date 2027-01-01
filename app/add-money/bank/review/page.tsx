@@ -9,6 +9,7 @@ import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DetailRow } from "@/components/ui/detail-row";
+import { PriceUpdated, PriceValue } from "@/components/ui/price-updated";
 import { Callout } from "@/components/ui/callout";
 import { typography } from "@/constants/typography";
 
@@ -16,20 +17,21 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
+import { PriceUnavailable, worsens } from "@/lib/money/live-quote";
+import { useLiveQuote } from "@/lib/money/use-live-quote";
+import { readRate } from "@/lib/money/rates";
+import { readP2pFees } from "@/lib/fees/use-p2p-fees";
+import { p2pBuyCountryOverrideRate, p2pBuyRateProvider } from "@/lib/money/p2p-prices";
+import { buildDepositQuote } from "@/lib/deposit/quote";
 import { useDeposit } from "@/lib/deposit/deposit-context";
-import { countryName, sdkCurrencyForCountry } from "@/lib/contacts/contacts";
-import { getP2pOrders } from "@/lib/send/p2p-orders";
+import { countryName } from "@/lib/contacts/contacts";
 import { useTxLimits } from "@/hooks/use-tx-limits";
 import { useP2pWalletClient } from "@/hooks/use-p2p-wallet-client";
-import { USDC_DECIMALS } from "@/lib/usdc";
-
-/** Local currencies all use 2 decimals; p2p.me amounts are always 6-decimal bigints. */
-const TO_SDK_SCALE = 10_000n;
 
 export default function AddMoneyBankReviewScreen() {
   const router = useRouter();
   const { t, language } = useI18n();
-  const { quote, placeOrder, reset } = useDeposit();
+  const { quote, setQuote, placeOrder, reset } = useDeposit();
   const { format } = useMoney();
   const { user, getAccessToken } = usePrivy();
   const address = user?.wallet?.address as Address | undefined;
@@ -38,32 +40,25 @@ export default function AddMoneyBankReviewScreen() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [feeLabel, setFeeLabel] = useState<string>("...");
+  const live = useLiveQuote({
+    quote,
+    setQuote,
+    requote: async (q) => {
+      const [rate, fees] = await Promise.all([
+        readRate("USD", q.local.currency, q.country, p2pBuyRateProvider, p2pBuyCountryOverrideRate),
+        readP2pFees(q.country),
+      ]);
+      return buildDepositQuote(q.local, rate, q.country, fees);
+    },
+    worsens: worsens.buy,
+    paused: submitting,
+  });
 
   useEffect(() => {
     // `submitting` matters because placing the order clears the quote, which
     // would otherwise trip this guard and bounce back to the amount step mid-navigation.
     if (!submitting && !quote) router.replace("/add-money/bank");
   }, [submitting, quote, router]);
-
-  useEffect(() => {
-    if (!quote) return;
-    const currency = sdkCurrencyForCountry(quote.country);
-    getP2pOrders()
-      .getFeeConfig({ currency })
-      .match(
-        (cfg) => {
-          const usdcAmount = quote.usdc.amount * TO_SDK_SCALE;
-          if (usdcAmount > 0n && usdcAmount <= cfg.smallOrderThreshold) {
-            const fee = Number(cfg.smallOrderFixedFeeBuy) / 10 ** USDC_DECIMALS;
-            setFeeLabel(`$${fee.toFixed(2)} USDC`);
-          } else {
-            setFeeLabel(t("depositFlow.review.standardFee"));
-          }
-        },
-        () => setFeeLabel(t("depositFlow.review.standardFee"))
-      );
-  }, [quote, t]);
 
   if (!quote) return null;
 
@@ -75,11 +70,17 @@ export default function AddMoneyBankReviewScreen() {
     setSubmitting(true);
     try {
       const { walletClient, address, gasCharges, signTypedData } = await getWalletClient();
-      const order = await placeOrder({ quote, walletClient, userAddress: address, gasCharges, signTypedData, getToken: getAccessToken });
+      const placing = await live.confirm(quote);
+      if (!placing) return setSubmitting(false);
+      const order = await placeOrder({ quote: placing, walletClient, userAddress: address, gasCharges, signTypedData, getToken: getAccessToken });
       reset();
       router.replace(`/add-money/bank/${order.id}`);
     } catch (err) {
-      setError(gasErrorMessage(err, t, format, { kind: "local", currency: quote.local.currency, rate: quote.rate }) ?? (err instanceof Error ? err.message : String(err)));
+      if (err instanceof PriceUnavailable) setError(t("price.unavailable"));
+      else if (!(await live.refusedOverPrice(err, quote))) {
+        const reason = gasErrorMessage(err, t, format, { kind: "local", currency: quote.local.currency, rate: quote.rate }) ?? (err instanceof Error ? err.message : String(err));
+        setError(t("depositFlow.review.orderFailed", { error: reason }));
+      }
       setSubmitting(false);
     }
   };
@@ -96,7 +97,7 @@ export default function AddMoneyBankReviewScreen() {
           </Button>
           {error && (
             <p style={typography.body5} className="mt-3 text-center text-danger">
-              {t("depositFlow.review.orderFailed", { error })}
+              {error}
             </p>
           )}
           <p style={typography.body5} className="mt-3 text-center text-text-secondary">
@@ -114,8 +115,9 @@ export default function AddMoneyBankReviewScreen() {
       </Card>
 
       <Card className="mt-4 px-5 py-3">
-        <DetailRow label={t("depositFlow.review.usdc")} value={format(quote.usdc)} emphasis />
-        <DetailRow label={t("depositFlow.review.cost")} value={feeLabel} />
+        <DetailRow label={t("depositFlow.review.usdc")} value={<PriceValue moved={live.moved}>{format(quote.usdc)}</PriceValue>} emphasis />
+        <PriceUpdated show={live.moved} />
+        <DetailRow label={t("depositFlow.review.cost")} value={quote.orderFee?.amount ? format(quote.orderFee) : t("depositFlow.review.standardFee")} />
         {quote.fee.amount > 0n && <DetailRow label={t("cashflow.rumaFee")} value={format(quote.fee)} />}
 
         <div className="my-2 border-t border-border-light" />

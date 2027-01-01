@@ -24,6 +24,7 @@ import { countryName, displayName, findRumaContact, isScannedContact, localPayou
 import { NetworkCostRow } from "@/components/cashflow/network-cost-row";
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
 import { useSend } from "@/lib/send/send-context";
+import { settledOr } from "@/lib/money/live-quote";
 import { useMoney } from "@/lib/money/money-context";
 import { useOrderTracking } from "@/lib/send/use-order-tracking";
 import {
@@ -133,7 +134,7 @@ export default function SendTrackingScreen() {
         className={failed ? "bg-text-tertiary" : undefined}
       >
         <p style={typography.display4}>
-          {format(order.quote.receive, { symbol: false })}
+          {format(settledOr(order.actualFiatAmount, order.quote.receive), { symbol: false })}
           <small className="ml-1.5 text-lg opacity-60">{order.quote.receive.currency}</small>
         </p>
       </StatusCard>

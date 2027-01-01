@@ -32,8 +32,6 @@ describe("order storage", () => {
         total: { amount: 2000000n, currency: "COP" },
         receive: { amount: 500n, currency: "USD" },
         rate: 4000,
-        lockedAt: new Date("2026-11-27T12:00:00Z"),
-        expiresAt: new Date("2026-11-27T12:05:00Z"),
       },
     } as unknown as StorableOrder;
     writeOrders("test-orders", [order]);

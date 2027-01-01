@@ -57,6 +57,11 @@ const place = (signTypedData = vi.fn(async () => SIG)) =>
     getToken: async () => "tok",
   });
 
+it("a QR payment accepts no worse a price than the one shown", async () => {
+  await place();
+  expect(mocks.place).toHaveBeenCalledWith(expect.objectContaining({ usdcAmount: 20_000_000n, fiatAmountLimit: 107_995_000n }));
+});
+
 describe("a QR payment's fee", () => {
   it("is not marked charged when the payout details go out", async () => {
     await place();

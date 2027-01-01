@@ -8,6 +8,7 @@ import { isAddress, type Address, type WalletClient } from "viem";
 
 import type { Contact } from "@/lib/contacts/contacts";
 import { sdkCurrencyForCountry } from "@/lib/contacts/contacts";
+import { fiatLimit } from "@/lib/money/live-quote";
 import { getP2pOrders } from "./p2p-orders";
 import { placeSellOrder, sendUsdcTransfer } from "./order-execution";
 import type { Order, P2pOrder, RumaTransferOrder } from "./orders";
@@ -56,7 +57,6 @@ function reviveMoney(value: unknown): Quote["send"] {
   return { amount: BigInt(money.amount), currency: money.currency };
 }
 
-type StoredQuote = Omit<Quote, "lockedAt" | "expiresAt"> & { lockedAt: string; expiresAt: string };
 type StoredCommon = "createdAt" | "completedAt" | "quote" | "actualUsdcAmount" | "actualFiatAmount";
 
 type StoredOrder =
@@ -66,7 +66,7 @@ type StoredOrder =
       p2pOrderId: string;
       actualUsdcAmount?: string;
       actualFiatAmount?: string;
-      quote: StoredQuote;
+      quote: Quote;
     })
   | (Omit<RumaTransferOrder, StoredCommon | "networkFeeWei"> & {
       networkFeeWei?: string;
@@ -74,10 +74,10 @@ type StoredOrder =
       completedAt?: string;
       actualUsdcAmount?: string;
       actualFiatAmount?: string;
-      quote: StoredQuote;
+      quote: Quote;
     });
 
-function reviveQuote(quote: StoredQuote): Quote {
+function reviveQuote(quote: Quote): Quote {
   return {
     ...quote,
     // JSON has no bigint; amounts were written as decimal strings.
@@ -85,8 +85,6 @@ function reviveQuote(quote: StoredQuote): Quote {
     fee: reviveMoney(quote.fee),
     total: reviveMoney(quote.total),
     receive: reviveMoney(quote.receive),
-    lockedAt: new Date(quote.lockedAt),
-    expiresAt: new Date(quote.expiresAt),
   };
 }
 
@@ -151,8 +149,6 @@ export function SendProvider({ children }: { children: ReactNode }) {
   const [quote, setQuote] = useState<Quote | null>(null);
 
   const placeOrder = useCallback(async ({ quote: placed, contact, walletClient, userAddress, gasCharges }: PlaceOrderParams) => {
-    // Consistent by construction: `receive` was derived from `send` via the
-    // same locked rate, so the pair won't trip the contract's slippage check.
     // Only `send` is sold here; Ruma's fee goes out with the payout details
     // (useOrderTracking). A transfer to a Ruma contact has none.
     const usdcAmount = placed.send.amount * TO_SDK_SCALE;
@@ -193,6 +189,7 @@ export function SendProvider({ children }: { children: ReactNode }) {
       currency: sdkCurrencyForCountry(contact.country),
       usdcAmount,
       fiatAmount,
+      fiatAmountLimit: fiatLimit(usdcAmount, placed.rate, "min"),
       rumaFee: feeCharge(placed.fee)?.amount,
     });
 
