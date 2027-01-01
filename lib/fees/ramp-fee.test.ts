@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fromMinor } from "@/lib/money/money";
-import { feeCharge, payoutFee, rampFeeOn, readRampFee, toUsdcUnits, waivesMinimum } from "./ramp-fee";
+import { feeCharge, payoutFee, rampFeeOn, rateOnlyFrom, readRampFee, toUsdcUnits, waivesMinimum } from "./ramp-fee";
 
 const T = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const usd = (cents: bigint) => fromMinor(cents, "USD");
@@ -46,9 +46,34 @@ describe("rampFeeOn", () => {
     expect(rampFeeOn(usd(10000n), on).currency).toBe("USD");
   });
 
+  it("caps the minimum at 2% of the amount, rounded down but at least a cent", () => {
+    expect(rampFeeOn(usd(100n), on).amount).toBe(2n);
+    expect(rampFeeOn(usd(123n), on).amount).toBe(2n);
+    expect(rampFeeOn(usd(499n), on).amount).toBe(9n);
+    expect(rampFeeOn(usd(500n), on).amount).toBe(10n);
+    expect(rampFeeOn(usd(1n), on).amount).toBe(1n);
+  });
+
+  it("never drops as the amount grows, which maxSend's search relies on", () => {
+    let last = 0n;
+    for (let cents = 1n; cents <= 10_000n; cents++) {
+      const fee = rampFeeOn(usd(cents), on).amount;
+      expect(fee >= last).toBe(true);
+      last = fee;
+    }
+  });
+
   it("is zero for nothing, and when off", () => {
     expect(rampFeeOn(usd(0n), on).amount).toBe(0n);
     expect(rampFeeOn(usd(10000n), readRampFee({})).amount).toBe(0n);
+  });
+});
+
+describe("rateOnlyFrom", () => {
+  it("is where the rate reaches the minimum, and no smaller amount pays more than it", () => {
+    expect(rateOnlyFrom(on)).toEqual(usd(4000n));
+    expect(rampFeeOn(usd(3999n), on)).toEqual(usd(10n));
+    expect(rampFeeOn(usd(4001n), on)).toEqual(usd(11n));
   });
 });
 
