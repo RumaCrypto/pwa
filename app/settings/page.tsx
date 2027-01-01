@@ -102,6 +102,12 @@ export default function SettingsPage() {
 
       <Section title={t("settings.security")}>
         <Card divided>
+          <ListRow
+            title={t("privateKey.title")}
+            subtitle={t("privateKey.rowHint")}
+            chevron
+            onClick={() => router.push("/settings/private-key")}
+          />
           <ListRow title={t("settings.signOut")} className="text-danger" onClick={handleSignOut} />
         </Card>
       </Section>
