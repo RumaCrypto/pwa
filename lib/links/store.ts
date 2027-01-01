@@ -12,7 +12,7 @@ export interface LinkAttempt {
   createdAt: number;
 }
 
-export type NewLink = Pick<LinkRecord, "id" | "userId" | "address" | "units" | "name" | "salt" | "language">;
+export type NewLink = Pick<LinkRecord, "id" | "userId" | "address" | "units" | "name" | "note" | "salt" | "language">;
 
 export interface LinkSnapshot {
   /** Its `id` is the one looked up, whatever the stored data says. */

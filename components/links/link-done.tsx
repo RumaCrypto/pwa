@@ -50,8 +50,8 @@ export function LinkDone({ id, done, onDone }: LinkDoneProps) {
       rows={
         <>
           <DetailRow label={t("activity.detail.date")} value={formatDayAndTime(new Date(done.paidAt * 1_000), language)} />
-          <DetailRow label={t("home.activity.service.rumaFee.out")} value="$0" />
-          {cost.kind === "paid" && <NetworkCostRow cost={cost} inDollars />}
+          <DetailRow label={t("home.activity.service.rumaFee.out")} value="US$0" />
+          {cost.kind === "paid" && <NetworkCostRow cost={cost} inDollars prefix="US" />}
         </>
       }
       footer={

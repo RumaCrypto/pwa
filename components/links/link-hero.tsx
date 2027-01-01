@@ -6,14 +6,14 @@ import { CARD_BACKGROUNDS } from "@/lib/settings/card-backgrounds";
 
 /** Long amounts shrink instead of wrapping. */
 function amountStyle(amount: string) {
-  if (amount.length > 12) return typography.heading1;
-  return amount.length > 8 ? typography.display3 : typography.display2;
+  if (amount.length > 14) return typography.heading1;
+  return amount.length > 10 ? typography.display3 : typography.display2;
 }
 
 interface LinkHeroProps {
   /** Above the amount, such as "Mario te pide". */
   label: ReactNode;
-  /** Already formatted, "$" included. */
+  /** Already formatted, "US$" included. */
   amount: string;
   /** Shows this name's initials above the label. */
   avatarName?: string;
@@ -44,5 +44,14 @@ export function LinkHero({ label, amount, avatarName, shape = "card", children }
       </Heading>
       {children && <div className="mt-2">{children}</div>}
     </section>
+  );
+}
+
+/** What the money is for, quoted: they are the words of whoever asks. */
+export function LinkNote({ note }: { note: string }) {
+  return (
+    <p style={typography.body2} className="wrap-anywhere">
+      “{note}”
+    </p>
   );
 }

@@ -5,6 +5,8 @@ export interface LinkFields {
   address: Address;
   units: bigint;
   name: string;
+  /** What the money is for, if they said. */
+  note?: string;
   salt: Hex;
 }
 
@@ -15,10 +17,15 @@ const FIELDS = [
   { type: "string" },
   { type: "bytes32" },
 ] as const;
+/** With a note: another version, so neither kind of link can pass for the other. */
+const NOTED_FIELDS = [...FIELDS, { type: "string" }] as const;
 
 /** The id summarizes the link's data, so altered data no longer matches its URL. */
-export function linkIdFor({ address, units, name, salt }: LinkFields): string {
-  const encoded = encodeAbiParameters(FIELDS, ["ruma:link-id:v1", address, units, name.normalize("NFC"), salt]);
+export function linkIdFor({ address, units, name, note, salt }: LinkFields): string {
+  const data = [address, units, name.normalize("NFC"), salt] as const;
+  const encoded = note
+    ? encodeAbiParameters(NOTED_FIELDS, ["ruma:link-id:v2", ...data, note.normalize("NFC")])
+    : encodeAbiParameters(FIELDS, ["ruma:link-id:v1", ...data]);
   const digest = hexToBytes(keccak256(encoded)).slice(0, 16);
   return base58.encode(digest).padStart(22, "1");
 }

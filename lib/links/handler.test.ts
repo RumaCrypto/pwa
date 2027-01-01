@@ -142,6 +142,35 @@ describe("createLink", () => {
     expect(await s.store.list(OWNER)).toHaveLength(1);
   });
 
+  it("keeps what the money is for, on the open link and on the owner's list", async () => {
+    const s = setup();
+    const { language, ...plain } = draft();
+    const fields = { ...plain, note: "Cena" };
+    const id = linkIdFor({ ...fields, units: 20_000_000n });
+    expect(await createLink({ ...fields, id, language }, OWNER, s.deps)).toMatchObject({ status: 201, body: { link: { note: "Cena" } } });
+    expect(await readLink(id, s.deps)).toMatchObject({ body: { link: { status: "open", note: "Cena" } } });
+
+    await cancelLink(id, OWNER, s.deps);
+    expect((await readLink(id, s.deps)).body.link).not.toHaveProperty("note");
+    expect(await listLinks(OWNER, s.deps)).toMatchObject({ body: { links: [{ status: "cancelled", note: "Cena" }] } });
+  });
+
+  it("refuses a note that is not allowed, not text, or not in the fingerprint", async () => {
+    const s = setup();
+    const create = (note: unknown) => createLink({ ...draft(), note }, OWNER, s.deps);
+    expect(await create("www.x.com")).toEqual(fail(400, "note-not-allowed"));
+    expect(await create(5)).toEqual(fail(400, "invalid"));
+    expect(await create("Cena")).toEqual(fail(400, "invalid"));
+    expect(await s.store.list(OWNER)).toEqual([]);
+  });
+
+  it("gives an altered note away", async () => {
+    const s = setup();
+    const id = await created(s);
+    alter(s, { note: "Renta" });
+    expect(await readLink(id, s.deps)).toEqual(fail(409, "tampered"));
+  });
+
   it("accepts a lowercase address and stores it checksummed", async () => {
     const s = setup();
     const body = draft();

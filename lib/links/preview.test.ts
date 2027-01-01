@@ -10,20 +10,20 @@ const open = {
 
 describe("linkPreview", () => {
   it.each([
-    ["es", "Mario te pide $20", "Ábrelo para ver los detalles"],
-    ["en", "Mario is asking you for $20", "Open it to see the details"],
-    ["pt", "Mario te pede $20", "Abra para ver os detalhes"],
+    ["es", "Mario te pide US$20", "Ábrelo para ver los detalles"],
+    ["en", "Mario is asking you for US$20", "Open it to see the details"],
+    ["pt", "Mario te pede US$20", "Abra para ver os detalhes"],
   ] as const)("says who asks and how much in %s", (language, title, description) => {
     expect(linkPreview(open, language)).toEqual({ title, description });
   });
 
   it("writes cents as the language does", () => {
-    expect(linkPreview({ ...open, units: "20050000" }, "es").title).toBe("Mario te pide $20,05");
-    expect(linkPreview({ ...open, units: "20050000" }, "en").title).toBe("Mario is asking you for $20.05");
+    expect(linkPreview({ ...open, units: "20050000" }, "es").title).toBe("Mario te pide US$20,05");
+    expect(linkPreview({ ...open, units: "20050000" }, "en").title).toBe("Mario is asking you for US$20.05");
   });
 
   it("still says it while a transfer is on its way", () => {
-    expect(linkPreview({ ...open, pending: true }, "es").title).toBe("Mario te pide $20");
+    expect(linkPreview({ ...open, pending: true }, "es").title).toBe("Mario te pide US$20");
   });
 
   it.each<[string, PublicLink | null]>([

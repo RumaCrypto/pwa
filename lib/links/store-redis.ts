@@ -29,7 +29,7 @@ local function int(n) return string.format('%.0f', n) end
 local function isBlocked(userId) return redis.call('EXISTS', '${linkBlockedKey("")}' .. userId) == 1 end
 `;
 
-// KEYS: link, owner's list. ARGV: id, userId, address, units, name, salt, language, open limit, daily limit.
+// KEYS: link, owner's list. ARGV: id, userId, address, units, name, salt, language, open limit, daily limit, note (may be empty).
 const CREATE = `${CLOCK}
 local owner = redis.call('HGET', KEYS[1], 'userId')
 if owner then
@@ -50,6 +50,7 @@ local expiresAt = now + ${LINK_TTL_MS}
 redis.call('HSET', KEYS[1],
   'id', ARGV[1], 'userId', ARGV[2], 'address', ARGV[3], 'units', ARGV[4], 'name', ARGV[5], 'salt', ARGV[6],
   'language', ARGV[7], 'createdAt', int(now), 'expiresAt', int(expiresAt), 'status', 'open')
+if ARGV[10] ~= '' then redis.call('HSET', KEYS[1], 'note', ARGV[10]) end
 redis.call('ZADD', KEYS[2], int(now), ARGV[1])
 redis.call('PEXPIREAT', KEYS[1], int(expiresAt + ${DELETE_AFTER_MS}))
 redis.call('PEXPIREAT', KEYS[2], int(expiresAt + ${DELETE_AFTER_MS}))
@@ -159,6 +160,7 @@ function toSnapshot([id, fields, ownerBlocked, attempts, now]: Snapshot): LinkSn
     address: f.address as Address,
     units: readable ? BigInt(f.units) : 0n,
     name: f.name,
+    ...(f.note && { note: f.note }),
     salt: f.salt as Hex,
     language: f.language as Language,
     createdAt: Number(f.createdAt),
@@ -181,11 +183,11 @@ export function createRedisLinkStore(redis: Pick<RedisClientType, "eval" | "set"
     (await redis.eval(script, { keys, arguments: args })) as unknown as T;
 
   return {
-    create: ({ id, userId, address, units, name, salt, language }, limits) =>
+    create: ({ id, userId, address, units, name, note, salt, language }, limits) =>
       run<CreateResult>(
         CREATE,
         [linkKey(id), linksKey(userId)],
-        [id, userId, address, units.toString(), name, salt, language, String(limits.open), String(limits.daily)],
+        [id, userId, address, units.toString(), name, salt, language, String(limits.open), String(limits.daily), note ?? ""],
       ),
     async get(id) {
       const found = await run<Snapshot | null>(GET, [], [id]);

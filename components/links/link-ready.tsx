@@ -6,7 +6,7 @@ import { Copy, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QrCode } from "@/components/ui/qr-code";
 import { Screen } from "@/components/ui/screen";
-import { LinkHero } from "@/components/links/link-hero";
+import { LinkHero, LinkNote } from "@/components/links/link-hero";
 import { useLinkStatus } from "@/components/links/own-links";
 import { typography } from "@/constants/typography";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
@@ -23,14 +23,14 @@ interface LinkReadyProps {
   id: string;
   url: string;
   amount: string;
-  showQr: boolean;
+  note?: string;
   /** The link is no longer open, so it must not be offered again. */
   onClosed: (id: string) => void;
   onBack: () => void;
 }
 
-/** A link already made: for its QR, or when the share menu didn't open by itself. */
-export function LinkReady({ api, id, url, amount, showQr, onClosed, onBack }: LinkReadyProps) {
+/** A link just made, with every way to hand it over. */
+export function LinkReady({ api, id, url, amount, note, onClosed, onBack }: LinkReadyProps) {
   const { t } = useI18n();
   const statusOf = useLinkStatus();
   const [closed, setClosed] = useState<ClosedLink | null>(null);
@@ -72,19 +72,21 @@ export function LinkReady({ api, id, url, amount, showQr, onClosed, onBack }: Li
 
   return (
     <Screen
+      className="pt-5!"
       title={t("links.ready.title")}
       onBack={onBack}
       backLabel={t("common.back")}
       footer={
-        <div className="flex flex-col gap-3">
+        // Side by side: stacked, they would cover the link on short phones.
+        <div className="flex flex-row-reverse gap-3">
           {shares && (
-            // Copying is still there if the menu fails again.
-            <Button onClick={() => shareUrl(url)}>
+            // Copying is still there if the menu fails.
+            <Button className="flex-3" onClick={() => shareUrl(url)}>
               <Share2 size={18} aria-hidden />
               {t("receive.share")}
             </Button>
           )}
-          <Button variant={shares ? "secondary" : "primary"} onClick={() => copy(url)}>
+          <Button className="flex-2" variant={shares ? "secondary" : "primary"} onClick={() => copy(url)}>
             <Copy size={18} aria-hidden />
             <span aria-live="polite">{copied === "done" ? t("receive.copied") : t("receive.copy")}</span>
           </Button>
@@ -92,18 +94,14 @@ export function LinkReady({ api, id, url, amount, showQr, onClosed, onBack }: Li
       }
     >
       <div ref={content} tabIndex={-1} className="flex flex-col outline-none">
-        <LinkHero label={t("links.youAsk")} amount={amount} />
-        {showQr && (
-          <>
-            <div className="mt-6 flex justify-center">
-              <QrCode value={url} size={220} label={t("links.ready.qrLabel")} />
-            </div>
-            <p style={typography.body3} className="mt-3 text-center text-text-tertiary">
-              {t("links.ready.qrHint")}
-            </p>
-          </>
-        )}
-        <p style={typography.body5} className="mt-6 select-all break-all text-center text-primary">
+        <LinkHero label={t("links.youAsk")} amount={amount}>{note && <LinkNote note={note} />}</LinkHero>
+        <div className="mt-4 flex justify-center">
+          <QrCode value={url} size={170} label={t("links.ready.qrLabel")} />
+        </div>
+        <p style={typography.body3} className="mt-2 text-center text-text-tertiary">
+          {t("links.ready.qrHint")}
+        </p>
+        <p style={typography.body5} className="mt-4 select-all break-all text-center text-primary">
           {url}
         </p>
         <p style={typography.body4} className="mt-2 text-center text-text-tertiary">

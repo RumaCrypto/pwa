@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatLinkAmount, linkName, linkUnits, publicLink, type LinkRecord } from "./rules";
+import { formatLinkAmount, linkName, linkNote, linkUnits, publicLink, type LinkRecord } from "./rules";
 
 describe("linkName", () => {
   it("trims and collapses spaces", () => {
@@ -101,14 +101,14 @@ describe("linkUnits", () => {
 
 describe("formatLinkAmount", () => {
   it("drops the cents of a whole amount", () => {
-    expect(formatLinkAmount(20_000_000n, "es")).toBe("$20");
+    expect(formatLinkAmount(20_000_000n, "es")).toBe("US$20");
   });
 
   it("uses the language's decimal separator", () => {
-    expect(formatLinkAmount(20_050_000n, "es")).toBe("$20,05");
-    expect(formatLinkAmount(20_050_000n, "pt")).toBe("$20,05");
-    expect(formatLinkAmount(20_050_000n, "en")).toBe("$20.05");
-    expect(formatLinkAmount(20_500_000n, "en")).toBe("$20.50");
+    expect(formatLinkAmount(20_050_000n, "es")).toBe("US$20,05");
+    expect(formatLinkAmount(20_050_000n, "pt")).toBe("US$20,05");
+    expect(formatLinkAmount(20_050_000n, "en")).toBe("US$20.05");
+    expect(formatLinkAmount(20_500_000n, "en")).toBe("US$20.50");
   });
 });
 
@@ -179,5 +179,22 @@ describe("publicLink", () => {
       expect(publicLink({ ...each, blocked: true }, ctx)).toEqual(blocked);
       expect(publicLink(each, { ...ctx, ownerBlocked: true })).toEqual(blocked);
     }
+  });
+});
+
+describe("linkNote", () => {
+  it("is optional", () => {
+    expect(linkNote("")).toEqual({ ok: true });
+    expect(linkNote("   ")).toEqual({ ok: true });
+  });
+
+  it("tidies spaces and accents, and cuts at 40 letters", () => {
+    expect(linkNote("  Cena   del vi\u0065\u0301rnes ")).toEqual({ ok: true, note: "Cena del vi\u00e9rnes" });
+    expect(linkNote("a".repeat(41))).toEqual({ ok: true, note: "a".repeat(40) });
+    expect(linkNote(`${"a".repeat(39)}😀`)).toEqual({ ok: true, note: "a".repeat(39) });
+  });
+
+  it.each(["mira www.x.com", "https://x.co", "ruma.life", "Soporte Ruma", "0x1234abcd", "Ce\u200bna"])("refuses %s", (raw) => {
+    expect(linkNote(raw)).toEqual({ ok: false });
   });
 });

@@ -19,6 +19,23 @@ describe("linkIdFor", () => {
   });
 });
 
+describe("a link with a note", () => {
+  const noted = { ...F, note: "Cena" };
+  const id = linkIdFor(noted);
+
+  it("has its own id, and no note is the same as an empty one", () => {
+    expect(id).not.toBe(ID);
+    expect(linkIdFor({ ...F, note: "" })).toBe(ID);
+  });
+
+  it("no longer matches if the note is changed, removed or added", () => {
+    expect(matchesLinkId(id, noted)).toBe(true);
+    expect(matchesLinkId(id, { ...F, note: "Renta" })).toBe(false);
+    expect(matchesLinkId(id, F)).toBe(false);
+    expect(matchesLinkId(ID, noted)).toBe(false);
+  });
+});
+
 describe("matchesLinkId", () => {
   it("accepts the data the id was made from", () => {
     expect(matchesLinkId(ID, F)).toBe(true);

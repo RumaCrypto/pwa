@@ -77,6 +77,7 @@ export function LinkOwner({ link, url, onCancel, onBack }: LinkOwnerProps) {
       <div className="mt-3 divide-y divide-border-light border-b border-border-light">
         <DetailRow label={t("activity.detail.status")} value={t(link.pending ? "links.own.confirming" : "links.owner.open")} />
         <DetailRow label={t("card.expires")} value={formatDayAndTime(new Date(link.expiresAt), language)} />
+        {link.note && <DetailRow label={t("links.note")} value={<span className="wrap-anywhere">{link.note}</span>} />}
         <DetailRow label={t("links.seenAs")} value={<span className="wrap-anywhere">{link.name}</span>} />
       </div>
 

@@ -1,17 +1,19 @@
 "use client";
 
+import { useState } from "react";
 import { CircleCheck } from "lucide-react";
 
-import { LinkHero } from "@/components/links/link-hero";
+import { AddressText } from "@/components/cashflow/address-text";
+import { LinkHero, LinkNote } from "@/components/links/link-hero";
 import { ReportLink } from "@/components/links/report-link";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { DetailRow } from "@/components/ui/detail-row";
 import { Screen } from "@/components/ui/screen";
 import { typography } from "@/constants/typography";
+import { useLocalAmount } from "@/hooks/use-local-amount";
 import { findRumaContact } from "@/lib/contacts/contacts";
 import { useContacts } from "@/lib/contacts/contacts-context";
-import { truncateAddress } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { formatLinkAmount } from "@/lib/links/rules";
 import { displayCents, type LinkScreen } from "@/lib/links/screen-state";
@@ -31,7 +33,9 @@ interface LinkOpenProps {
   onContinue: () => void;
 }
 
-/** Who asks, how much, to which account, and one button. */
+const revealed = (element: HTMLElement | null) => element?.scrollIntoView({ block: "center" });
+
+/** Who asks, how much, what for, and one button. */
 export function LinkOpen({ id, screen, balance, sending, checking = false, notice, onSend, onAdd, onContinue }: LinkOpenProps) {
   const { t, language } = useI18n();
   const { contacts } = useContacts();
@@ -39,6 +43,8 @@ export function LinkOpen({ id, screen, balance, sending, checking = false, notic
   const contact = findRumaContact(contacts, link.address);
   const name = contact?.name ?? link.name;
   const amount = formatLinkAmount(BigInt(link.units), language);
+  const local = useLocalAmount(BigInt(link.units));
+  const [showAccount, setShowAccount] = useState(false);
   const above = (units: bigint) => formatLinkAmount(displayCents(units, "up"), language);
 
   return (
@@ -82,10 +88,12 @@ export function LinkOpen({ id, screen, balance, sending, checking = false, notic
         </>
       }
     >
-      <LinkHero shape="top" avatarName={name} label={t("links.asks", { name })} amount={amount} />
+      <LinkHero shape="top" avatarName={name} label={t("links.asks", { name })} amount={amount}>
+        {link.note && <LinkNote note={link.note} />}
+      </LinkHero>
 
-      <div className="mt-3 divide-y divide-border-light border-b border-border-light">
-        <DetailRow label={t("links.account")} value={truncateAddress(link.address)} />
+      <div className="mt-3 divide-y divide-border-light border-border-light not-empty:border-b">
+        {local && <DetailRow label={t("links.local")} value={local} />}
         {balance !== null && <DetailRow label={t("home.balance.label")} value={formatLinkAmount(displayCents(balance, "down"), language)} />}
       </div>
 
@@ -98,6 +106,25 @@ export function LinkOpen({ id, screen, balance, sending, checking = false, notic
         <Callout title={t("links.know", { name })} className="mt-5 wrap-anywhere">
           {t("links.identity", { name })}
         </Callout>
+      )}
+
+      {showAccount ? (
+        // Brought into view: on short phones it opens behind the buttons.
+        <div ref={revealed} className="mt-4 wrap-anywhere">
+          <p style={typography.body4} className="mb-1 text-text-tertiary">
+            {t("links.account")}
+          </p>
+          <AddressText address={link.address} />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setShowAccount(true)}
+          style={typography.label3}
+          className="mt-1 min-h-11 self-start text-left text-primary wrap-anywhere active:opacity-70"
+        >
+          {t("links.viewAccount", { name })}
+        </button>
       )}
     </Screen>
   );

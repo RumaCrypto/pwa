@@ -52,7 +52,10 @@ export async function drawReceipt(data: ReceiptData, { t, language, origin }: Dr
   drawCard(ctx, layout.cardBottom, layout.divider);
   if (rumi) drawRumi(ctx, rumi);
   drawBadge(ctx, pen, text.badge);
-  pen.write(text.amount, LEFT, layout.amount.baseline, { size: layout.amount.size, weight: 700, color: NAVY, spacing: -0.045 });
+  // "US$499,99" is wider than the card at the designed size.
+  const { baseline, size } = layout.amount;
+  const fit = Math.min(1, (RIGHT - LEFT) / (pen.width(text.amount, size, 700) * 0.95));
+  pen.write(text.amount, LEFT, baseline, { size: Math.floor(size * fit), weight: 700, color: NAVY, spacing: -0.045 });
 
   lines.forEach((people, i) => {
     let x = LEFT;

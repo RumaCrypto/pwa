@@ -35,6 +35,13 @@ describe("draftLink", () => {
     expect(messy).toEqual(draft);
   });
 
+  it("covers the note, cleaned", () => {
+    const noted = draftLink({ address: MARIO, units: 1_000_000n, name: "Ana", note: "  Cena ", salt: SALT });
+    expect(noted.fields.note).toBe("Cena");
+    expect(matchesLinkId(noted.id, noted.fields)).toBe(true);
+    expect(() => draftLink({ address: MARIO, units: 1_000_000n, name: "Ana", note: "x.com" })).toThrow("note-not-allowed");
+  });
+
   it("makes a new salt each time", () => {
     const input = { address: MARIO, units: 1_000_000n, name: "Ana" };
     expect(draftLink(input).id).not.toBe(draftLink(input).id);

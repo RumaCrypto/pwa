@@ -14,13 +14,15 @@ interface ScreenProps {
   /** Shown only alongside a title. Defaults to `router.back()`. */
   onBack?: () => void;
   backLabel?: string;
+  /** Beside the title, at the end of the row. */
+  action?: ReactNode;
   step?: { current: number; total: number };
   /** Pinned to the bottom, above the content, as the primary call to action. */
   footer?: ReactNode;
   className?: string;
 }
 
-export function Screen({ children, title, onBack, backLabel, step, footer, className }: ScreenProps) {
+export function Screen({ children, title, onBack, backLabel, action, step, footer, className }: ScreenProps) {
   const router = useRouter();
 
   return (
@@ -35,7 +37,8 @@ export function Screen({ children, title, onBack, backLabel, step, footer, class
             >
               <ArrowLeft size={18} />
             </button>
-            <h1 style={typography.heading2}>{title}</h1>
+            <h1 style={typography.heading2} className={clsx(action && "min-w-0 flex-1")}>{title}</h1>
+            {action}
           </div>
           {step && (
             <div className="mt-4 pl-13">

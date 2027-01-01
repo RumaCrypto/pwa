@@ -4,7 +4,7 @@ import type { Language } from "../i18n/languages";
 import { within } from "./deadline";
 import { linkIdFor, matchesLinkId, newSalt, type LinkFields } from "./fingerprint";
 import type { LinkErrorCode, OwnLink } from "./handler";
-import { linkName, type PublicLink } from "./rules";
+import { linkName, linkNote, type PublicLink } from "./rules";
 
 /** The server's codes, plus the ones only the phone can tell. */
 export type LinkClientCode = LinkErrorCode | "network" | "signed-out";
@@ -22,10 +22,12 @@ export interface LinkDraft {
 }
 
 /** The phone computes the id, so the URL it shares can't be swapped by the server. */
-export function draftLink({ address, units, name, salt = newSalt() }: Omit<LinkFields, "salt"> & { salt?: Hex }): LinkDraft {
+export function draftLink({ address, units, name, note, salt = newSalt() }: Omit<LinkFields, "salt"> & { salt?: Hex }): LinkDraft {
   const named = linkName(name);
   if (!named.ok) throw new LinkApiError("name-not-allowed");
-  const fields = { address: getAddress(address), units, name: named.name, salt };
+  const noted = linkNote(note ?? "");
+  if (!noted.ok) throw new LinkApiError("note-not-allowed");
+  const fields = { address: getAddress(address), units, name: named.name, ...(noted.note && { note: noted.note }), salt };
   return { id: linkIdFor(fields), fields };
 }
 
@@ -36,9 +38,9 @@ export function linkUrl(origin: string, id: string): string {
 /** Whether an open link still says what its id says. The others carry nothing to send to. */
 function intact(id: string, link: PublicLink): boolean {
   if (link.status !== "open") return true;
-  const { address, units, name, salt } = link;
+  const { address, units, name, note, salt } = link;
   try {
-    return matchesLinkId(id, { address, units: BigInt(units), name, salt });
+    return matchesLinkId(id, { address, units: BigInt(units), name, note, salt });
   } catch {
     return false;
   }

@@ -163,6 +163,6 @@ function useNoticeText() {
     if (!notice) return null;
     if (notice.kind !== "gas") return { kind: notice.kind, text: t(`links.${notice.kind}`), add: false };
     // In dollars, like every amount on this screen.
-    return { kind: notice.kind, text: gasErrorMessage(notice.cause, t, format, { kind: "usdc" }) ?? t("links.notStarted"), add: true };
+    return { kind: notice.kind, text: gasErrorMessage(notice.cause, t, (money) => `US${format(money)}`, { kind: "usdc" }) ?? t("links.notStarted"), add: true };
   };
 }

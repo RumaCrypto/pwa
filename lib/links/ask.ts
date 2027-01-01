@@ -7,11 +7,6 @@ import { linkUnits, type PublicLink } from "./rules";
 
 export type ClosedLink = Exclude<PublicLink, { status: "open" }>;
 
-/** The amount /qr hands over; anything else starts empty. */
-export function amountFromQuery(raw: string | null): string {
-  return raw !== null && /^\d{1,3}(\.\d{1,2})?$/.test(raw) ? raw : "";
-}
-
 export type AskAmount = { ok: true; units: bigint } | { ok: false; reason: "empty" | "low" | "high" };
 
 const UNITS_PER_CENT = 10_000n;
@@ -41,6 +36,7 @@ const ERROR_KEYS = new Map<string, TranslationKey>([
   ["disabled", "links.error.disabled"],
   ["blocked", "links.error.blocked"],
   ["name-not-allowed", "links.name.notAllowed"],
+  ["note-not-allowed", "links.note.notAllowed"],
   ["not-your-wallet", "links.error.notYourWallet"],
   ["tampered", "links.tampered"],
 ]);

@@ -101,6 +101,19 @@ describe("a send that works", () => {
     expect(saved()).toBeNull();
   });
 
+  it("sends to a link with a note, and not if the note was changed", async () => {
+    const noted = { ...fields, note: "Cena" };
+    const id = linkIdFor(noted);
+    forgetTabSend(ANA, id);
+    const altered = setup();
+    expect(await codeOf(sendLink({ id, ...noted, note: "Renta" }, ANA, altered.deps))).toBe("changed");
+    expect(altered.deps.sign).not.toHaveBeenCalled();
+
+    const { deps } = setup();
+    await sendLink({ id, ...noted }, ANA, deps);
+    expect(deps.submit).toHaveBeenCalledOnce();
+  });
+
   it("signs and sends the link's own address and amount, whatever the server says", async () => {
     const { deps } = setup({ attempt: async () => ({ validBefore: NOW + 600, fromBlock: 990n, address: OTHER, units: "500000000" }) });
     await sendLink(link, ANA, deps);

@@ -46,11 +46,11 @@ export function receiptText(data: ReceiptData, t: Translate, language: Language)
     : [{ lead: t("receipt.onlyTo"), name: data.to }];
   const rows = [
     { label: t("activity.detail.date"), value: receiptDate(new Date(data.paidAt * 1_000), language) },
-    { label: t("home.activity.service.rumaFee.out"), value: "$0" },
+    { label: t("home.activity.service.rumaFee.out"), value: "US$0" },
   ];
   // As on the done screen: only when the person paid it, in dollars.
   const { network, networkBelowMinimum } = operatingCostsSummary(null, parseNetworkCost(data.networkCost), { kind: "usdc" });
-  if (network) rows.push({ label: t("operatingCosts.network"), value: `${networkBelowMinimum ? "< " : ""}${formatMoney(network, language)}` });
+  if (network) rows.push({ label: t("operatingCosts.network"), value: `${networkBelowMinimum ? "< " : ""}US${formatMoney(network, language)}` });
 
   return {
     badge: t("receipt.badge"),

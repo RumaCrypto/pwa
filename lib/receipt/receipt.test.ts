@@ -22,9 +22,9 @@ describe("receiptText", () => {
   it("reads like the design", () => {
     expect(text()).toEqual({
       badge: "Envío completado",
-      amount: "$20",
+      amount: "US$20",
       people: [{ lead: "De", name: "Ana" }, { lead: "para", name: "Mario" }],
-      rows: [{ label: "Fecha", value: "31 dic 2026, 10:15" }, { label: "Comisión de Ruma", value: "$0" }],
+      rows: [{ label: "Fecha", value: "31 dic 2026, 10:15" }, { label: "Comisión de Ruma", value: "US$0" }],
       scan: "Escanéalo para comprobarlo en Ruma",
       scanHint: "El estado se consulta en vivo.\nNo depende de esta imagen.",
       note: "Envío entre cuentas de Ruma. No es un comprobante bancario",
@@ -39,10 +39,10 @@ describe("receiptText", () => {
   });
 
   it.each([
-    ["500000000", "es", "$500"],
-    ["20050000", "es", "$20,05"],
-    ["20050000", "en", "$20.05"],
-    ["499990000", "pt", "$499,99"],
+    ["500000000", "es", "US$500"],
+    ["20050000", "es", "US$20,05"],
+    ["20050000", "en", "US$20.05"],
+    ["499990000", "pt", "US$499,99"],
   ] as const)("shows %s in %s as %s", (units, language, amount) => expect(text({ units }, language).amount).toBe(amount));
 
   it.each([["en", "Dec 31, 2026, 10:15 AM"], ["pt", "31 dez 2026, 10:15"]] as const)("dates it in full in %s", (language, value) =>
@@ -50,8 +50,8 @@ describe("receiptText", () => {
 
   it("shows the network cost only when it was paid, in dollars", () => {
     const cost = (networkCost?: string) => text({ networkCost }).rows[2];
-    expect(cost("paid:20000")).toEqual({ label: "Costo de red", value: "$0,02" });
-    expect(cost("paid:4200")).toEqual({ label: "Costo de red", value: "< $0,01" });
+    expect(cost("paid:20000")).toEqual({ label: "Costo de red", value: "US$0,02" });
+    expect(cost("paid:4200")).toEqual({ label: "Costo de red", value: "< US$0,01" });
     for (const none of ["free", "included", undefined, "paid:x"]) expect(cost(none)).toBeUndefined();
   });
 

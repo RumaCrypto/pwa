@@ -50,7 +50,7 @@ export function useLink(id: string, wallet: Address | null, signedIn: boolean | 
       balance: refetch,
       getWallet,
       send: ({ walletClient, address, gasCharges, signTypedData }, storage) =>
-        sendLink({ id, address: link.address, units: BigInt(link.units), name: link.name, salt: link.salt }, address, {
+        sendLink({ id, address: link.address, units: BigInt(link.units), name: link.name, note: link.note, salt: link.salt }, address, {
           attempt: api.attempt,
           chain,
           sign: signTypedData,

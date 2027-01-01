@@ -96,7 +96,7 @@ export async function sendLink(link: LinkFields & { id: string }, wallet: Addres
 }
 
 /** Everything before the wallet can send: any failure here moved nothing. */
-async function prepare({ id, address, units, name, salt }: LinkFields & { id: string }, wallet: Address, deps: SendDeps) {
+async function prepare({ id, address, units, name, note, salt }: LinkFields & { id: string }, wallet: Address, deps: SendDeps) {
   const stopIfSaved = () => {
     const saved = readPendingSend(deps.storage, wallet, id);
     if (saved) throw new LinkSendError("already-sending", { saved });
@@ -108,7 +108,7 @@ async function prepare({ id, address, units, name, salt }: LinkFields & { id: st
     const { validBefore, fromBlock } = await deps.attempt(id, wallet).catch((cause: unknown) => {
       throw new LinkSendError(attemptCode(cause), { cause });
     });
-    if (!matchesLinkId(id, { address, units, name, salt })) throw new LinkSendError("changed");
+    if (!matchesLinkId(id, { address, units, name, note, salt })) throw new LinkSendError("changed");
     const checkExpiry = async () => {
       const { timestamp } = await deps.chain.head();
       if (validBefore <= timestamp || validBefore > timestamp + MAX_VALIDITY_S) throw new Error("The expiry is out of range");

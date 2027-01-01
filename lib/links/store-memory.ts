@@ -35,7 +35,7 @@ export function createMemoryLinkStore(now: () => number = Date.now): MemoryLinkS
   };
 
   return {
-    async create({ id, userId, address, units, name, salt, language }, limits) {
+    async create({ id, userId, address, units, name, note, salt, language }, limits) {
       const existing = find(id);
       if (existing) return existing.record.userId === userId ? "exists" : "taken";
       if (blockedUsers.has(userId)) return "blocked";
@@ -44,7 +44,7 @@ export function createMemoryLinkStore(now: () => number = Date.now): MemoryLinkS
       const createdAt = now();
       if (own.filter((record) => record.createdAt > createdAt - DAY_MS).length >= limits.daily) return "daily-limit";
       const record: LinkRecord = {
-        id, userId, address, units, name, salt, language,
+        id, userId, address, units, name, ...(note && { note }), salt, language,
         createdAt, expiresAt: createdAt + LINK_TTL_MS, status: "open", blocked: false,
       };
       links.set(id, { record, attempts: new Map() });

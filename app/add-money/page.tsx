@@ -8,7 +8,6 @@ import { TopUpNotice } from "@/components/links/top-up-notice";
 import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
-import { FLAGS } from "@/lib/flags";
 import { ADD_METHODS, enabledMethods, isAdvanced } from "@/lib/cashflow/methods";
 
 export default function AddMoneyScreen() {
@@ -42,7 +41,6 @@ export default function AddMoneyScreen() {
             />
           )
         )}
-        {FLAGS.requestLinks && <OptionCard title={t("links.entry")} description={t("links.entryHint")} href="/receive" />}
         <OptionCard title={t("receive.entry")} description={t("receive.entryHint")} href="/qr" />
       </div>
     </Screen>

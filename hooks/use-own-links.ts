@@ -27,7 +27,7 @@ export function useOwnLinks(api: LinkApi) {
           // Not verified means "we don't know": the row stays as it was.
           const link = await api.verify(id).catch(() => null);
           if (!link || turn !== latest.current) return;
-          setLinks((current) => current && sortOwnLinks(current.map((each) => (each.id === id ? { ...link, id, createdAt } : each))));
+          setLinks((current) => current && sortOwnLinks(current.map((each) => (each.id === id ? { ...link, id, createdAt, note: each.note } : each))));
         }),
       );
     } catch {

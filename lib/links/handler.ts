@@ -5,7 +5,7 @@ import { within } from "./deadline";
 import { isLinkId, matchesLinkId } from "./fingerprint";
 import type { LinkLimits } from "./limits";
 import { logFailure, shortId, stopwatch, watch, type LinkLog } from "./log";
-import { linkName, linkUnits, publicLink, type LinkRecord, type PublicLink } from "./rules";
+import { linkName, linkNote, linkUnits, publicLink, type LinkRecord, type PublicLink } from "./rules";
 import type { LinkAttempt, LinkSnapshot, LinkStore } from "./store";
 import { checkHash, resolveAttempt } from "./verify";
 
@@ -22,10 +22,11 @@ export interface LinkDeps {
 }
 
 export type HandlerResult = { status: number; body: Record<string, unknown> };
-export type OwnLink = PublicLink & { id: string; createdAt: number };
+/** The note stays on the person's own list after the link closes. */
+export type OwnLink = PublicLink & { id: string; createdAt: number; note?: string };
 
 export type LinkErrorCode =
-  | "disabled" | "not-found" | "invalid" | "name-not-allowed" | "not-your-wallet" | "open-limit" | "daily-limit"
+  | "disabled" | "not-found" | "invalid" | "name-not-allowed" | "note-not-allowed" | "not-your-wallet" | "open-limit" | "daily-limit"
   | "closed" | "blocked" | "own-link" | "busy" | "rate-limited" | "unavailable" | "tampered";
 
 export const failure = (status: number, error: LinkErrorCode): HandlerResult => ({ status, body: { error } });
@@ -75,7 +76,11 @@ async function load(id: string, deps: LinkDeps): Promise<LinkSnapshot> {
 
 const shown = ({ record, ownerBlocked, attempts, now }: LinkSnapshot): PublicLink =>
   publicLink(record, { now, ownerBlocked, pending: attempts.length > 0 });
-const owned = (id: string, snapshot: LinkSnapshot): OwnLink => ({ ...shown(snapshot), id, createdAt: snapshot.record.createdAt });
+const owned = (id: string, snapshot: LinkSnapshot): OwnLink => {
+  const { createdAt, note } = snapshot.record;
+  const link = shown(snapshot);
+  return { ...link, ...(note && link.status !== "blocked" && { note }), id, createdAt };
+};
 
 const isOpen = ({ record, now }: LinkSnapshot) => record.status === "open" && now < record.expiresAt;
 const hasExpired = (attempt: LinkAttempt, now: number) => now / 1_000 > attempt.validBefore;
@@ -140,17 +145,19 @@ async function complete(id: string, paid: { txHash: Hex; paidAt: number }, [atte
 export function createLink(body: unknown, userId: string, deps: LinkDeps): Promise<HandlerResult> {
   return answer(deps, null, async (took) => {
     await requireOn(deps);
-    const { id, units: rawUnits, name: rawName, address: rawAddress, salt, language } = fieldsOf(body);
+    const { id, units: rawUnits, name: rawName, note: rawNote = "", address: rawAddress, salt, language } = fieldsOf(body);
     const units = linkUnits(rawUnits);
     if (
-      !isLinkId(id) || units === null || typeof rawName !== "string" ||
+      !isLinkId(id) || units === null || typeof rawName !== "string" || typeof rawNote !== "string" ||
       typeof rawAddress !== "string" || !isAddress(rawAddress, { strict: false }) ||
       !isBytes32(salt) || typeof language !== "string" || !isLanguage(language)
     ) return failure(400, "invalid");
 
     const named = linkName(rawName);
     if (!named.ok) return failure(400, named.reason === "empty" ? "invalid" : "name-not-allowed");
-    const fields = { address: getAddress(rawAddress), units, name: named.name, salt };
+    const noted = linkNote(rawNote);
+    if (!noted.ok) return failure(400, "note-not-allowed");
+    const fields = { address: getAddress(rawAddress), units, name: named.name, ...(noted.note && { note: noted.note }), salt };
     if (!matchesLinkId(id, fields)) return failure(400, "invalid");
     if (!(await deps.ownsWallet(userId, fields.address))) return failure(403, "not-your-wallet");
 

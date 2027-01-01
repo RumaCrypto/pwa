@@ -1,18 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Address, Hex } from "viem";
-import { amountFromQuery, askErrorKey, askUnits, closedLink, keepDraft, mayChange, sortOwnLinks } from "./ask";
+import { askErrorKey, askUnits, closedLink, keepDraft, mayChange, sortOwnLinks } from "./ask";
 import type { OwnLink } from "./handler";
 import type { PublicLink } from "./rules";
 
 const MARIO = "0x1111111111111111111111111111111111111111" as Address;
 const OTHER = "0x2222222222222222222222222222222222222222" as Address;
-
-describe("amountFromQuery", () => {
-  it.each(["1", "20", "20.5", "20.05", "500", "999.99"])("takes %s", (raw) => expect(amountFromQuery(raw)).toBe(raw));
-  it.each([null, "", "20.", ".5", "20,05", "20.055", "1000", "-5", "2e2", "20 ", "20\n", "٢"])("ignores %j", (raw) =>
-    expect(amountFromQuery(raw)).toBe(""),
-  );
-});
 
 describe("askUnits", () => {
   it.each([

@@ -25,13 +25,26 @@ export function OwnLinks({ links, failed, onRetry }: OwnLinksProps) {
   const [all, setAll] = useState(false);
   // An old list is better than an error.
   const showError = failed && !links;
-  if (!showError && !links?.length) return null;
+  if (!showError && !links) {
+    return (
+      <p style={typography.body3} className="text-text-secondary">
+        {t("common.loading")}
+      </p>
+    );
+  }
+  if (links?.length === 0) {
+    return (
+      <div className="py-12 text-center">
+        <p style={typography.heading4}>{t("links.own.empty")}</p>
+        <p style={typography.body3} className="mt-1 text-balance text-text-tertiary">
+          {t("links.own.emptyHint")}
+        </p>
+      </div>
+    );
+  }
 
   return (
-    <section className="mt-8">
-      <h2 style={typography.heading3} className="mb-3">
-        {t("links.own.title")}
-      </h2>
+    <section>
       {showError ? (
         <Card padded className="flex items-center justify-between gap-3">
           <p style={typography.body3} className="text-text-tertiary">
@@ -78,12 +91,13 @@ function OwnLinkRow({ link }: { link: OwnLink }) {
   const router = useRouter();
   const { t, language } = useI18n();
   const status = useLinkStatus();
+  const noted = link.note ? ` · ${link.note}` : "";
 
   return (
     <ListRow
       chevron
       onClick={() => router.push(`/p/${link.id}`)}
-      title={link.status === "blocked" ? t("links.own.blocked") : formatLinkAmount(BigInt(link.units), language)}
+      title={link.status === "blocked" ? t("links.own.blocked") : <span className="wrap-anywhere">{formatLinkAmount(BigInt(link.units), language)}{noted}</span>}
       subtitle={link.status === "blocked" ? undefined : status(link)}
     />
   );

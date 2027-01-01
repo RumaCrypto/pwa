@@ -38,6 +38,7 @@ import { useUsername } from "@/lib/settings/use-username";
 import { emailName } from "@/lib/settings/username";
 import { NameSheet } from "@/components/settings/name-sheet";
 import { OwnWalletBanner } from "@/components/cashflow/own-wallet-banner";
+import { OpenRequestsRow } from "@/components/links/open-requests-row";
 import { PendingLinkBanner } from "@/components/links/pending-link-banner";
 import { BalanceCard } from "@/components/home/balance-card";
 import { useBalanceHidden, useCardBackground } from "@/lib/settings/home-card-settings";
@@ -112,10 +113,17 @@ export default function HomePage() {
   return (
     <Screen
       footer={
-        <Button onClick={() => router.push("/send")} className="flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(0,87,255,0.3)]">
-          <ArrowRight size={20} aria-hidden />
-          {t("home.sendMoney")}
-        </Button>
+        <div className="flex gap-3">
+          {FLAGS.requestLinks && (
+            <Button variant="secondary" className="flex-2" onClick={() => router.push("/receive")}>
+              {t("links.ask")}
+            </Button>
+          )}
+          <Button onClick={() => router.push("/send")} className="flex-3 shadow-[0_8px_24px_rgba(0,87,255,0.3)]">
+            <ArrowRight size={20} aria-hidden />
+            {t(FLAGS.requestLinks ? "home.send" : "home.sendMoney")}
+          </Button>
+        </div>
       }
     >
       <PullIndicator pull={pull} refreshing={refreshing} label={t("common.refreshing")} />
@@ -228,6 +236,7 @@ export default function HomePage() {
 
       <OwnWalletBanner />
       <PendingLinkBanner />
+      <OpenRequestsRow />
 
       <SectionTitle className="mt-8">{t("home.sendTo")}</SectionTitle>
       <div className="-mx-6 flex gap-4 overflow-x-auto px-6 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

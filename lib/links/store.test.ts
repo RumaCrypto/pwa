@@ -111,6 +111,13 @@ describe.each([
       expect({ ownerBlocked, attempts }).toEqual({ ownerBlocked: false, attempts: [] });
     });
 
+    it("keeps a note, when there is one", async () => {
+      const link = { ...newLink(), note: "Cena 🍕" };
+      expect(await store.create(link, LIMITS)).toBe("created");
+      expect((await store.get(link.id))?.record.note).toBe("Cena 🍕");
+      expect((await store.get((await created()).id))?.record).not.toHaveProperty("note");
+    });
+
     it("has nothing for an unknown id or user", async () => {
       const id = random();
       expect(await store.get(id)).toBeNull();

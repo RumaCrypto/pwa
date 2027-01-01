@@ -16,6 +16,9 @@ interface NameSheetProps {
   current: string | null;
   placeholder: string;
   onSave: (text: string) => void;
+  /** For another short text than the name. */
+  title?: string;
+  maxLength?: number;
   /** Replaces the home screen's explanation. */
   hint?: string;
   /** Why a name can't be saved, or null when it can. */
@@ -23,7 +26,7 @@ interface NameSheetProps {
 }
 
 /** Sets the header name from the home screen, so it isn't only reachable from Settings. */
-export function NameSheet({ open, onClose, current, placeholder, onSave, hint, validate }: NameSheetProps) {
+export function NameSheet({ open, onClose, current, placeholder, onSave, title, maxLength = USERNAME_MAX_LENGTH, hint, validate }: NameSheetProps) {
   const { t } = useI18n();
   const [draft, setDraft] = useState("");
   const [tried, setTried] = useState(false);
@@ -51,7 +54,7 @@ export function NameSheet({ open, onClose, current, placeholder, onSave, hint, v
     <Sheet
       open={open}
       onClose={onClose}
-      title={t("settings.username")}
+      title={title ?? t("settings.username")}
       closeLabel={t("common.back")}
       footer={
         <Button variant="black" onClick={save}>
@@ -64,7 +67,7 @@ export function NameSheet({ open, onClose, current, placeholder, onSave, hint, v
       </p>
       <Input
         autoFocus
-        maxLength={USERNAME_MAX_LENGTH}
+        maxLength={maxLength}
         placeholder={placeholder}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
