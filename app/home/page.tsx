@@ -38,6 +38,8 @@ import { useUsername } from "@/lib/settings/use-username";
 import { emailName } from "@/lib/settings/username";
 import { NameSheet } from "@/components/settings/name-sheet";
 import { OwnWalletBanner } from "@/components/cashflow/own-wallet-banner";
+import { OpenRequestsRow } from "@/components/links/open-requests-row";
+import { PendingLinkBanner } from "@/components/links/pending-link-banner";
 import { BalanceCard } from "@/components/home/balance-card";
 import { useBalanceHidden, useCardBackground } from "@/lib/settings/home-card-settings";
 
@@ -164,10 +166,12 @@ export default function HomePage() {
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <button
             onClick={() => router.push("/qr")}
-            aria-label={t("home.qr")}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-light bg-white text-text-secondary active:opacity-70"
+            style={typography.label4}
+            className="flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border-light bg-white px-2.5 text-text active:opacity-70 max-[359px]:w-8 max-[359px]:px-0"
           >
-            <QrCode size={16} />
+            <QrCode size={16} aria-hidden />
+            {/* Only the icon on the narrowest phones, to leave room for the name. */}
+            <span className="max-[359px]:sr-only">{t("home.qr")}</span>
           </button>
           <button
             onClick={() => router.push("/help")}
@@ -211,6 +215,7 @@ export default function HomePage() {
             actions={{
               add: { label: t("home.card.add"), onClick: () => router.push("/add-money"), highlighted: isNew },
               withdraw: { label: t("home.card.withdraw"), onClick: () => router.push("/withdraw") },
+              ask: FLAGS.requestLinks ? { label: t("links.ask"), onClick: () => router.push("/receive") } : undefined,
               pay: payQrAvailable(residency) ? { label: t("home.scanQr"), onClick: () => router.push("/pay") } : undefined,
             }}
           />,
@@ -226,6 +231,8 @@ export default function HomePage() {
       </Carousel>
 
       <OwnWalletBanner />
+      <PendingLinkBanner />
+      <OpenRequestsRow />
 
       <SectionTitle className="mt-8">{t("home.sendTo")}</SectionTitle>
       <div className="-mx-6 flex gap-4 overflow-x-auto px-6 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

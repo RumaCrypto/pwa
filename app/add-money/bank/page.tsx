@@ -16,13 +16,18 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
 import { useDeposit } from "@/lib/deposit/deposit-context";
-import { buildDepositQuote, localCurrencyForCountry } from "@/lib/deposit/quote";
+import { buildDepositQuote, leftAfterFees, localCurrencyForCountry, usdcToBuy } from "@/lib/deposit/quote";
+import { suggestedDraft } from "@/lib/links/pending-link";
+import { formatLinkAmount } from "@/lib/links/rules";
+import { displayCents } from "@/lib/links/screen-state";
+import { usePendingTopUp } from "@/lib/links/use-reminder";
 import { useRate } from "@/lib/money/rates";
 import { p2pBuyRateProvider, p2pBuyCountryOverrideRate } from "@/lib/money/p2p-prices";
 import { convert } from "@/lib/money/money";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
 import { useResidency } from "@/lib/settings/residency-context";
 import { useTxLimits } from "@/hooks/use-tx-limits";
+import { toUsdcUnits } from "@/lib/fees/ramp-fee";
 import { useP2pFees } from "@/lib/fees/use-p2p-fees";
 
 export default function AddMoneyBankAmountStep() {
@@ -33,7 +38,9 @@ export default function AddMoneyBankAmountStep() {
   const { country, loaded } = useResidency();
   const { user } = usePrivy();
 
-  const [draft, setDraft] = useState("");
+  // Null until they type: the first key replaces the suggestion, and backspace edits it.
+  const [typed, setTyped] = useState<string | null>(null);
+  const topUp = usePendingTopUp();
 
   const currency = country ? localCurrencyForCountry(country) : "USD";
   // When p2p.me bills its small-order fee, Ruma drops its minimum.
@@ -68,8 +75,13 @@ export default function AddMoneyBankAmountStep() {
     );
   }
 
+  const suggested = topUp && rate !== null ? suggestedDraft(usdcToBuy(topUp.suggested, p2pFees), rate, currency) : "";
+  const draft = typed ?? suggested;
   const local = toMoney(draft, currency);
   const usdc = local.amount > 0n && rate !== null ? convert(local, 1 / rate, "USD") : null;
+  // Explains why it is more than what they were told to add.
+  const left = typed === null && usdc ? leftAfterFees(usdc, p2pFees) : null;
+  const hasFee = left !== null && usdc !== null && left < toUsdcUnits(usdc);
   // The limit is only known once read; if the read fails, the contract stays the final word.
   const overLimit = usdc !== null && limit !== null && usdc.amount > limit.amount;
   const ready = local.amount > 0n && rate !== null && !limitLoading && !overLimit;
@@ -95,11 +107,13 @@ export default function AddMoneyBankAmountStep() {
         </Button>
       }
     >
-      <p style={typography.body3} className="text-text-secondary">
-        {t("depositFlow.amount.hint")}
-      </p>
+      {/* One place for both, so the keypad doesn't move when the first one goes. */}
+      <div style={typography.body3} className="grid text-text-secondary *:col-start-1 *:row-start-1">
+        {hasFee && <p>{t("links.feeIncluded", { amount: formatLinkAmount(displayCents(left, "down"), language) })}</p>}
+        <p className={clsx(hasFee && "invisible")}>{t("depositFlow.amount.hint")}</p>
+      </div>
 
-      <div className="mt-8 text-center">
+      <div className="mt-4 text-center">
         <p style={typography.body3} className="text-text-tertiary">
           {t("depositFlow.amount.sending")}
         </p>
@@ -109,7 +123,7 @@ export default function AddMoneyBankAmountStep() {
         </p>
       </div>
 
-      <Card className="mt-5 flex items-center justify-between gap-3 px-4 py-4">
+      <Card className="mt-5 flex items-center justify-between gap-3 px-4 py-3">
         <p style={typography.heading4}>{t("depositFlow.amount.usdc")}</p>
         <p style={typography.heading4} className={error ? "text-danger" : undefined}>
           {loading ? t("sendFlow.step2.rateLoading") : error ? t("sendFlow.step2.rateError") : usdc ? format(usdc) : "—"}
@@ -117,20 +131,21 @@ export default function AddMoneyBankAmountStep() {
       </Card>
 
       <button onClick={() => router.push("/limits")} className="mt-3 block w-full text-left">
-        <Card className="flex items-center gap-3 px-4 py-4">
-          <div className="min-w-0 flex-1">
-            <p style={typography.heading4}>
-              {limitLoading
-                ? t("common.loading")
-                : limit
-                  ? t("depositFlow.amount.limit.title", { amount: format(limit) })
-                  : t("depositFlow.amount.limit.unknown")}
-            </p>
-            <p style={typography.body4} className={clsx("mt-0.5", overLimit ? "text-danger" : "text-text-secondary")}>
+        {/* Two short lines in every state: any more hides the last row of keys on a phone. */}
+        <Card className="px-4 py-3">
+          <p style={typography.heading4}>
+            {limitLoading
+              ? t("common.loading")
+              : limit
+                ? t("depositFlow.amount.limit.title", { amount: format(limit) })
+                : t("depositFlow.amount.limit.unknown")}
+          </p>
+          <div className="flex items-center justify-between gap-3">
+            <p style={typography.body5} className={overLimit ? "text-danger" : "text-text-secondary"}>
               {overLimit ? t("depositFlow.amount.limit.exceeded") : t("depositFlow.amount.limit.subtitle")}
             </p>
+            <Badge variant="dark">{t("home.limit.action")}</Badge>
           </div>
-          <Badge variant="dark">{t("home.limit.action")}</Badge>
         </Card>
       </button>
 
@@ -138,9 +153,9 @@ export default function AddMoneyBankAmountStep() {
         <Keypad
           decimalSeparator={separator}
           backspaceLabel={t("common.back")}
-          onDigit={(digit) => setDraft(appendDigit(draft, digit))}
-          onDecimal={() => setDraft(appendDecimal(draft))}
-          onBackspace={() => setDraft(backspace(draft))}
+          onDigit={(digit) => setTyped(appendDigit(typed ?? "", digit))}
+          onDecimal={() => setTyped(appendDecimal(typed ?? ""))}
+          onBackspace={() => setTyped(backspace(draft))}
         />
       </div>
     </Screen>

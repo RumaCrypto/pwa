@@ -10,6 +10,7 @@ import { typography } from "@/constants/typography";
 
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { COUNTRIES, countryFlag, countryName } from "@/lib/contacts/contacts";
+import { afterSignIn } from "@/lib/links/pending-link";
 import { useResidency } from "@/lib/settings/residency-context";
 
 export default function OnboardingCountryStep() {
@@ -19,7 +20,7 @@ export default function OnboardingCountryStep() {
 
   const choose = (country: string) => {
     setCountry(country);
-    router.replace("/home");
+    router.replace(afterSignIn());
   };
 
   return (

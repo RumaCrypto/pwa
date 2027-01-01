@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isAddress, type Address } from "viem";
 
 import { p2pProfile } from "@/lib/send/p2p-profile";
@@ -28,7 +28,11 @@ export function useTxLimits(address: string | undefined, country: string | null 
   const [limits, setLimits] = useState<TxLimits | null>(null);
   const [loading, setLoading] = useState(false);
 
+  // Only the latest read counts: an earlier one may be for another country.
+  const latest = useRef(0);
+
   const refetch = useCallback(async () => {
+    const read = ++latest.current;
     if (!address || !isAddress(address) || !country) return;
 
     let currency: ReturnType<typeof sdkCurrencyForCountry>;
@@ -45,6 +49,7 @@ export function useTxLimits(address: string | undefined, country: string | null 
       p2pProfile.getTxLimits({ address: address as Address, currency }),
       p2pPrices.getReputationPerUsdcLimit({ currency }),
     ]);
+    if (read !== latest.current) return;
     if (result.isOk()) {
       const { buyLimit, sellLimit } = result.value;
       if (ratio.isErr()) console.error("Failed to read p2p.me RP multiplier", ratio.error);
@@ -61,6 +66,9 @@ export function useTxLimits(address: string | undefined, country: string | null 
   }, [address, country]);
 
   useEffect(() => {
+    // Another account or country starts over.
+    setLimits(null);
+    setLoading(false);
     refetch();
   }, [refetch]);
 

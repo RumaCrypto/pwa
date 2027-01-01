@@ -19,6 +19,14 @@ export interface RpcTransaction {
   gas?: Hex;
 }
 
+/** The estimate reverted, so the wallet was never asked to send. */
+export class WouldRevert extends Error {
+  constructor(options: { cause: unknown }) {
+    super("This transaction would fail on-chain, so it was not sent", options);
+    this.name = "WouldRevert";
+  }
+}
+
 /**
  * Whether `address` cannot cover `tx`: gas limit × fee (with headroom) plus the
  * value it sends, honoring a limit the caller set above the estimate. When the
@@ -36,7 +44,7 @@ export async function isShortOfGas(provider: EIP1193Provider, address: Address, 
       rpc("eth_getBalance", [address, "latest"]).then(hexToBigInt),
     ]);
   } catch (error) {
-    if (isExecutionRevert(error)) throw new Error("This transaction would fail on-chain, so it was not sent", { cause: error });
+    if (isExecutionRevert(error)) throw new WouldRevert({ cause: error });
     return false;
   }
   const [estimate, gasPrice, balance] = reads;

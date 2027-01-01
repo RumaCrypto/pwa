@@ -21,6 +21,7 @@ import { useI18n } from "@/lib/i18n/i18n-context";
 import { LOCALES } from "@/lib/i18n/languages";
 import { useContacts } from "@/lib/contacts/contacts-context";
 import { countryName, displayName, findRumaContact, isScannedContact, localPayoutLabel, payoutReferenceDisplay } from "@/lib/contacts/contacts";
+import { NetworkCostRow } from "@/components/cashflow/network-cost-row";
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
 import { useSend } from "@/lib/send/send-context";
 import { useMoney } from "@/lib/money/money-context";
@@ -279,19 +280,24 @@ function RumaTransferScreen({ order, name, contactName, country, address, scanne
           value={address ? `${t("contacts.payout.ruma")} ·· ${truncateAddress(address)}` : "—"}
         />
         {country && <DetailRow label={t("contacts.add.country")} value={country} />}
-        <DetailRow
-          label={t("sendFlow.track.networkFee")}
-          value={
-            <span className="inline-flex items-center gap-2">
-              {order.networkFeeWei !== undefined && (
-                <span className="text-text-tertiary line-through">
-                  {Number(formatEther(order.networkFeeWei)).toFixed(7)} ETH
-                </span>
-              )}
-              <Badge>{t("sendFlow.track.free")}</Badge>
-            </span>
-          }
-        />
+        {/* What it cost is only known, and shown, at the end. */}
+        {order.networkCost ? (
+          completed && <NetworkCostRow cost={parseNetworkCost(order.networkCost)} inDollars />
+        ) : (
+          <DetailRow
+            label={t("sendFlow.track.networkFee")}
+            value={
+              <span className="inline-flex items-center gap-2">
+                {order.networkFeeWei !== undefined && (
+                  <span className="text-text-tertiary line-through">
+                    {Number(formatEther(order.networkFeeWei)).toFixed(7)} ETH
+                  </span>
+                )}
+                <Badge>{t("sendFlow.track.free")}</Badge>
+              </span>
+            }
+          />
+        )}
       </Card>
     </Screen>
   );

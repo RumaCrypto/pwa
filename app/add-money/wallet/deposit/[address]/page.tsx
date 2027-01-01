@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { notFound, useParams, useRouter } from "next/navigation";
 import { Check, Copy } from "lucide-react";
 
+import { TopUpDone } from "@/components/links/top-up-done";
 import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -204,7 +205,7 @@ function DepositReceived({ deposit, onDone }: { deposit: IntentDeposit; onDone: 
   const received = deposit.receivedFormatted ?? deposit.amountOutFormatted;
 
   return (
-    <Screen footer={<Button variant="black" onClick={onDone}>{t("intents.done.backHome")}</Button>}>
+    <Screen footer={<TopUpDone label={t("intents.done.backHome")} onDone={onDone} />}>
       <div className="mt-10 flex flex-col items-center text-center">
         <span className="flex h-20 w-20 items-center justify-center rounded-full bg-primary text-white">
           <Check size={36} strokeWidth={3} />

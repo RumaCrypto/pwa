@@ -1,4 +1,5 @@
 import { decodeEventLog, decodeFunctionData, encodeFunctionData, erc20Abi, isAddress, type Address, type Hex } from "viem";
+import { TRANSFER_WITH_AUTHORIZATION_ABI } from "@/lib/fees/buy-fee-authorization";
 import type { AaCall } from "./policy";
 
 /** What Pimlico's `pimlico_getTokenQuotes` says about paying gas in one token. */
@@ -63,14 +64,17 @@ export function withPaymasterApproval(
   return input.resetFirst ? [approve(0n), approve(input.amount), ...calls] : [approve(input.amount), ...calls];
 }
 
-/** Sums the amounts of `transfer` calls to the token; approvals and other calls do not move USDC. */
-export function usdcTransferredBy(calls: AaCall[], token: Address): bigint {
+const SPENDING_ABI = [...erc20Abi, ...TRANSFER_WITH_AUTHORIZATION_ABI];
+
+/** Sums the token's `transfer` calls and the transfers `owner` signed; approvals and other calls do not move USDC. */
+export function usdcTransferredBy(calls: AaCall[], token: Address, owner?: Address): bigint {
   let total = 0n;
   for (const call of calls) {
     if (call.to.toLowerCase() !== token.toLowerCase()) continue;
     try {
-      const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: call.data });
+      const { functionName, args } = decodeFunctionData({ abi: SPENDING_ABI, data: call.data });
       if (functionName === "transfer") total += args[1];
+      if (functionName === "transferWithAuthorization" && args[0].toLowerCase() === owner?.toLowerCase()) total += args[2];
     } catch {
       // Not an ERC-20 call (or not one we know): it moves no USDC we can count.
     }

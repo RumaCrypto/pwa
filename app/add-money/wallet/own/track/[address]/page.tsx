@@ -5,6 +5,7 @@ import { notFound, useParams, useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Check, ExternalLink } from "lucide-react";
 
+import { TopUpDone } from "@/components/links/top-up-done";
 import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -244,9 +245,7 @@ function ConversionDone({ conversion, onDone }: { conversion: OwnWalletConversio
       onBack={onDone}
       backLabel={t("common.back")}
       footer={
-        <Button variant="black" onClick={onDone}>
-          {t("intents.own.done.button")}
-        </Button>
+        <TopUpDone label={t("intents.own.done.button")} onDone={onDone} />
       }
     >
       <div className="mt-6 flex flex-col items-center text-center">

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { toHex, type Address, type EIP1193Provider } from "viem";
-import { gasPrecheck, isShortOfGas } from "./client";
+import { WouldRevert, gasPrecheck, isShortOfGas } from "./client";
 
 const ADDRESS = "0x65a1501669943F82A8FFf66AE419CBfF03934ba5" as Address;
 const TX = { to: "0x4cad6eC90e65baBec9335cAd728DDC610c316368", data: "0x1dc46885", value: "0x0" } as const;
@@ -41,7 +41,9 @@ describe("isShortOfGas", () => {
       },
     });
     const error = await isShortOfGas(provider, ADDRESS, TX).catch((e: unknown) => e);
-    expect(String((error as Error).message) + String((error as Error).cause)).toMatch(/would fail/);
+    expect(error).toBeInstanceOf(WouldRevert);
+    expect((error as Error).message).toBe("This transaction would fail on-chain, so it was not sent");
+    expect(String((error as Error).cause)).toMatch(/BuyOrderAmountExceedsLimit/);
   });
 
   it("is false when the estimate fails for a reason other than a revert", async () => {

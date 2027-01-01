@@ -13,6 +13,7 @@ import { DetailRow } from "@/components/ui/detail-row";
 import { typography } from "@/constants/typography";
 
 import { AddressText } from "@/components/cashflow/address-text";
+import { TopUpNotice } from "@/components/links/top-up-notice";
 import { useI18n } from "@/lib/i18n/i18n-context";
 
 export function ReceiveAddress() {
@@ -41,6 +42,8 @@ export function ReceiveAddress() {
         ) : undefined
       }
     >
+      <TopUpNotice />
+
       {/* Sending on the wrong network loses the funds, so this is a warning, not a hint. */}
       <Callout>{t("cashflow.receive.hint")}</Callout>
 

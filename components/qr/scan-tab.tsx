@@ -11,17 +11,18 @@ import { QrScanner } from "@/components/ui/qr-scanner";
 import { typography } from "@/constants/typography";
 
 import { truncateAddress } from "@/lib/format";
+import { FLAGS } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { useMoney } from "@/lib/money/money-context";
 import { useContacts } from "@/lib/contacts/contacts-context";
 import { findRumaContact, scannedContact } from "@/lib/contacts/contacts";
 import { useSend } from "@/lib/send/send-context";
 import { toDraft } from "@/lib/withdraw/amount";
-import { parseFriendQr, type FriendQr } from "@/lib/qr/friend-qr";
+import { parseFriendQr, parseLinkQr, type FriendQr } from "@/lib/qr/friend-qr";
 
 type Result = Extract<FriendQr, { ok: true }> | { error: "scan.notUsdcBase" | "scan.ownAddress" };
 
-/** Reads a friend's USDC-on-Base QR and hands it to the send flow. */
+/** Reads a friend's USDC-on-Base QR and hands it to the send flow. A request link of this app opens here. */
 export function ScanTab() {
   const router = useRouter();
   const { t } = useI18n();
@@ -34,6 +35,8 @@ export function ScanTab() {
   const [attempt, setAttempt] = useState(0);
 
   const handleScan = (raw: string) => {
+    const linkId = FLAGS.requestLinks ? parseLinkQr(raw, window.location.origin) : null;
+    if (linkId) return router.push(`/p/${linkId}`);
     const parsed = parseFriendQr(raw);
     if (!parsed.ok) return setResult({ error: "scan.notUsdcBase" });
     if (own && parsed.address.toLowerCase() === own.toLowerCase()) return setResult({ error: "scan.ownAddress" });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeEventTopics, encodeFunctionData, erc20Abi, pad, parseAbi, toHex, type Address, type Hex } from "viem";
+import { transferWithAuthorizationData } from "@/lib/fees/buy-fee-authorization";
 import { maxCostInToken, parseTokenQuote, treasuryOf, usdcPaidTo, usdcTransferredBy, withPaymasterApproval, withTransferAmount } from "./erc20";
 import type { AaCall } from "./policy";
 
@@ -93,6 +94,30 @@ describe("usdcTransferredBy", () => {
       { to: OTHER, value: 0n, data: encodeFunctionData({ abi: parseAbi(["function placeOrder(uint256)"]), functionName: "placeOrder", args: [1n] }) },
     ];
     expect(usdcTransferredBy(calls, USDC)).toBe(5_000_000n);
+  });
+
+  describe("with a signed transfer", () => {
+    const signed = (from: Address, to: Address = USDC): AaCall => ({
+      to,
+      value: 0n,
+      data: transferWithAuthorizationData({ from, to: OTHER, value: 20_000_000n, validAfter: 0n, validBefore: 1n, nonce: pad("0x1"), signature: "0x1234" }),
+    });
+
+    it("counts it when it takes the owner's money, in any case", () => {
+      expect(usdcTransferredBy([signed(USER)], USDC, USER.toLowerCase() as Address)).toBe(20_000_000n);
+      expect(usdcTransferredBy([signed(USER.toLowerCase() as Address)], USDC, USER)).toBe(20_000_000n);
+    });
+
+    it("adds it to plain transfers", () => {
+      const plain: AaCall = { to: USDC, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [OTHER, 5n] }) };
+      expect(usdcTransferredBy([plain, signed(USER)], USDC, USER)).toBe(20_000_005n);
+    });
+
+    it("ignores another wallet's money, another token, and a call without an owner to compare", () => {
+      expect(usdcTransferredBy([signed(OTHER)], USDC, USER)).toBe(0n);
+      expect(usdcTransferredBy([signed(USER, OTHER)], USDC, USER)).toBe(0n);
+      expect(usdcTransferredBy([signed(USER)], USDC)).toBe(0n);
+    });
   });
 });
 

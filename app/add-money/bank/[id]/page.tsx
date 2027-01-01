@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Check, Copy } from "lucide-react";
 
+import { TopUpDone } from "@/components/links/top-up-done";
 import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -262,7 +263,7 @@ function DepositReceipt({ order }: { order: Order }) {
   };
 
   return (
-    <Screen footer={<Button variant="black" onClick={handleDone}>{t("depositFlow.done.button")}</Button>}>
+    <Screen footer={<TopUpDone label={t("depositFlow.done.button")} onDone={handleDone} onLeave={reset} />}>
       <div className="mt-10 flex flex-col items-center text-center">
         <span className="flex h-20 w-20 items-center justify-center rounded-full bg-primary text-white">
           <Check size={36} strokeWidth={3} />

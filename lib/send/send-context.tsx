@@ -105,6 +105,7 @@ function readOrders(): Order[] {
         quote: reviveQuote(order.quote),
         createdAt: new Date(order.createdAt),
         placeTxHash: order.placeTxHash,
+        networkCost: order.networkCost,
         phase: order.phase,
         failureReason: order.failureReason,
         errorMessage: order.errorMessage,

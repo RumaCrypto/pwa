@@ -14,6 +14,8 @@ import { truncateAddress } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { LOCALES } from "@/lib/i18n/languages";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
+import { toUsdcUnits } from "@/lib/fees/ramp-fee";
+import { formatLinkAmount } from "@/lib/links/rules";
 import { encodeFriendQr } from "@/lib/qr/friend-qr";
 
 /** The user's USDC-on-Base QR for a friend to scan, with an optional amount. */
@@ -44,7 +46,14 @@ export function MyCodeTab() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const share = () => navigator.share({ text: payload }).catch(() => {});
+  const share = () => {
+    // Words a person can follow, with the whole account: the QR's own text means nothing in a chat.
+    const units = toUsdcUnits(amount);
+    const text = units > 0n
+      ? t("receive.shareTextAmount", { amount: formatLinkAmount(units, language), address })
+      : t("receive.shareText", { address });
+    return navigator.share({ text }).catch(() => {});
+  };
 
   return (
     <>

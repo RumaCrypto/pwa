@@ -1,3 +1,5 @@
+import type { Money } from "@/lib/money/money";
+
 /**
  * Levels are a user-facing summary of the Reputation Points (RP) p2p.me's
  * Reputation Manager has credited to a wallet. RP is never shown as such:
@@ -26,4 +28,9 @@ export function levelForRp(rp: number): number {
 export function rpFromBuyLimit(buyLimitUsdc: number, usdcPerRp: number): number {
   if (!(usdcPerRp > 0) || !(buyLimitUsdc > 0)) return 0;
   return Math.round(buyLimitUsdc / usdcPerRp);
+}
+
+/** Whether this account can't buy until it verifies. `limits` is null while loading or if the read failed: then we don't know. */
+export function mustVerifyToBuy(limits: { buy: Money } | null): boolean {
+  return limits !== null && limits.buy.amount === 0n;
 }

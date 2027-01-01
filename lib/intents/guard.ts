@@ -56,6 +56,8 @@ export interface Caller {
 const deny = (status: number, error: string) =>
   new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } });
 
+export const clientIp = (request: Request) => request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+
 export async function guardRequest(
   request: Request,
   deps: {
@@ -78,8 +80,7 @@ export async function guardRequest(
       return deny(401, "Invalid session");
     }
   } else {
-    const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-    caller = { userId: null, key: `ip:${ip}` };
+    caller = { userId: null, key: `ip:${clientIp(request)}` };
   }
 
   if (deps.limiter && !(await deps.limiter(caller.key))) return deny(429, "Too many requests, try again in a minute");

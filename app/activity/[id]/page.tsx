@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { usePrivy } from "@privy-io/react-auth";
 import { Check, ChevronDown, Copy, ExternalLink } from "lucide-react";
@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DetailRow } from "@/components/ui/detail-row";
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
+import { ShareReceipt } from "@/components/links/share-receipt";
 import { ActivityIcon, HIDDEN_AMOUNT, useActivityFormat, useActivityTitle, useCounterparty } from "@/components/activity/activity-row";
 import { typography } from "@/constants/typography";
 
@@ -24,6 +25,8 @@ import { useBalanceHidden } from "@/lib/settings/home-card-settings";
 import { formatDayAndTime } from "@/lib/datetime";
 import { truncateAddress } from "@/lib/format";
 import { baseTxUrl } from "@/lib/intents/explorers";
+import { deviceStorage } from "@/lib/links/pending-send";
+import { readReceipt } from "@/lib/receipt/store";
 import { baseClient } from "@/lib/viem";
 
 export default function ActivityDetailScreen() {
@@ -40,7 +43,7 @@ export default function ActivityDetailScreen() {
   const entry = entries?.find((e) => e.id === decodeURIComponent(id));
   const goHome = () => router.replace("/home");
 
-  if (entry) return <Detail entry={entry} onBack={goHome} />;
+  if (entry) return <Detail entry={entry} wallet={user?.wallet?.address as Address | undefined} onBack={goHome} />;
 
   return (
     <Screen title={t("activity.detail.title")} onBack={goHome} backLabel={t("common.back")}>
@@ -63,7 +66,7 @@ export default function ActivityDetailScreen() {
   );
 }
 
-function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void }) {
+function Detail({ entry, wallet, onBack }: { entry: ActivityEntry; wallet: Address | undefined; onBack: () => void }) {
   const { t, language } = useI18n();
   const money = useActivityFormat();
   const [balanceHidden] = useBalanceHidden();
@@ -78,6 +81,8 @@ function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void })
   const amounts = money.entry(entry);
   const address = counterparty.type === "address" || counterparty.type === "contact" ? counterparty.address : null;
   const explorer = entry.hash ? baseTxUrl(entry.hash) : null;
+  // Only what this device sent to a request link has one.
+  const receipt = useMemo(() => (wallet && entry.hash ? readReceipt(deviceStorage(), wallet, entry.hash) : null), [wallet, entry.hash]);
   // Only people get offered: a contract or Ruma's plumbing can't receive a send safely.
   const canSave = counterparty.type === "address" && isPerson;
 
@@ -104,7 +109,18 @@ function Detail({ entry, onBack }: { entry: ActivityEntry; onBack: () => void })
       title={t("activity.detail.title")}
       onBack={onBack}
       backLabel={t("common.back")}
-      footer={canSave ? <Button onClick={() => setSaving(true)}>{t("activity.detail.saveContact")}</Button> : undefined}
+      footer={
+        (receipt || canSave) && (
+          <div className="flex flex-col gap-3">
+            {receipt && <ShareReceipt data={receipt} />}
+            {canSave && (
+              <Button variant={receipt ? "secondary" : "primary"} onClick={() => setSaving(true)}>
+                {t("activity.detail.saveContact")}
+              </Button>
+            )}
+          </div>
+        )
+      }
     >
       {canSave && address && (
         <AddContactSheet open={saving} onClose={() => setSaving(false)} initial={{ kind: "ruma", reference: address }} />

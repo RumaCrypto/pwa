@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createMemoryLimiter, guardRequest, readGuardConfig, sessionCheckFailure, type GuardConfig } from "./guard";
+import { clientIp, createMemoryLimiter, guardRequest, readGuardConfig, sessionCheckFailure, type GuardConfig } from "./guard";
 
 describe("readGuardConfig", () => {
   it("requires a session and limits to 30 per minute by default", () => {
@@ -76,6 +76,11 @@ describe("guardRequest", () => {
     const off: GuardConfig = { authRequired: false, rateLimit: null };
     const ok = await guardRequest(req({ "x-forwarded-for": "1.2.3.4, 10.0.0.1" }), { config: off, verify, limiter: null });
     expect(ok).toEqual({ userId: null, key: "ip:1.2.3.4" });
+  });
+
+  it("reads the caller's IP from the first proxy hop", () => {
+    expect(clientIp(req({ "x-forwarded-for": " 1.2.3.4 , 10.0.0.1" }))).toBe("1.2.3.4");
+    expect(clientIp(req({}))).toBe("unknown");
   });
 
   it("answers 429 once the caller is over the limit", async () => {

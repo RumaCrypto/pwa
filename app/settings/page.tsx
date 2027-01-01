@@ -13,6 +13,8 @@ import { COUNTRIES, countryName } from "@/lib/contacts/contacts";
 import { useResidency } from "@/lib/settings/residency-context";
 import { useUsername } from "@/lib/settings/use-username";
 import { FLAGS } from "@/lib/flags";
+import { forgetLink } from "@/lib/links/pending-link";
+import { deviceStorage } from "@/lib/links/pending-send";
 import { useConvertMode } from "@/lib/intents/own-wallet/convert-mode";
 import { CARD_BACKGROUNDS, DEFAULT_CARD_BACKGROUND, type CardBackgroundId } from "@/lib/settings/card-backgrounds";
 import { useCardBackground } from "@/lib/settings/home-card-settings";
@@ -33,6 +35,8 @@ export default function SettingsPage() {
   const router = useRouter();
 
   const handleSignOut = async () => {
+    // The next person on this phone must not see it.
+    if (FLAGS.requestLinks) forgetLink(deviceStorage());
     await logout();
     router.replace("/onboarding");
   };

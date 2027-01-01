@@ -11,7 +11,8 @@ const withSerwist = withSerwistInit({
   // A SW in `next dev` serves stale precached pages/RSC payloads across HMR
   // rebuilds, which makes Next hard-reload forever.
   disable: process.env.NODE_ENV === "development",
-  cacheOnNavigation: true,
+  // It would keep request links too: see components/keep-pages.tsx.
+  cacheOnNavigation: false,
   swSrc: "app/sw.ts",
   swDest: "public/sw.js",
   additionalPrecacheEntries: [{ url: "/~offline", revision }],
@@ -20,6 +21,18 @@ const withSerwist = withSerwistInit({
 /** @type {import("next").NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Tells which offline copies are from before a deploy: see lib/offline-pages.ts.
+  env: { NEXT_PUBLIC_BUILT_AT: String(Date.now()) },
+  // A request link's URL is all it takes to open it: keep it out of referrers and search engines.
+  headers: async () => [
+    {
+      source: "/p/:path*",
+      headers: [
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "X-Robots-Tag", value: "noindex" },
+      ],
+    },
+  ],
 };
 
 export default withSerwist(nextConfig);

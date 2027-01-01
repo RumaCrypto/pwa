@@ -109,7 +109,7 @@ export function serializeSignedAuthorization(auth: SignedAuthorization): Record<
   };
 }
 
-const TRANSFER_WITH_AUTHORIZATION_ABI = parseAbi([
+export const TRANSFER_WITH_AUTHORIZATION_ABI = parseAbi([
   "function transferWithAuthorization(address from, address to, uint256 value, uint256 validAfter, uint256 validBefore, bytes32 nonce, bytes signature)",
 ]);
 
