@@ -8,14 +8,14 @@ import { typography } from "@/constants/typography";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { within } from "@/lib/links/deadline";
 import { drawReceipt } from "@/lib/receipt/draw";
-import type { ReceiptData } from "@/lib/receipt/receipt";
+import type { AnyReceipt } from "@/lib/receipt/receipt";
 import { shareReceipt } from "@/lib/receipt/share";
 
 const DRAW_MS = 15_000;
 const SAVED_MS = 2_000;
 
 /** Shares the receipt's image. It is made as soon as this shows: iOS only opens its menu right at the tap. */
-export function ShareReceipt({ data }: { data: ReceiptData }) {
+export function ShareReceipt({ data }: { data: AnyReceipt }) {
   const { t, language } = useI18n();
   const [image, setImage] = useState<Blob | "failed" | null>(null);
   const [attempt, setAttempt] = useState(0);

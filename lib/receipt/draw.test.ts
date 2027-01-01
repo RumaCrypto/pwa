@@ -89,3 +89,16 @@ describe("drawReceipt", () => {
     await expect(draw()).rejects.toThrow("No image");
   });
 });
+
+it("draws no QR for a send unless asked, and a shorter image", async () => {
+  const send = { txHash: data.txHash, units: data.units, from: "Ana", to: "Mario", paidAt: data.paidAt };
+  const squares = async (showTx: boolean) => {
+    calls = [];
+    const image = drawReceipt({ ...send, showTx }, { t, language: "es", origin: "https://ruma.example" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await image).toBe(png);
+    return calls.filter((name) => name === "fillRect").length;
+  };
+  expect(await squares(false)).toBe(1);
+  expect(await squares(true)).toBeGreaterThan(300);
+});

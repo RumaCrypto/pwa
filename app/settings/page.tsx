@@ -21,6 +21,7 @@ import { useCardBackground } from "@/lib/settings/home-card-settings";
 import { USERNAME_MAX_LENGTH, emailName, normalizeUsername } from "@/lib/settings/username";
 import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
+import { SwitchRow } from "@/components/ui/switch-row";
 import { ListRow } from "@/components/ui/list-row";
 import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
@@ -156,25 +157,12 @@ function ConvertModeSection() {
   return (
     <Section title={t("settings.ownWallet")}>
       <Card>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
-          onClick={() => setMode(on ? "manual" : "auto")}
-          className="flex w-full items-center gap-3 px-4 py-3.5 text-left"
-        >
-          <span className="min-w-0 flex-1">
-            <span style={typography.body1} className="block">
-              {t("settings.ownWallet.autoConvert")}
-            </span>
-            <span style={typography.body4} className="mt-0.5 block text-text-secondary">
-              {t("settings.ownWallet.autoConvertHint")}
-            </span>
-          </span>
-          <span aria-hidden className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${on ? "bg-primary" : "bg-border-light"}`}>
-            <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-[18px]" : "translate-x-0.5"}`} />
-          </span>
-        </button>
+        <SwitchRow
+          label={t("settings.ownWallet.autoConvert")}
+          hint={t("settings.ownWallet.autoConvertHint")}
+          on={on}
+          onChange={(next) => setMode(next ? "auto" : "manual")}
+        />
       </Card>
     </Section>
   );

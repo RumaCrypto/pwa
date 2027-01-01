@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { DetailRow } from "@/components/ui/detail-row";
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
 import { ShareReceipt } from "@/components/links/share-receipt";
+import { TxQrOption, useSendReceipt } from "@/components/send/send-receipt";
 import { ActivityIcon, HIDDEN_AMOUNT, useActivityFormat, useActivityTitle, useCounterparty } from "@/components/activity/activity-row";
 import { typography } from "@/constants/typography";
 
@@ -27,6 +28,8 @@ import { truncateAddress } from "@/lib/format";
 import { baseTxUrl } from "@/lib/intents/explorers";
 import { deviceStorage } from "@/lib/links/pending-send";
 import { readReceipt } from "@/lib/receipt/store";
+import { useContacts } from "@/lib/contacts/contacts-context";
+import { useSend } from "@/lib/send/send-context";
 import { baseClient } from "@/lib/viem";
 
 export default function ActivityDetailScreen() {
@@ -83,6 +86,15 @@ function Detail({ entry, wallet, onBack }: { entry: ActivityEntry; wallet: Addre
   const explorer = entry.hash ? baseTxUrl(entry.hash) : null;
   // Only what this device sent to a request link has one.
   const receipt = useMemo(() => (wallet && entry.hash ? readReceipt(deviceStorage(), wallet, entry.hash) : null), [wallet, entry.hash]);
+  // A transfer to a Ruma account sent from this device: its hash is its order id. The chain already confirmed it.
+  const { getOrder } = useSend();
+  const { findContact } = useContacts();
+  const order = useMemo(
+    () => (!receipt && outgoing && entry.hash && entry.status === "delivered" ? getOrder(entry.hash) : undefined),
+    [receipt, outgoing, entry.hash, entry.status, getOrder],
+  );
+  const sendReceipt = useSendReceipt(order, order && findContact(order.contactId));
+  const canShare = Boolean(receipt || order);
   // Only people get offered: a contract or Ruma's plumbing can't receive a send safely.
   const canSave = counterparty.type === "address" && isPerson;
 
@@ -110,11 +122,12 @@ function Detail({ entry, wallet, onBack }: { entry: ActivityEntry; wallet: Addre
       onBack={onBack}
       backLabel={t("common.back")}
       footer={
-        (receipt || canSave) && (
+        (canShare || canSave) && (
           <div className="flex flex-col gap-3">
             {receipt && <ShareReceipt data={receipt} />}
+            {sendReceipt.data && <ShareReceipt data={sendReceipt.data} />}
             {canSave && (
-              <Button variant={receipt ? "secondary" : "primary"} onClick={() => setSaving(true)}>
+              <Button variant={canShare ? "secondary" : "primary"} onClick={() => setSaving(true)}>
                 {t("activity.detail.saveContact")}
               </Button>
             )}
@@ -181,6 +194,8 @@ function Detail({ entry, wallet, onBack }: { entry: ActivityEntry; wallet: Addre
       {entry.units !== undefined && (
         <ExactAmounts entry={entry} units={entry.units} self={self} outgoing={outgoing} balanceHidden={balanceHidden} />
       )}
+
+      {sendReceipt.data && <TxQrOption {...sendReceipt} />}
 
       {explorer && (
         <a
