@@ -1,17 +1,17 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import clsx from "clsx";
 import { typography } from "@/constants/typography";
+import { useGoBack } from "@/hooks/use-go-back";
 import { Stepper } from "./stepper";
 
 interface ScreenProps {
   children: ReactNode;
   /** Omit for screens with no header bar, such as the home page. */
   title?: string;
-  /** Shown only alongside a title. Defaults to `router.back()`. */
+  /** Shown only alongside a title. Defaults to `useGoBack`. */
   onBack?: () => void;
   backLabel?: string;
   step?: { current: number; total: number };
@@ -21,7 +21,7 @@ interface ScreenProps {
 }
 
 export function Screen({ children, title, onBack, backLabel, step, footer, className }: ScreenProps) {
-  const router = useRouter();
+  const goBack = useGoBack();
 
   return (
     <div className="flex min-h-dvh flex-1 flex-col">
@@ -29,7 +29,7 @@ export function Screen({ children, title, onBack, backLabel, step, footer, class
         <header className="px-6 pt-6">
           <div className="flex items-center gap-3">
             <button
-              onClick={onBack ?? (() => router.back())}
+              onClick={onBack ?? goBack}
               aria-label={backLabel ?? "Back"}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border-light bg-white active:opacity-70"
             >
