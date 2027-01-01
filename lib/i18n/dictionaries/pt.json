@@ -1217,7 +1217,6 @@
   "links.backToHint": "Você já pode voltar ao envio que deixou pendente",
   "receive.shareText": "Envie USDC pela rede Base para esta conta:\n{address}",
   "receive.shareTextAmount": "Envie {amount} em USDC pela rede Base para esta conta:\n{address}",
-  "home.send": "Enviar",
   "links.youAsk": "Você vai pedir",
   "links.seenAs": "Vão ver você como",
   "links.change": "Mudar",

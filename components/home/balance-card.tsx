@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ArrowDownToLine, ArrowUpFromLine, Eye, EyeOff, ScanLine } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Eye, EyeOff, HandCoins, ScanLine } from "lucide-react";
 import clsx from "clsx";
 import { typography } from "@/constants/typography";
 import type { CardBackground } from "@/lib/settings/card-backgrounds";
@@ -22,7 +22,7 @@ interface BalanceCardProps {
   hideLabel: string;
   showLabel: string;
   background: CardBackground;
-  actions: { add: BalanceAction; withdraw: BalanceAction; pay?: BalanceAction };
+  actions: { add: BalanceAction; withdraw: BalanceAction; ask?: BalanceAction; pay?: BalanceAction };
 }
 
 /** The home balance with the money actions inside it, over a user-chosen background. */
@@ -72,9 +72,11 @@ export function BalanceCard({
         )}
       </p>
 
-      <nav className={clsx("mt-6 grid gap-2", actions.pay ? "grid-cols-3" : "grid-cols-2")}>
+      {/* As wide as its longest label at least, so four still fit on small phones. */}
+      <nav className="-mx-2 mt-6 grid auto-cols-[minmax(max-content,1fr)] grid-flow-col gap-1">
         <Action {...actions.add} icon={<ArrowDownToLine size={22} aria-hidden />} />
         <Action {...actions.withdraw} icon={<ArrowUpFromLine size={22} aria-hidden />} />
+        {actions.ask && <Action {...actions.ask} icon={<HandCoins size={22} aria-hidden />} />}
         {actions.pay && <Action {...actions.pay} icon={<ScanLine size={22} aria-hidden />} />}
       </nav>
     </section>

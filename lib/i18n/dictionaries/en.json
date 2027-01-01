@@ -1217,7 +1217,6 @@
   "links.backToHint": "You can now go back to the transfer you left pending",
   "receive.shareText": "Send me USDC on the Base network to this account:\n{address}",
   "receive.shareTextAmount": "Send me {amount} in USDC on the Base network to this account:\n{address}",
-  "home.send": "Send",
   "links.youAsk": "You're asking for",
   "links.seenAs": "They'll see you as",
   "links.change": "Change",

@@ -113,17 +113,10 @@ export default function HomePage() {
   return (
     <Screen
       footer={
-        <div className="flex gap-3">
-          {FLAGS.requestLinks && (
-            <Button variant="secondary" className="flex-2" onClick={() => router.push("/receive")}>
-              {t("links.ask")}
-            </Button>
-          )}
-          <Button onClick={() => router.push("/send")} className="flex-3 shadow-[0_8px_24px_rgba(0,87,255,0.3)]">
-            <ArrowRight size={20} aria-hidden />
-            {t(FLAGS.requestLinks ? "home.send" : "home.sendMoney")}
-          </Button>
-        </div>
+        <Button onClick={() => router.push("/send")} className="flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(0,87,255,0.3)]">
+          <ArrowRight size={20} aria-hidden />
+          {t("home.sendMoney")}
+        </Button>
       }
     >
       <PullIndicator pull={pull} refreshing={refreshing} label={t("common.refreshing")} />
@@ -220,6 +213,7 @@ export default function HomePage() {
             actions={{
               add: { label: t("home.card.add"), onClick: () => router.push("/add-money"), highlighted: isNew },
               withdraw: { label: t("home.card.withdraw"), onClick: () => router.push("/withdraw") },
+              ask: FLAGS.requestLinks ? { label: t("links.ask"), onClick: () => router.push("/receive") } : undefined,
               pay: payQrAvailable(residency) ? { label: t("home.scanQr"), onClick: () => router.push("/pay") } : undefined,
             }}
           />,
