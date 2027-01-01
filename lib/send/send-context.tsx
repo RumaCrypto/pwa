@@ -107,6 +107,7 @@ function readOrders(): Order[] {
         phase: order.phase,
         failureReason: order.failureReason,
         errorMessage: order.errorMessage,
+        rumaFeeCharged: order.rumaFeeCharged,
         acceptedMerchant: order.acceptedMerchant,
         actualUsdcAmount: order.actualUsdcAmount !== undefined ? BigInt(order.actualUsdcAmount) : undefined,
         actualFiatAmount: order.actualFiatAmount !== undefined ? BigInt(order.actualFiatAmount) : undefined,
