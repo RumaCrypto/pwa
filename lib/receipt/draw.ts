@@ -2,12 +2,10 @@ import qrcode from "qrcode-generator";
 import { RUMA_LOGO } from "@/constants/ruma-logo";
 import type { Translate } from "../i18n/i18n-context";
 import type { Language } from "../i18n/languages";
-import { linkUrl } from "../links/client";
 import { within } from "../links/deadline";
-import { QR_SIZE, fitText, receiptLayout, receiptText, wrapText, type ReceiptData } from "./receipt";
+import { QR_SIZE, fitText, receiptLayout, receiptQrUrl, receiptText, wrapText, type AnyReceipt } from "./receipt";
 
 const WIDTH = 1080;
-const HEIGHT = 1350;
 const NAVY = "#0a1f5c";
 const TEXT = "#001610";
 const GRAY = "#666666";
@@ -32,24 +30,26 @@ const FONT_MS = 4_000;
 const RUMI_MS = 6_000;
 
 /** The receipt as a PNG, made on the phone. A font or a mascot that doesn't load never stops it. */
-export async function drawReceipt(data: ReceiptData, { t, language, origin }: DrawDeps): Promise<Blob> {
+export async function drawReceipt(data: AnyReceipt, { t, language, origin }: DrawDeps): Promise<Blob> {
   const text = receiptText(data, t, language);
   const [family, rumi] = await Promise.all([loadFont(JSON.stringify(text)), loadRumi()]);
 
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
-  canvas.height = HEIGHT;
+  // The real height waits for the text to be measured.
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("No canvas");
   const pen = createPen(ctx, family);
 
   const fitsOneLine = pen.width(text.people.map(({ lead, name }) => `${lead} ${name}`).join(" "), 46, 700) <= RIGHT - LEFT;
   const lines = fitsOneLine ? [text.people] : text.people.map((person) => [person]);
-  const layout = receiptLayout(lines.length, text.rows.length);
+  const qrUrl = receiptQrUrl(data, origin);
+  const layout = receiptLayout(lines.length, text.rows.length, qrUrl !== null);
+  canvas.height = layout.height;
 
-  drawBackground(ctx);
+  drawBackground(ctx, layout.height);
   drawLogo(ctx);
-  drawCard(ctx, layout.cardBottom, layout.divider);
+  drawCard(ctx, layout.cardBottom, qrUrl ? layout.divider : null);
   if (rumi) drawRumi(ctx, rumi);
   drawBadge(ctx, pen, text.badge);
   // "US$499,99" is wider than the card at the designed size.
@@ -72,9 +72,9 @@ export async function drawReceipt(data: ReceiptData, { t, language, origin }: Dr
     pen.write(value, RIGHT - pen.width(value, 36, 600), layout.rows[i], { size: 36, weight: 600, color: TEXT });
   });
 
-  drawQr(ctx, linkUrl(origin, data.linkId), LEFT, layout.qr);
-  drawScanText(pen, text, layout.qr);
-  pen.write(text.note, (WIDTH - pen.width(text.note, 28)) / 2, 1278, { size: 28, color: "#dbe6ff" });
+  if (qrUrl) drawQr(ctx, qrUrl, LEFT, layout.qr);
+  if (text.scan !== null) drawScanText(pen, text.scan, text.scanHint, layout.qr);
+  pen.write(text.note, (WIDTH - pen.width(text.note, 28)) / 2, layout.note, { size: 28, color: "#dbe6ff" });
 
   try {
     return await new Promise((resolve, reject) =>
@@ -135,11 +135,11 @@ function createPen(ctx: CanvasRenderingContext2D, family: string) {
   return { width, write };
 }
 
-function drawBackground(ctx: CanvasRenderingContext2D) {
+function drawBackground(ctx: CanvasRenderingContext2D, height: number) {
   ctx.save();
   // An ellipse from the top right corner.
   ctx.translate(WIDTH, 0);
-  ctx.scale(WIDTH * 1.2, HEIGHT * 0.9);
+  ctx.scale(WIDTH * 1.2, height * 0.9);
   const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
   glow.addColorStop(0, "#3d7bff");
   glow.addColorStop(0.4, "#0057ff");
@@ -160,21 +160,22 @@ function drawLogo(ctx: CanvasRenderingContext2D) {
   ctx.restore();
 }
 
-/** A ticket: round corners, and a bite on each side where the dashed line is. */
-function drawCard(ctx: CanvasRenderingContext2D, bottom: number, divider: number) {
+/** A ticket: round corners, and a bite on each side where the dashed line is, if it has one. */
+function drawCard(ctx: CanvasRenderingContext2D, bottom: number, divider: number | null) {
   const { left, right, top, radius, notch } = CARD;
   ctx.beginPath();
   ctx.moveTo(left + radius, top);
   ctx.arcTo(right, top, right, bottom, radius);
-  ctx.arc(right, divider, notch, -Math.PI / 2, Math.PI / 2, true);
+  if (divider !== null) ctx.arc(right, divider, notch, -Math.PI / 2, Math.PI / 2, true);
   ctx.arcTo(right, bottom, left, bottom, radius);
   ctx.arcTo(left, bottom, left, top, radius);
-  ctx.arc(left, divider, notch, Math.PI / 2, -Math.PI / 2, true);
+  if (divider !== null) ctx.arc(left, divider, notch, Math.PI / 2, -Math.PI / 2, true);
   ctx.arcTo(left, top, right, top, radius);
   ctx.closePath();
   ctx.fillStyle = "#ffffff";
   ctx.fill();
 
+  if (divider === null) return;
   ctx.fillStyle = "#d5deee";
   for (let x = left + notch + 24; x < right - notch - 24; x += 12) ctx.fillRect(x, divider - 1, 8, 4);
 }
@@ -208,7 +209,8 @@ function drawBadge(ctx: CanvasRenderingContext2D, pen: Pen, text: string) {
 
 /** Whole pixels per module, so its edges stay sharp when a chat compresses the image. */
 function drawQr(ctx: CanvasRenderingContext2D, url: string, left: number, top: number) {
-  const qr = qrcode(0, "M");
+  // A transaction's URL is long: less correction keeps its modules big enough to scan.
+  const qr = qrcode(0, url.length > 60 ? "L" : "M");
   qr.addData(url);
   qr.make();
   const count = qr.getModuleCount();
@@ -221,7 +223,7 @@ function drawQr(ctx: CanvasRenderingContext2D, url: string, left: number, top: n
   }
 }
 
-function drawScanText(pen: Pen, { scan, scanHint }: { scan: string; scanHint: string }, qrTop: number) {
+function drawScanText(pen: Pen, scan: string, scanHint: string, qrTop: number) {
   const width = RIGHT - SCAN_LEFT;
   let baseline = qrTop + 56;
   for (const line of wrapText(scan, width, (s) => pen.width(s, 38, 600))) {

@@ -22,7 +22,9 @@ import { LOCALES } from "@/lib/i18n/languages";
 import { useContacts } from "@/lib/contacts/contacts-context";
 import { countryName, displayName, findRumaContact, isScannedContact, localPayoutLabel, payoutReferenceDisplay } from "@/lib/contacts/contacts";
 import { NetworkCostRow } from "@/components/cashflow/network-cost-row";
+import { ShareReceipt } from "@/components/links/share-receipt";
 import { AddContactSheet } from "@/components/contacts/add-contact-sheet";
+import { TxQrOption, useSendReceipt } from "@/components/send/send-receipt";
 import { useSend } from "@/lib/send/send-context";
 import { settledOr } from "@/lib/money/live-quote";
 import { useMoney } from "@/lib/money/money-context";
@@ -67,6 +69,7 @@ export default function SendTrackingScreen() {
   );
 
   useOrderTracking(order, contact?.payout.reference, handleOrderUpdate);
+  const receipt = useSendReceipt(order?.phase === "completed" ? order : null, contact);
 
   if (order === undefined) return null;
 
@@ -83,7 +86,7 @@ export default function SendTrackingScreen() {
   const name = contact ? displayName(contact) : t("common.to");
 
   if (order.kind === "ruma") {
-    return <RumaTransferScreen order={order} name={name} contactName={contact?.name} country={contact?.country ? countryName(contact.country, language) : undefined} address={contact?.payout.reference} scanned={contact ? isScannedContact(contact) : false} />;
+    return <RumaTransferScreen order={order} receipt={receipt} name={name} contactName={contact?.name} country={contact?.country ? countryName(contact.country, language) : undefined} address={contact?.payout.reference} scanned={contact ? isScannedContact(contact) : false} />;
   }
 
   const failed = order.phase === "failed";
@@ -122,9 +125,12 @@ export default function SendTrackingScreen() {
       title={t("sendFlow.track.title", { id: order.id })}
       backLabel={t("common.back")}
       footer={
-        <Button variant="secondary" onClick={() => router.replace("/home")}>
-          {t("sendFlow.track.backHome")}
-        </Button>
+        <div className="flex flex-col gap-3">
+          {receipt.data && <ShareReceipt data={receipt.data} />}
+          <Button variant="secondary" onClick={() => router.replace("/home")}>
+            {t("sendFlow.track.backHome")}
+          </Button>
+        </div>
       }
     >
       <StatusCard
@@ -177,12 +183,14 @@ export default function SendTrackingScreen() {
           display={{ kind: "local", currency: order.quote.receive.currency, rate: order.quote.rate }}
         />
       )}
+      {receipt.data && <TxQrOption {...receipt} />}
     </Screen>
   );
 }
 
 interface RumaTransferScreenProps {
   order: RumaTransferOrder;
+  receipt: ReturnType<typeof useSendReceipt>;
   name: string;
   contactName?: string;
   country?: string;
@@ -195,7 +203,7 @@ interface RumaTransferScreenProps {
  * A plain USDC transfer has no merchant and no conversion, so it gets its own
  * two-step view: submitted on the blockchain, then confirmed by its receipt.
  */
-function RumaTransferScreen({ order, name, contactName, country, address, scanned }: RumaTransferScreenProps) {
+function RumaTransferScreen({ order, receipt, name, contactName, country, address, scanned }: RumaTransferScreenProps) {
   const router = useRouter();
   const { t } = useI18n();
   const { format } = useMoney();
@@ -235,8 +243,11 @@ function RumaTransferScreen({ order, name, contactName, country, address, scanne
       backLabel={t("common.back")}
       footer={
         <div className="flex flex-col gap-3">
+          {receipt.data && <ShareReceipt data={receipt.data} />}
           {canSave && (
-            <Button onClick={() => setSaving(true)}>{t("contacts.saveScanned")}</Button>
+            <Button variant={completed ? "secondary" : "primary"} onClick={() => setSaving(true)}>
+              {t("contacts.saveScanned")}
+            </Button>
           )}
           <Button variant="secondary" onClick={() => router.replace("/home")}>
             {t("sendFlow.track.backHome")}
@@ -300,6 +311,7 @@ function RumaTransferScreen({ order, name, contactName, country, address, scanne
           />
         )}
       </Card>
+      {receipt.data && <TxQrOption {...receipt} />}
     </Screen>
   );
 }

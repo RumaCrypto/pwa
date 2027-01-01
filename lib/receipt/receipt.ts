@@ -4,8 +4,11 @@ import type { Translate } from "../i18n/i18n-context";
 import { LOCALES, type Language } from "../i18n/languages";
 import { formatTime } from "../datetime";
 import type { DoneSend } from "../links/link-session";
+import { baseTxUrl } from "../intents/explorers";
+import { linkUrl } from "../links/client";
 import { formatLinkAmount, linkName } from "../links/rules";
 import { formatMoney } from "../money/format";
+import type { Money } from "../money/money";
 
 export interface ReceiptData {
   linkId: string;
@@ -18,6 +21,26 @@ export interface ReceiptData {
   /** In seconds, from the block. */
   paidAt: number;
   networkCost?: string;
+}
+
+/** A send to a contact: no link, so its QR can only open the transaction, and only if the person asks. */
+export interface SendReceiptData extends Omit<ReceiptData, "linkId" | "to"> {
+  /** Null when the contact has no name to show. */
+  to: string | null;
+  /** A sale paid out by a bank; absent between Ruma accounts. */
+  bank?: { received: Money; orderId: string };
+  /** Shows the transaction's QR, which gives away the sender's wallet and its history. */
+  showTx?: boolean;
+}
+
+export type AnyReceipt = ReceiptData | SendReceiptData;
+
+const isLink = (data: AnyReceipt): data is ReceiptData => "linkId" in data;
+
+/** What the QR opens; null for none. */
+export function receiptQrUrl(data: AnyReceipt, origin: string): string | null {
+  if (isLink(data)) return linkUrl(origin, data.linkId);
+  return data.showTx ? baseTxUrl(data.txHash) : null;
 }
 
 /** The person's own name, under the same rules as a link's: no emails, addresses or posing as Ruma. */
@@ -40,26 +63,38 @@ function receiptDate(date: Date, language: Language): string {
   return `${day}, ${formatTime(date, language)}`;
 }
 
-export function receiptText(data: ReceiptData, t: Translate, language: Language) {
-  const people = data.from
-    ? [{ lead: t("receipt.from"), name: data.from }, { lead: t("receipt.to"), name: data.to }]
-    : [{ lead: t("receipt.onlyTo"), name: data.to }];
-  const rows = [
-    { label: t("activity.detail.date"), value: receiptDate(new Date(data.paidAt * 1_000), language) },
-    { label: t("home.activity.service.rumaFee.out"), value: "US$0" },
-  ];
-  // As on the done screen: only when the person paid it, in dollars.
-  const { network, networkBelowMinimum } = operatingCostsSummary(null, parseNetworkCost(data.networkCost), { kind: "usdc" });
+/** Between Ruma accounts there is no fee; the network's cost, as on the done screen, only when the person paid it. */
+function costRows(networkCost: string | undefined, t: Translate, language: Language) {
+  const rows = [{ label: t("home.activity.service.rumaFee.out"), value: "US$0" }];
+  const { network, networkBelowMinimum } = operatingCostsSummary(null, parseNetworkCost(networkCost), { kind: "usdc" });
   if (network) rows.push({ label: t("operatingCosts.network"), value: `${networkBelowMinimum ? "< " : ""}US${formatMoney(network, language)}` });
+  return rows;
+}
 
+function scanText(data: AnyReceipt, t: Translate): { scan: string; scanHint: string } | { scan: null; scanHint: null } {
+  if (isLink(data)) return { scan: t("receipt.scan"), scanHint: t("receipt.scanHint") };
+  if (!data.showTx) return { scan: null, scanHint: null };
+  return { scan: t("receipt.tx.scan"), scanHint: t(data.bank ? "receipt.tx.bankHint" : "receipt.tx.hint") };
+}
+
+export function receiptText(data: AnyReceipt, t: Translate, language: Language) {
+  const to = data.to ?? t("receipt.someone");
+  const people = data.from
+    ? [{ lead: t("receipt.from"), name: data.from }, { lead: t("receipt.to"), name: to }]
+    : [{ lead: t("receipt.onlyTo"), name: to }];
+  const sent = formatLinkAmount(BigInt(data.units), language);
+  const bank = isLink(data) ? undefined : data.bank;
+  const date = { label: t("activity.detail.date"), value: receiptDate(new Date(data.paidAt * 1_000), language) };
   return {
     badge: t("receipt.badge"),
-    amount: formatLinkAmount(BigInt(data.units), language),
+    // The code, not the symbol: "$" is also pesos.
+    amount: bank ? `${formatMoney(bank.received, language, { symbol: false })} ${bank.received.currency}` : sent,
     people,
-    rows,
-    scan: t("receipt.scan"),
-    scanHint: t("receipt.scanHint"),
-    note: t("receipt.note"),
+    rows: bank
+      ? [date, { label: t("receipt.order"), value: bank.orderId }, { label: t("receipt.sent"), value: sent }]
+      : [date, ...costRows(data.networkCost, t, language)],
+    ...scanText(data, t),
+    note: t(bank ? "receipt.bankNote" : "receipt.note"),
   };
 }
 
@@ -98,8 +133,8 @@ export const NOTE_TOP = 1258;
 const NAME_LINE = 56;
 const ROW = 69;
 
-/** Heights in the 1080 × 1350 image; text ones are baselines. More lines tighten the rest, so the card always fits. */
-export function receiptLayout(nameLines: number, rowCount: number) {
+/** Heights in the 1080 × 1350 image; text ones are baselines. More lines tighten the rest, so the card always fits. Without a QR the image is shorter. */
+export function receiptLayout(nameLines: number, rowCount: number, hasQr = true) {
   const extra = NAME_LINE * (nameLines - 1) + ROW * (rowCount - 2);
   /** 0 as designed, 1 with both extra lines. */
   const tight = extra / (NAME_LINE + ROW);
@@ -108,12 +143,15 @@ export function receiptLayout(nameLines: number, rowCount: number) {
   const people = lines(nameLines, 645 - 46 * tight, NAME_LINE);
   const rows = lines(rowCount, people.at(-1)! + 86 - 8 * tight, ROW - 8 * tight);
   const divider = rows.at(-1)! + 40;
+  const cardBottom = hasQr ? Math.round(1214 + 12 * tight) : rows.at(-1)! + 72;
   return {
     amount: { size: 190 - 30 * tight, baseline: Math.round(556 - 35 * tight) },
     people,
     rows,
     divider,
     qr: Math.round(divider + 54 - 8 * tight),
-    cardBottom: Math.round(1214 + 12 * tight),
+    cardBottom,
+    note: hasQr ? NOTE_TOP + 20 : cardBottom + 64,
+    height: hasQr ? 1350 : cardBottom + 136,
   };
 }
