@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryLimiter } from "../intents/guard";
 import { createLinkLimiters, linksDisabled, readLinkLimits } from "./limits";
 
-const DEFAULTS = { open: 10, daily: 20, read: 30, ip: 600, attempt: 10, verify: 300, create: 20, list: 60, cancel: 20 };
+const DEFAULTS = { open: 10, daily: 20, read: 30, ip: 600, attempt: 10, verify: 300, verifyIp: 100, create: 20, list: 60, cancel: 20 };
 const linkId = (n: number) => `Uiz76cR6EAYKjFxn1L2${String(n).padStart(3, "0").replaceAll("0", "z")}`;
 
 describe("readLinkLimits", () => {
@@ -52,6 +52,19 @@ describe("createLinkLimiters", () => {
     const { read } = await createLinkLimiters({ ...DEFAULTS, ip: 3 }, build);
     for (const id of [linkId(1), "nope", "nope"]) expect(await read(id, "1.1.1.1")).toBe(true);
     expect(await read(linkId(2), "1.1.1.1")).toBe(false);
+  });
+
+  it("never lets one IP use up the checks on Base", async () => {
+    const limited = vi.fn();
+    const { verify } = await createLinkLimiters(DEFAULTS, build, limited);
+    let used = 0;
+    for (let i = 0; i < 1_000; i++) if (await verify("1.1.1.1")) used++;
+    expect(used).toBe(100);
+    expect(limited).toHaveBeenLastCalledWith("verifyIp");
+    // What it was refused didn't count towards the total.
+    for (let i = 0; i < 100; i++) expect(await verify("2.2.2.2")).toBe(true);
+    for (let i = 0; i < 100; i++) expect(await verify()).toBe(true);
+    expect(await verify()).toBe(false);
   });
 
   it("tells which limit stopped a request, and nothing about who asked", async () => {

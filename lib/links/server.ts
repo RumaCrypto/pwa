@@ -68,6 +68,12 @@ export async function linkDeps(): Promise<LinkDeps | null> {
   };
 }
 
+/** The same, with its checks on Base counted for this IP too. */
+export const checkingFrom = (ip: string, deps: LinkDeps): LinkDeps => ({
+  ...deps,
+  allowVerify: () => redisStep("limit", async () => (await linkLimiters()).verify(ip)),
+});
+
 const NO_STORE = { "Cache-Control": "no-store" };
 const respond = ({ status, body }: HandlerResult) => Response.json(body, { status, headers: NO_STORE });
 

@@ -144,6 +144,19 @@ describe("link routes", () => {
     });
   });
 
+  it("the verify route counts its checks on Base by IP", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await server({ env: { REQUEST_LINKS_LIMITS: "verifyIp=1" } });
+    const handler = await import("./handler");
+    vi.spyOn(handler, "verifyLink").mockImplementation(async (_id, _body, deps) => ({ status: 200, body: { allowed: await deps.allowVerify() } }));
+    const { POST } = await import("@/app/api/links/[id]/verify/route");
+    const from = (ip: string) =>
+      POST(new Request("http://localhost", { method: "POST", headers: { "x-forwarded-for": ip } }), { params: Promise.resolve({ id: ID }) });
+    await expectAnswer(from("1.1.1.1"), 200, { allowed: true });
+    await expectAnswer(from("1.1.1.1"), 200, { allowed: false });
+    await expectAnswer(from("2.2.2.2"), 200, { allowed: true });
+  });
+
   it("log each request a limit stops, the total cap on checks included", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const s = await server({ env: { REQUEST_LINKS_LIMITS: "read=1,attempt=1,verify=1" } });

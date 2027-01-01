@@ -12,6 +12,8 @@ export interface LinkLimits {
   attempt: number;
   /** Checks on Base per minute, in total. */
   verify: number;
+  /** Of those, the ones one IP may use. Keep it well below `verify`. */
+  verifyIp: number;
   /** Requests per minute by one person. An open screen lists twice a minute. */
   create: number;
   list: number;
@@ -20,7 +22,7 @@ export interface LinkLimits {
 
 type Env = Record<string, string | undefined>;
 
-const DEFAULTS: LinkLimits = { open: 10, daily: 20, read: 30, ip: 600, attempt: 10, verify: 300, create: 20, list: 60, cancel: 20 };
+const DEFAULTS: LinkLimits = { open: 10, daily: 20, read: 30, ip: 600, attempt: 10, verify: 300, verifyIp: 100, create: 20, list: 60, cancel: 20 };
 const MINUTE_MS = 60_000;
 
 /** REQUEST_LINKS_LIMITS, e.g. "open=10,daily=20"; an invalid entry keeps its default. */
@@ -42,8 +44,9 @@ export function linksDisabled(env: Env = process.env): boolean {
 export interface LinkLimiters {
   read(id: string, ip: string): Promise<boolean>;
   attempt(userId: string): Promise<boolean>;
-  verify(): Promise<boolean>;
-  /** Before `verify`, so one IP can't use up the total. */
+  /** With an IP, it can't use up the total. */
+  verify(ip?: string): Promise<boolean>;
+  /** Requests, whether or not they reach Base. */
   check(ip: string): Promise<boolean>;
   create(userId: string): Promise<boolean>;
   list(userId: string): Promise<boolean>;
@@ -55,11 +58,12 @@ export async function createLinkLimiters(
   build: (rate: { limit: number; windowMs: number }, prefix: string) => Promise<Limiter> = buildLimiter,
   onLimited: (limit: keyof LinkLimits, id?: string) => void = () => {},
 ): Promise<LinkLimiters> {
-  const [link, ip, attempt, verify, create, list, cancel] = await Promise.all([
+  const [link, ip, attempt, verify, verifyIp, create, list, cancel] = await Promise.all([
     build({ limit: limits.read, windowMs: MINUTE_MS }, "ruma:links-limit:read"),
     build({ limit: limits.ip, windowMs: MINUTE_MS }, "ruma:links-limit:ip"),
     build({ limit: limits.attempt, windowMs: 60 * MINUTE_MS }, "ruma:links-limit:attempt"),
     build({ limit: limits.verify, windowMs: MINUTE_MS }, "ruma:links-limit:verify"),
+    build({ limit: limits.verifyIp, windowMs: MINUTE_MS }, "ruma:links-limit:verify-ip"),
     build({ limit: limits.create, windowMs: MINUTE_MS }, "ruma:links-limit:create"),
     build({ limit: limits.list, windowMs: MINUTE_MS }, "ruma:links-limit:list"),
     build({ limit: limits.cancel, windowMs: MINUTE_MS }, "ruma:links-limit:cancel"),
@@ -73,7 +77,7 @@ export async function createLinkLimiters(
     read: async (id, from) =>
       tell(await ip(from), "ip") && (!isLinkId(id) || tell(await link(`${id}:${from}`), "read", id)),
     attempt: async (userId) => tell(await attempt(userId), "attempt"),
-    verify: async () => tell(await verify("all"), "verify"),
+    verify: async (from) => (!from || tell(await verifyIp(from), "verifyIp")) && tell(await verify("all"), "verify"),
     check: async (from) => tell(await ip(`check:${from}`), "ip"),
     create: async (userId) => tell(await create(userId), "create"),
     list: async (userId) => tell(await list(userId), "list"),
