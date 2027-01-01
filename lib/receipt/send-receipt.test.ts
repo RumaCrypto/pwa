@@ -44,10 +44,10 @@ describe("a send to a bank", () => {
   });
 });
 
-it("a transfer to a Ruma account reads like a paid link's", () => {
+it("a transfer to a Ruma account shows the network's cost and names no fee", () => {
   expect(read(ruma)).toMatchObject({
     amount: "US$20",
-    rows: [{ label: "Fecha" }, { label: "Comisión de Ruma", value: "US$0" }, { label: "Costo de red", value: "US$0,02" }],
+    rows: [{ label: "Fecha" }, { label: "Costo de red", value: "US$0,02" }],
     note: "Envío entre cuentas de Ruma. No es un comprobante bancario",
   });
 });
@@ -76,7 +76,7 @@ describe("what gives the wallet away", () => {
   });
 });
 
-it.each([[1, 2], [2, 2], [1, 3], [2, 3]])("without a QR the image ends under the card, with %i lines of names and %i rows", (lines, count) => {
+it.each([[1, 1], [2, 1], [1, 2], [2, 2], [1, 3], [2, 3]])("without a QR the image ends under the card, with %i lines of names and %i rows", (lines, count) => {
   const bare = receiptLayout(lines, count, false);
   const full = receiptLayout(lines, count);
   expect(bare.cardBottom).toBeGreaterThan(bare.rows.at(-1)! + 40);

@@ -63,12 +63,10 @@ function receiptDate(date: Date, language: Language): string {
   return `${day}, ${formatTime(date, language)}`;
 }
 
-/** Between Ruma accounts there is no fee; the network's cost, as on the done screen, only when the person paid it. */
-function costRows(networkCost: string | undefined, t: Translate, language: Language) {
-  const rows = [{ label: t("home.activity.service.rumaFee.out"), value: "US$0" }];
+/** The network's cost, as on the done screen, only when the person paid it. */
+function networkRows(networkCost: string | undefined, t: Translate, language: Language) {
   const { network, networkBelowMinimum } = operatingCostsSummary(null, parseNetworkCost(networkCost), { kind: "usdc" });
-  if (network) rows.push({ label: t("operatingCosts.network"), value: `${networkBelowMinimum ? "< " : ""}US${formatMoney(network, language)}` });
-  return rows;
+  return network ? [{ label: t("operatingCosts.network"), value: `${networkBelowMinimum ? "< " : ""}US${formatMoney(network, language)}` }] : [];
 }
 
 function scanText(data: AnyReceipt, t: Translate): { scan: string; scanHint: string } | { scan: null; scanHint: null } {
@@ -84,6 +82,7 @@ export function receiptText(data: AnyReceipt, t: Translate, language: Language) 
     : [{ lead: t("receipt.onlyTo"), name: to }];
   const sent = formatLinkAmount(BigInt(data.units), language);
   const bank = isLink(data) ? undefined : data.bank;
+  const noFee = isLink(data) ? [{ label: t("home.activity.service.rumaFee.out"), value: "US$0" }] : [];
   const date = { label: t("activity.detail.date"), value: receiptDate(new Date(data.paidAt * 1_000), language) };
   return {
     badge: t("receipt.badge"),
@@ -92,7 +91,7 @@ export function receiptText(data: AnyReceipt, t: Translate, language: Language) 
     people,
     rows: bank
       ? [date, { label: t("receipt.order"), value: bank.orderId }, { label: t("receipt.sent"), value: sent }]
-      : [date, ...costRows(data.networkCost, t, language)],
+      : [date, ...noFee, ...networkRows(data.networkCost, t, language)],
     ...scanText(data, t),
     note: t(bank ? "receipt.bankNote" : "receipt.note"),
   };
