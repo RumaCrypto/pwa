@@ -1187,7 +1187,7 @@
   "receive.noWallet": "Your wallet is still loading.",
   "receive.entry": "Receive from a friend",
   "receive.entryHint": "Show your USDC QR",
-  "home.qr": "QR",
+  "home.qr": "My QR",
   "scan.label": "Point at your friend's QR",
   "scan.hint": "USDC on Base only",
   "scan.detected": "Detected",

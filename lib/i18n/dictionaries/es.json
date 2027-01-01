@@ -1187,7 +1187,7 @@
   "receive.noWallet": "Tu billetera todavía se está cargando.",
   "receive.entry": "Recibir de un amigo",
   "receive.entryHint": "Muestra tu QR de USDC",
-  "home.qr": "QR",
+  "home.qr": "Mi QR",
   "scan.label": "Apunta al QR de tu amigo",
   "scan.hint": "Solo USDC en Base",
   "scan.detected": "Detectado",

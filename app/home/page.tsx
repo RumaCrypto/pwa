@@ -166,10 +166,12 @@ export default function HomePage() {
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <button
             onClick={() => router.push("/qr")}
-            aria-label={t("home.qr")}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-light bg-white text-text-secondary active:opacity-70"
+            style={typography.label4}
+            className="flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border-light bg-white px-2.5 text-text active:opacity-70 max-[359px]:w-8 max-[359px]:px-0"
           >
-            <QrCode size={16} />
+            <QrCode size={16} aria-hidden />
+            {/* Only the icon on the narrowest phones, to leave room for the name. */}
+            <span className="max-[359px]:sr-only">{t("home.qr")}</span>
           </button>
           <button
             onClick={() => router.push("/help")}
