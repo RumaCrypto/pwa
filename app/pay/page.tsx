@@ -14,7 +14,7 @@ import { LOCALES } from "@/lib/i18n/languages";
 import { useMoney } from "@/lib/money/money-context";
 import { usePay } from "@/lib/pay/pay-context";
 import { buildPayQuote, localCurrencyForCountry } from "@/lib/pay/quote";
-import { useRate } from "@/lib/money/rates";
+import { PRICE_REFRESH_MS, useRate } from "@/lib/money/rates";
 import { convert } from "@/lib/money/money";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
 import { useResidency } from "@/lib/settings/residency-context";
@@ -39,7 +39,7 @@ export default function PayAmountStep() {
   const currency = country ? localCurrencyForCountry(country) : "USD";
   // When p2p.me bills its small-order fee, Ruma drops its minimum.
   const p2pFees = useP2pFees(country);
-  const { rate, loading, error } = useRate("USD", currency, country ?? undefined);
+  const { rate, loading, error } = useRate("USD", currency, country ?? undefined, undefined, undefined, PRICE_REFRESH_MS);
 
   if (!loaded) return null;
 

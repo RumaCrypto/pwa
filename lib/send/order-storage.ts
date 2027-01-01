@@ -20,7 +20,7 @@ type StoredOrder = Omit<
   p2pOrderId: string;
   actualUsdcAmount?: string;
   actualFiatAmount?: string;
-  quote: Omit<Quote, "lockedAt" | "expiresAt"> & { lockedAt: string; expiresAt: string };
+  quote: Quote;
 };
 
 export function readOrders<T extends StorableOrder>(key: string): T[] {
@@ -44,8 +44,6 @@ export function readOrders<T extends StorableOrder>(key: string): T[] {
             fee: reviveMoney(order.quote.fee),
             total: reviveMoney(order.quote.total),
             receive: reviveMoney(order.quote.receive),
-            lockedAt: new Date(order.quote.lockedAt),
-            expiresAt: new Date(order.quote.expiresAt),
           },
         }) as unknown as T
     );

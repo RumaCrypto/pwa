@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import type { Address, WalletClient } from "viem";
 
 import { sdkCurrencyForCountry } from "@/lib/contacts/contacts";
+import { fiatLimit } from "@/lib/money/live-quote";
 import { getP2pOrders } from "@/lib/send/p2p-orders";
 import { placeSellOrder } from "@/lib/send/order-execution";
 import { readOrders, writeOrders, type StorableOrder } from "@/lib/send/order-storage";
@@ -70,6 +71,7 @@ export function WithdrawProvider({ children }: { children: ReactNode }) {
         currency: sdkCurrencyForCountry(country),
         usdcAmount: placed.send.amount * TO_SDK_SCALE,
         fiatAmount: placed.receive.amount * TO_SDK_SCALE,
+        fiatAmountLimit: fiatLimit(placed.send.amount * TO_SDK_SCALE, placed.rate, "min"),
         rumaFee: feeCharge(placed.fee)?.amount,
       });
 

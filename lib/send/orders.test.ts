@@ -9,7 +9,7 @@ const base: Order = {
   kind: "p2p",
   id: "RM-000001",
   contactId: "rosa",
-  quote: buildQuote(fromNumber(200, "USD"), 5.4, "BRL", START),
+  quote: buildQuote(fromNumber(200, "USD"), 5.4, "BRL"),
   createdAt: START,
   p2pOrderId: 42n,
   placeTxHash: "0xabc",

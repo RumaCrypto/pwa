@@ -5,6 +5,7 @@ import { mergeNetworkCostField, networkCostField } from "@/lib/gas/operating-cos
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Address, WalletClient } from "viem";
 
+import { fiatLimit } from "@/lib/money/live-quote";
 import { getP2pOrders } from "@/lib/send/p2p-orders";
 import { placeWithBuyFee, registerBuyFeeAuth, type GetToken, type SignBuyFee } from "@/lib/fees/buy-fee-client";
 import { sdkCurrencyForCountry } from "@/lib/contacts/contacts";
@@ -107,8 +108,6 @@ export function DepositProvider({ children }: { children: ReactNode }) {
   const [quote, setQuote] = useState<DepositQuote | null>(null);
 
   const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, gasCharges, signTypedData, getToken }: PlaceDepositOrderParams) => {
-    // Consistent by construction: `usdc` was derived from `local` via the
-    // same locked rate, so the pair won't trip the contract's slippage check.
     const usdcAmount = placed.usdc.amount * TO_SDK_SCALE;
     const fiatAmount = placed.local.amount * TO_SDK_SCALE;
 
@@ -127,6 +126,7 @@ export function DepositProvider({ children }: { children: ReactNode }) {
           currency: sdkCurrencyForCountry(placed.country),
           usdcAmount,
           fiatAmount,
+          fiatAmountLimit: fiatLimit(usdcAmount, placed.rate, "max"),
         }),
       register: (orderId, auth) => registerBuyFeeAuth(orderId, auth, getToken),
     });
