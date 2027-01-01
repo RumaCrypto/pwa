@@ -106,7 +106,7 @@ function WithdrawReview() {
   if (draft === undefined) return null;
   if (draft === null || !shown) {
     return (
-      <Screen title={t("withdrawFlow.review.title")} backLabel={t("common.back")}>
+      <Screen title={t("withdrawFlow.review.walletTitle")} backLabel={t("common.back")}>
         <p style={typography.body3} className="text-text-secondary">
           {t("withdrawFlow.review.missing")}
         </p>
@@ -239,7 +239,7 @@ function WithdrawReview() {
 
   return (
     <Screen
-      title={t("withdrawFlow.review.title")}
+      title={t("withdrawFlow.review.walletTitle")}
       backLabel={t("common.back")}
       footer={
         <>
@@ -257,7 +257,7 @@ function WithdrawReview() {
             </>
           ) : (
             <Button variant="black" onClick={handleConfirm} disabled={busy || !owner}>
-              {busy ? t(`withdrawFlow.review.step.${step}`) : t("withdrawFlow.review.confirm", { amount: `${formatUnits(amount, USDC_DECIMALS)} USDC` })}
+              {busy ? t(`withdrawFlow.review.step.${step}`) : t("withdrawFlow.review.walletConfirm", { amount: `${formatUnits(amount, USDC_DECIMALS)} USDC` })}
             </Button>
           )}
           {!unconfirmed && (errorText || changed) && (
