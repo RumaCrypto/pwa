@@ -2,13 +2,17 @@ import type { CurrencyCode } from "@/lib/money/currencies";
 import { currencyForCountry } from "@/lib/money/currencies";
 import type { FeeConfig } from "@p2pdotme/sdk/orders";
 import { RAMP_FEE, rampFeeOn, toUsdcUnits, waivesMinimum } from "@/lib/fees/ramp-fee";
-import { convert, fromMinor, type Money } from "@/lib/money/money";
+import { fromMinor, type Money } from "@/lib/money/money";
 
 export interface DepositQuote {
   /** What the user pays, in their local currency. */
   local: Money;
-  /** USDC the user receives, at p2p.me's buy price. */
+  /** USDC the user receives, at p2p.me's buy price and net of `orderFee`, rounded down. */
   usdc: Money;
+  /** `usdc` unrounded (6 decimals): what is ordered, so the total to pay is exactly `local`. */
+  usdcUnits: bigint;
+  /** p2p.me's small-order fee, which it adds to the fiat to pay; absent on older orders. */
+  orderFee?: Money;
   /** Ruma's fee, in USD, charged from the USDC once the order completes. */
   fee: Money;
   /** 1 USDC = `rate` units of `local.currency`, locked in at order placement. */
@@ -22,31 +26,41 @@ export function localCurrencyForCountry(country: string): CurrencyCode {
 
 const CENT = 10_000n;
 
-const buyFee = (usdc: Money, p2pFees: FeeConfig | null) =>
-  // The server checks the signed fee against this same rule.
-  rampFeeOn(usdc, RAMP_FEE, { waiveMinimum: waivesMinimum(usdc, "buy", p2pFees) });
-
-/** USDC units left of a purchase once Ruma's fee and p2p.me's small-order fee are taken. */
-export function leftAfterFees(usdc: Money, p2pFees: FeeConfig | null): bigint {
-  const units = toUsdcUnits(usdc);
-  const fixed = p2pFees && units <= p2pFees.smallOrderThreshold ? p2pFees.smallOrderFixedFeeBuy : 0n;
-  return units - toUsdcUnits(buyFee(usdc, p2pFees)) - fixed;
+/**
+ * What `paid` (the payment in USDC units) buys. The one place fees come out:
+ * p2p.me's small-order fee from the USDC ordered, Ruma's from the USDC received.
+ */
+function splitPaid(paid: bigint, p2pFees: FeeConfig | null): Pick<DepositQuote, "usdc" | "usdcUnits" | "orderFee" | "fee"> {
+  const feeUnits = p2pFees && paid > 0n && paid <= p2pFees.smallOrderThreshold ? p2pFees.smallOrderFixedFeeBuy : 0n;
+  const usdcUnits = paid > feeUnits ? paid - feeUnits : 0n;
+  const usdc = fromMinor(usdcUnits / CENT, "USD");
+  return {
+    usdc,
+    usdcUnits,
+    orderFee: fromMinor((feeUnits + CENT - 1n) / CENT, "USD"),
+    // The server checks the signed fee against this same rule.
+    fee: rampFeeOn(usdc, RAMP_FEE, { waiveMinimum: waivesMinimum(usdc, "buy", p2pFees) }),
+  };
 }
 
-/** USDC units to buy so that at least `needed` is left after the fees, in whole cents. */
+/** USDC units left of a purchase once Ruma's fee is taken; `usdcUnits` is already net of p2p.me's. */
+export function leftAfterFees(quote: Pick<DepositQuote, "usdcUnits" | "fee">): bigint {
+  return quote.usdcUnits - toUsdcUnits(quote.fee);
+}
+
+/** USDC units to pay for so that at least `needed` is left after the fees, in whole cents. */
 export function usdcToBuy(needed: bigint, p2pFees: FeeConfig | null): bigint {
-  let usdc = needed;
+  let paid = needed;
   for (;;) {
-    const cents = (usdc + CENT - 1n) / CENT;
-    usdc = cents * CENT;
-    const left = leftAfterFees(fromMinor(cents, "USD"), p2pFees);
-    if (left >= needed) return usdc;
-    usdc += needed - left;
+    paid = ((paid + CENT - 1n) / CENT) * CENT;
+    const left = leftAfterFees(splitPaid(paid, p2pFees));
+    if (left >= needed) return paid;
+    paid += needed - left;
   }
 }
 
 /** `rate` is local units per USDC, so converting `local` -> USDC divides by it. */
 export function buildDepositQuote(local: Money, rate: number, country: string, p2pFees: FeeConfig | null = null): DepositQuote {
-  const usdc = convert(local, 1 / rate, "USD");
-  return { local, usdc, fee: buyFee(usdc, p2pFees), rate, country };
+  const paid = (local.amount * CENT * 1_000_000n) / BigInt(Math.round(rate * 1_000_000));
+  return { local, ...splitPaid(paid, p2pFees), rate, country };
 }

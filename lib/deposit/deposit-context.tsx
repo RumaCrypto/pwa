@@ -88,6 +88,8 @@ function readOrders(): Order[] {
         // JSON has no bigint; amounts were written as decimal strings.
         local: reviveMoney(order.quote.local),
         usdc: reviveMoney(order.quote.usdc),
+        usdcUnits: BigInt(order.quote.usdcUnits ?? BigInt(order.quote.usdc.amount) * TO_SDK_SCALE),
+        orderFee: order.quote.orderFee ? reviveMoney(order.quote.orderFee) : undefined,
         // Orders stored before the fee existed had none.
         fee: order.quote.fee ? reviveMoney(order.quote.fee) : { amount: 0n, currency: "USD" },
       },
@@ -108,7 +110,7 @@ export function DepositProvider({ children }: { children: ReactNode }) {
   const [quote, setQuote] = useState<DepositQuote | null>(null);
 
   const placeOrder = useCallback(async ({ quote: placed, walletClient, userAddress, gasCharges, signTypedData, getToken }: PlaceDepositOrderParams) => {
-    const usdcAmount = placed.usdc.amount * TO_SDK_SCALE;
+    const usdcAmount = placed.usdcUnits;
     const fiatAmount = placed.local.amount * TO_SDK_SCALE;
 
     const {

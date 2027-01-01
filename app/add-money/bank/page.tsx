@@ -23,11 +23,9 @@ import { displayCents } from "@/lib/links/screen-state";
 import { usePendingTopUp } from "@/lib/links/use-reminder";
 import { PRICE_REFRESH_MS, useRate } from "@/lib/money/rates";
 import { p2pBuyRateProvider, p2pBuyCountryOverrideRate } from "@/lib/money/p2p-prices";
-import { convert } from "@/lib/money/money";
 import { appendDecimal, appendDigit, backspace, formatDraft, toMoney } from "@/lib/money/amount-input";
 import { useResidency } from "@/lib/settings/residency-context";
 import { useTxLimits } from "@/hooks/use-tx-limits";
-import { toUsdcUnits } from "@/lib/fees/ramp-fee";
 import { useP2pFees } from "@/lib/fees/use-p2p-fees";
 
 export default function AddMoneyBankAmountStep() {
@@ -79,21 +77,22 @@ export default function AddMoneyBankAmountStep() {
   const suggested = topUp && rate !== null ? suggestedDraft(usdcToBuy(topUp.suggested, p2pFees), rate, currency) : "";
   const draft = typed ?? suggested;
   const local = toMoney(draft, currency);
-  const usdc = local.amount > 0n && rate !== null ? convert(local, 1 / rate, "USD") : null;
+  const quote = local.amount > 0n && rate ? buildDepositQuote(local, rate, country, p2pFees) : null;
+  const usdc = quote?.usdc ?? null;
   // Explains why it is more than what they were told to add.
-  const left = typed === null && usdc ? leftAfterFees(usdc, p2pFees) : null;
-  const hasFee = left !== null && usdc !== null && left < toUsdcUnits(usdc);
+  const left = typed === null && quote ? leftAfterFees(quote) : null;
+  const hasFee = left !== null && quote !== null && quote.fee.amount + (quote.orderFee?.amount ?? 0n) > 0n;
   // The limit is only known once read; if the read fails, the contract stays the final word.
   const overLimit = usdc !== null && limit !== null && usdc.amount > limit.amount;
-  const ready = local.amount > 0n && rate !== null && !limitLoading && !overLimit;
+  const ready = usdc !== null && usdc.amount > 0n && !limitLoading && !overLimit;
 
   const separator =
     new Intl.NumberFormat(LOCALES[language]).formatToParts(1.1).find((p) => p.type === "decimal")?.value ??
     ".";
 
   const handleContinue = () => {
-    if (rate === null) return;
-    setQuote(buildDepositQuote(local, rate, country, p2pFees));
+    if (!quote) return;
+    setQuote(quote);
     router.push("/add-money/bank/review");
   };
 
