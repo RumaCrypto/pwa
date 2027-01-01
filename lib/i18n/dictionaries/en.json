@@ -1318,5 +1318,24 @@
   "receipt.share": "Share receipt",
   "receipt.preparing": "Preparing receipt…",
   "receipt.saved": "Image saved",
-  "receipt.failed": "We couldn't create the receipt. Your transfer did go through"
+  "receipt.failed": "We couldn't create the receipt. Your transfer did go through",
+
+  "privateKey.title": "Your private key",
+  "privateKey.rowHint": "Your money, even without Ruma",
+  "privateKey.intro.title": "Your money is yours, with or without Ruma",
+  "privateKey.intro.body": "This key opens your account in another wallet. Save it today: if Ruma or Privy shuts down, you may no longer be able to copy it.",
+  "privateKey.intro.power": "Anyone who has it can move your money",
+  "privateKey.intro.unseen": "Ruma can't see it or recover it",
+  "privateKey.intro.neverAsk": "We will never ask you for it",
+  "privateKey.window": "A window from Privy, the service that protects your account, will open.",
+  "privateKey.copy": "Copy my key",
+  "privateKey.copyAgain": "Copy again",
+  "privateKey.failed": "The window couldn't open. Try again.",
+  "privateKey.save.title": "Keep it somewhere safe",
+  "privateKey.save.body": "If you copied it, save it now. Only you can look after it.",
+  "privateKey.save.place": "Paste it into a password manager or write it on paper",
+  "privateKey.save.avoid": "Don't send it in a chat or take a screenshot",
+  "privateKey.save.same": "You can keep using Ruma as always",
+  "help.faq.q7": "What happens to my money if Ruma shuts down?",
+  "help.faq.a7": "It is still yours. Copy your private key in Settings and save it: it opens your account in another wallet, such as MetaMask. There you will need a little ETH on the Base network to move your money."
 }

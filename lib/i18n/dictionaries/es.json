@@ -1318,5 +1318,24 @@
   "receipt.share": "Compartir comprobante",
   "receipt.preparing": "Preparando comprobante…",
   "receipt.saved": "Imagen guardada",
-  "receipt.failed": "No pudimos crear el comprobante. Tu envío sí se completó"
+  "receipt.failed": "No pudimos crear el comprobante. Tu envío sí se completó",
+
+  "privateKey.title": "Tu clave privada",
+  "privateKey.rowHint": "Tu dinero, aunque Ruma no esté",
+  "privateKey.intro.title": "Tu dinero es tuyo, con o sin Ruma",
+  "privateKey.intro.body": "Con esta clave puedes abrir tu cuenta en otra wallet. Guárdala hoy: si Ruma o Privy cierran, quizá ya no puedas copiarla.",
+  "privateKey.intro.power": "Quien la tenga puede mover tu dinero",
+  "privateKey.intro.unseen": "Ruma no la ve ni puede recuperarla",
+  "privateKey.intro.neverAsk": "Nunca te la pediremos",
+  "privateKey.window": "Se abrirá una ventana de Privy, el servicio que protege tu cuenta. Está en inglés.",
+  "privateKey.copy": "Copiar mi clave",
+  "privateKey.copyAgain": "Copiar otra vez",
+  "privateKey.failed": "No se pudo abrir la ventana. Inténtalo de nuevo.",
+  "privateKey.save.title": "Guárdala en un lugar seguro",
+  "privateKey.save.body": "Si la copiaste, guárdala ahora. Solo tú puedes cuidarla.",
+  "privateKey.save.place": "Pégala en un gestor de contraseñas o escríbela en papel",
+  "privateKey.save.avoid": "No la mandes por chat ni le tomes captura",
+  "privateKey.save.same": "Puedes seguir usando Ruma como siempre",
+  "help.faq.q7": "¿Qué pasa con mi dinero si Ruma cierra?",
+  "help.faq.a7": "Sigue siendo tuyo. Copia tu clave privada en Configuración y guárdala: con ella abres tu cuenta en otra wallet, como MetaMask. Ahí necesitarás un poco de ETH en la red Base para mover tu dinero."
 }
