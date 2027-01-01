@@ -14,7 +14,9 @@ export type Sent = number | "unknown" | null;
 type Of<Kind extends string, Data = object> = Kind extends string ? { kind: Kind } & Data : never;
 
 export type LinkScreen =
-  | Of<"loading" | "missing" | "disabled" | "blocked" | "tampered" | "confirming">
+  | Of<"loading" | "missing" | "disabled" | "blocked" | "tampered">
+  /** `by`: when we will know, in ms; null if we can't say. */
+  | Of<"confirming", { by: number | null }>
   | Of<"unreachable", { sent: Sent }>
   | Of<"expired" | "cancelled", { name: string }>
   | Of<"completed", { name: string; units: bigint; completedAt: number }>
@@ -53,10 +55,19 @@ export function shortfall(units: bigint, balance: bigint): { missing: bigint; su
   return missing > 0n ? { missing, suggested: missing + GAS_ROOM } : null;
 }
 
+const MINUTE_MS = 60_000;
+
+/** When the send has surely worked or expired, by the phone's clock. The extra minute covers the last check. */
+function knownBy(sending: Unresolved, clockOffset: number, now: number): number | null {
+  if (sending === "running") return null;
+  const by = Math.ceil((sending.validBefore * 1_000 - clockOffset + MINUTE_MS) / MINUTE_MS) * MINUTE_MS;
+  return now < by ? by : null;
+}
+
 /** The one place that decides what `/p/[id]` shows. */
 export function linkScreen({ link, error, sending, sent, signedIn, wallet, balance, clockOffset, now }: LinkScreenInput): LinkScreen {
   // Money may be moving: nothing else can be claimed.
-  if (sending) return { kind: "confirming" };
+  if (sending) return { kind: "confirming", by: knownBy(sending, clockOffset, now) };
   // Without a session we don't know yet whether a send is saved.
   if (signedIn === null || (signedIn && !wallet)) return { kind: "loading" };
 

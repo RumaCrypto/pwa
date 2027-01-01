@@ -1267,6 +1267,7 @@
   "links.slow": "Está demorando mais que o normal",
   "links.sendingTo": "Seu envio para {name}",
   "links.confirming": "Estamos confirmando seu envio. Não repita: avisamos aqui",
+  "links.confirmingBy": "Estamos confirmando seu envio. Não repita: até as {time} saberemos se foi enviado",
   "links.notSent": "Não foi enviado. Seu dinheiro continua com você",
   "links.notStarted": "Não conseguimos iniciar o envio. Seu dinheiro não saiu",
   "links.unreachable": "Não conseguimos abrir o link. Seu dinheiro não saiu",

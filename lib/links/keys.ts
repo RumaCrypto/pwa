@@ -17,7 +17,7 @@ export const DAY_MS = 86_400_000;
 export const LINK_TTL_MS = 7 * DAY_MS;
 /** Counted from expiry. */
 export const DELETE_AFTER_MS = 90 * DAY_MS;
-export const ATTEMPT_TTL_SECONDS = 600;
+export const ATTEMPT_TTL_SECONDS = 300;
 export const MAX_ATTEMPTS = 20;
 export const MAX_LISTED = 50;
 export const VERIFY_CLAIM_MS = 5_000;

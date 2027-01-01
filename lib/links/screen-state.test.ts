@@ -117,8 +117,22 @@ describe("a send without a result is always confirming", () => {
     ["no session", { signedIn: false, wallet: null }],
     ["nothing read yet", { link: null, balance: null }],
   ];
-  it.each(cases)("with %s", (_, input) => expect(screen({ ...input, sending })).toEqual({ kind: "confirming" }));
-  it("when it runs in this tab and isn't saved yet", () => expect(screen({ sending: "running" }).kind).toBe("confirming"));
+  it.each(cases)("with %s", (_, input) => expect(screen({ ...input, sending }).kind).toBe("confirming"));
+  it("when it runs in this tab and isn't saved yet", () => expect(screen({ sending: "running" })).toEqual({ kind: "confirming", by: null }));
+
+  const by = (input: Partial<LinkScreenInput>) => screen({ sending, ...input });
+  const MINUTE = 60_000;
+  it("says by when we'll know: a minute past its expiry, on a whole minute", () => {
+    expect(by({})).toEqual({ kind: "confirming", by: NOW + 11 * MINUTE });
+    const later = { ...sending, validBefore: sending.validBefore + 1 };
+    expect(by({ sending: later })).toEqual({ kind: "confirming", by: NOW + 12 * MINUTE });
+  });
+  it("says it by the phone's clock", () =>
+    expect(by({ clockOffset: 5 * MINUTE, now: NOW - 5 * MINUTE })).toEqual({ kind: "confirming", by: NOW + 6 * MINUTE }));
+  it("stops promising a time once it passes", () => {
+    expect(by({ now: NOW + 11 * MINUTE - 1 })).toMatchObject({ by: NOW + 11 * MINUTE });
+    expect(by({ now: NOW + 11 * MINUTE })).toEqual({ kind: "confirming", by: null });
+  });
 });
 
 describe("a link this device already sent to", () => {

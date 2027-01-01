@@ -13,13 +13,14 @@ import { LinkOpen } from "@/components/links/link-open";
 import { LinkOwner, LinkOwnerPaid } from "@/components/links/link-owner";
 import { findRumaContact } from "@/lib/contacts/contacts";
 import { useContacts } from "@/lib/contacts/contacts-context";
+import { formatTime } from "@/lib/datetime";
 import { gasErrorMessage } from "@/lib/gas/gas-error";
 import { useI18n } from "@/lib/i18n/i18n-context";
 import { linkUrl } from "@/lib/links/client";
 import { afterSignIn, forgetLink, gasTopUp, markResumed, pendingLinkFor, rememberLink } from "@/lib/links/pending-link";
 import { deviceStorage } from "@/lib/links/pending-send";
 import type { LinkState, SendNotice } from "@/lib/links/link-session";
-import { isOver } from "@/lib/links/screen-state";
+import { isOver, type LinkScreen } from "@/lib/links/screen-state";
 import { useLink } from "@/lib/links/use-link";
 import { useMoney } from "@/lib/money/money-context";
 
@@ -36,9 +37,9 @@ export function LinkPage({ id }: { id: string }) {
 
 /** Keeps screen readers with the screen: they hear what changed, and the focus follows. */
 function LinkView(props: { id: string; wallet: Address | null; signedIn: boolean | null; resumed: boolean }) {
-  const { t } = useI18n();
   const link = useLink(props.id, props.wallet, props.signedIn);
   const { state, screen } = link;
+  const confirmingText = useConfirmingText();
   const content = useRef<HTMLDivElement>(null);
 
   const shown = state.done ? "done" : state.active ? "sending" : screen.kind;
@@ -61,7 +62,7 @@ function LinkView(props: { id: string; wallet: Address | null; signedIn: boolean
     <>
       {/* Here before its text, or it wouldn't be read out. */}
       <p role="status" className="sr-only">
-        {shown === "confirming" && t("links.confirming")}
+        {!state.done && !state.active && screen.kind === "confirming" && confirmingText(screen)}
       </p>
       <div ref={content} tabIndex={-1} className="flex flex-1 flex-col outline-none">
         <LinkContent id={props.id} link={link} resumed={props.resumed} />
@@ -74,6 +75,7 @@ function LinkContent({ id, link, resumed }: { id: string; link: ReturnType<typeo
   const router = useRouter();
   const noticeText = useNoticeText();
   const transferOf = useTransfer();
+  const confirmingText = useConfirmingText();
   const { state, screen, session, balance } = link;
   const { done, active, own } = state;
 
@@ -108,7 +110,7 @@ function LinkContent({ id, link, resumed }: { id: string; link: ReturnType<typeo
     case "loading":
       return <LinkLoading />;
     case "confirming":
-      return <LinkConfirming id={id} transfer={transferOf(state)} onHome={goHome} />;
+      return <LinkConfirming id={id} transfer={transferOf(state)} message={confirmingText(screen)} onHome={goHome} />;
     case "ready":
     case "short":
     case "guest":
@@ -146,6 +148,12 @@ function useTransfer() {
     const from = sending && sending !== "running" ? sending : link?.status === "open" ? link : null;
     return from && { name: findRumaContact(contacts, from.address)?.name ?? from.name, units: BigInt(from.units) };
   };
+}
+
+function useConfirmingText() {
+  const { t, language } = useI18n();
+  return ({ by }: Extract<LinkScreen, { kind: "confirming" }>) =>
+    by === null ? t("links.confirming") : t("links.confirmingBy", { time: formatTime(new Date(by), language) });
 }
 
 function useNoticeText() {

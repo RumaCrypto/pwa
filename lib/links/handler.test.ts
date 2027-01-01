@@ -305,7 +305,7 @@ describe("registerAttempt", () => {
   it("returns the store's deadline and the block read before", async () => {
     const s = setup();
     const id = await created(s);
-    expect(await attempt(s, id)).toEqual({ status: 200, body: { validBefore: seconds() + 600, fromBlock: "1000" } });
+    expect(await attempt(s, id)).toEqual({ status: 200, body: { validBefore: seconds() + 300, fromBlock: "1000" } });
   });
 
   it("counts two casings of a wallet as one, keeping the oldest block and the newest deadline", async () => {
@@ -313,7 +313,7 @@ describe("registerAttempt", () => {
     const id = await created(s);
     await attempt(s, id, PAYER, ANA.toLowerCase() as Address);
     now += 60_000;
-    expect(await attempt(s, id)).toEqual({ status: 200, body: { validBefore: seconds() + 600, fromBlock: "1000" } });
+    expect(await attempt(s, id)).toEqual({ status: 200, body: { validBefore: seconds() + 300, fromBlock: "1000" } });
     expect((await s.store.get(id))?.attempts.map((each) => each.wallet)).toEqual([ANA]);
   });
 
@@ -363,7 +363,7 @@ describe("registerAttempt", () => {
     const id = await created(s);
     await attempt(s, id);
     now += 700_000;
-    expect(await attempt(s, id)).toEqual({ status: 200, body: { validBefore: seconds() + 600, fromBlock: "1700" } });
+    expect(await attempt(s, id)).toEqual({ status: 200, body: { validBefore: seconds() + 300, fromBlock: "1700" } });
   });
 
   it("writes nothing while the expired attempt has no answer", async () => {
@@ -373,7 +373,7 @@ describe("registerAttempt", () => {
     now += 700_000;
     const before = (await s.store.get(id))?.attempts;
     // The node lags behind the store's clock.
-    s.chain.head.mockResolvedValueOnce({ number: 1_500n, timestamp: seconds() - 200 });
+    s.chain.head.mockResolvedValueOnce({ number: 1_250n, timestamp: seconds() - 450 });
     expect(await attempt(s, id)).toEqual(fail(503, "unavailable"));
     s.chain.authorizationUsed.mockRejectedValueOnce(new Error("rpc"));
     expect(await attempt(s, id)).toEqual(fail(503, "unavailable"));
@@ -422,7 +422,7 @@ describe("registerAttempt", () => {
     it("lets this person send while it is alive and unpaid", async () => {
       const { s, id } = await tried();
       now += 60_000;
-      expect(await attempt(s, id, BEA_USER, BEA)).toEqual({ status: 200, body: { validBefore: seconds() + 600, fromBlock: "1060" } });
+      expect(await attempt(s, id, BEA_USER, BEA)).toEqual({ status: 200, body: { validBefore: seconds() + 300, fromBlock: "1060" } });
       expect((await s.store.get(id))?.attempts.map((each) => each.wallet)).toEqual([ANA, BEA]);
     });
 
@@ -908,7 +908,7 @@ describe("failures and logs", () => {
     loseAnswer("addAttempt");
     expect(await attempt(s, body.id)).toEqual(fail(503, "unavailable"));
     now += 1_000;
-    expect(await attempt(s, body.id)).toEqual({ status: 200, body: { validBefore: seconds() + 600, fromBlock: "1000" } });
+    expect(await attempt(s, body.id)).toEqual({ status: 200, body: { validBefore: seconds() + 300, fromBlock: "1000" } });
     expect((await s.store.get(body.id))?.attempts).toHaveLength(1);
 
     s.chain.pay(body.id, ANA);

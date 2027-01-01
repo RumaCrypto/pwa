@@ -227,13 +227,13 @@ describe.each([
       expect((await store.get(late.id))!.record.status).toBe("open");
     });
 
-    it("gives an attempt ten minutes by the store's clock", async () => {
+    it("gives an attempt five minutes by the store's clock", async () => {
       const { id } = await created();
       const wallet = newWallet();
       const attempt = await attempted(id, wallet, 45_000_000n);
       const { attempts, now } = (await store.get(id))!;
       expect(attempts).toEqual([attempt]);
-      expect(attempt).toMatchObject({ wallet, fromBlock: 45_000_000n, validBefore: attempt.createdAt + 600 });
+      expect(attempt).toMatchObject({ wallet, fromBlock: 45_000_000n, validBefore: attempt.createdAt + 300 });
       expect(Math.abs(now / 1_000 - attempt.createdAt)).toBeLessThan(5);
     });
 

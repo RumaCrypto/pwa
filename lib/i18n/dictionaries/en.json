@@ -1267,6 +1267,7 @@
   "links.slow": "This is taking longer than usual",
   "links.sendingTo": "Your transfer to {name}",
   "links.confirming": "We're confirming your transfer. Don't send it again: we'll tell you here",
+  "links.confirmingBy": "We're confirming your transfer. Don't send it again: by {time} at the latest we'll know if it went through",
   "links.notSent": "It wasn't sent. You still have your money",
   "links.notStarted": "We couldn't start the transfer. Your money didn't move",
   "links.unreachable": "We couldn't open the link. Your money didn't move",

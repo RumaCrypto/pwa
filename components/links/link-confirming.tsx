@@ -14,11 +14,13 @@ interface LinkConfirmingProps {
   id: string;
   /** Null when this device doesn't have the transfer's details. */
   transfer: { name: string; units: bigint } | null;
+  /** What we can say so far. */
+  message: string;
   onHome: () => void;
 }
 
 /** We don't know yet, so there is no send button and no claim about the money. */
-export function LinkConfirming({ id, transfer, onHome }: LinkConfirmingProps) {
+export function LinkConfirming({ id, transfer, message, onHome }: LinkConfirmingProps) {
   const { t, language } = useI18n();
   // The hero, when there is one, is already the heading.
   const Message = transfer ? "p" : "h1";
@@ -42,7 +44,7 @@ export function LinkConfirming({ id, transfer, onHome }: LinkConfirmingProps) {
           <Loader2 size={34} className="motion-safe:animate-spin" aria-hidden />
         </span>
         <Message style={typography.heading3} className="mt-6 max-w-72 text-balance">
-          {t("links.confirming")}
+          {message}
         </Message>
       </div>
     </Screen>

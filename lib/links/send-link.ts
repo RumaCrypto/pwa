@@ -41,7 +41,7 @@ export interface SendDeps {
   storage: SendStorage;
 }
 
-/** The server gives 10 minutes. */
+/** The server gives 5 minutes; the rest is room for clocks that differ. */
 const MAX_VALIDITY_S = 15 * 60;
 
 /** Sends running in this tab, before storage knows about them. */
