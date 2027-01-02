@@ -69,7 +69,7 @@ function WithdrawalTrack() {
     return (
       <Screen title={t("withdrawFlow.track.walletTitle")} backLabel={t("common.back")}>
         <p style={typography.body3} className="text-text-secondary">
-          {t("withdrawFlow.track.notFound")}
+          {t("withdrawFlow.track.walletNotFound")}
         </p>
       </Screen>
     );

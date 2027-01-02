@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, QrCode, ScanLine, Search } from "lucide-react";
+import { Plus, QrCode, ScanLine, Search, Wallet } from "lucide-react";
 
 import { Screen } from "@/components/ui/screen";
 import { Card } from "@/components/ui/card";
@@ -22,7 +22,7 @@ import {
   type Contact,
 } from "@/lib/contacts/contacts";
 import { useSend } from "@/lib/send/send-context";
-import { payQrAvailable } from "@/lib/flags";
+import { FLAGS, payQrAvailable } from "@/lib/flags";
 import { useResidency } from "@/lib/settings/residency-context";
 
 export default function SendRecipientStep() {
@@ -81,6 +81,13 @@ export default function SendRecipientStep() {
             onClick={() => router.push("/pay")}
           />
         )}
+        <ListRow
+          leading={<Dot><Wallet size={16} /></Dot>}
+          title={t("sendFlow.step1.toWallet")}
+          subtitle={t(FLAGS.multichainDeposits ? "sendFlow.step1.toWalletHint" : "sendFlow.step1.toWalletBaseHint")}
+          chevron
+          onClick={() => router.push("/withdraw/wallet")}
+        />
       </Card>
 
       <Input
